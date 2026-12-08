@@ -1,0 +1,770 @@
+"""Simulator-only mount guard, coordinate conversion, and task lifecycle tests."""
+import sys
+import threading
+import time
+import types
+import unittest
+
+import bridge.mount as mount_module
+from bridge.core import BridgeError
+
+
+class FakeEpoch(object):
+    def __init__(self, name):
+        self.name = name
+
+    def __str__(self):
+        return self.name
+
+
+class FakeEpochType(object):
+    J2000 = FakeEpoch('J2000')
+    JNOW = FakeEpoch('JNOW')
+
+
+class FakePosition(object):
+    adjustments = []
+
+    def __init__(self, ra, dec, epoch, normalize):
+        self.RightAscension = ra
+        self.Declination = dec
+        self.Epoch = epoch
+        self.normalize = normalize
+
+    def AdjustToEpoch(self, epoch, normalize):
+        FakePosition.adjustments.append((self.Epoch, epoch))
+        return FakePosition(self.RightAscension + 0.5, self.Declination + 0.5, epoch, normalize)
+
+
+class FakeType(object):
+    def __str__(self):
+        return 'SharpCap.MountProxy.ASCOM.MountInterceptionProxy'
+
+
+class FakeAscom(object):
+    def __init__(self, **overrides):
+        self.Name = 'Alpaca Telescope Simulator'
+        self.Description = 'Software Telescope Simulator for ASCOM'
+        self.DriverInfo = 'TelescopeSimulator, Version=0.5.0.0, Culture=neutral, PublicKeyToken=null'
+        self.DriverVersion = '0.5'
+        self.Connected = True
+        self.CanSlewAsync = True
+        self.CanSync = True
+        self.CanSetTracking = True
+        self.EquatorialSystem = 'Topocentric'
+        self.AlignmentMode = 'GermanPolar'
+        for key, value in overrides.items():
+            setattr(self, key, value)
+
+    def GetType(self):
+        return FakeType()
+
+
+class FakeTask(object):
+    def __init__(self):
+        self.IsCompleted = False
+        self.IsCanceled = False
+        self.IsFaulted = False
+        self.Exception = None
+        self.done = threading.Event()
+        self.wait_called = False
+        self.wait_returned = False
+
+    def Wait(self):
+        self.wait_called = True
+        self.done.wait(2.0)
+        self.wait_returned = True
+
+    def succeed(self):
+        self.IsCompleted = True
+        self.done.set()
+
+    def cancel(self):
+        self.IsCompleted = True
+        self.IsCanceled = True
+        self.done.set()
+
+    def fail(self, message):
+        self.IsCompleted = True
+        self.IsFaulted = True
+        self.Exception = FakeException(message)
+        self.done.set()
+
+
+class FakeException(Exception):
+    def GetBaseException(self):
+        return self
+
+
+class FakeSource(object):
+    def __init__(self):
+        self.IsCancellationRequested = False
+        self.Token = object()
+        self.task = None
+        self.disposed = False
+
+    def CancelAfter(self, milliseconds):
+        self.cancel_after = milliseconds
+
+    def Cancel(self):
+        self.IsCancellationRequested = True
+        if self.task is not None:
+            self.task.cancel()
+
+    def Dispose(self):
+        self.disposed = True
+
+
+class FakeCancellationTokenSource(object):
+    last = None
+
+    def __init__(self):
+        self.source = FakeSource()
+        FakeCancellationTokenSource.last = self.source
+
+    def __getattr__(self, name):
+        return getattr(self.source, name)
+
+
+class FakeRate(object):
+    def __init__(self, rate):
+        self.Rate = rate
+        self.MultipleOfSidereal = rate
+        self.DegreesPerSecond = rate
+
+    def __str__(self):
+        return '%s deg/s' % self.Rate
+
+
+class FakeMount(object):
+    def __init__(self, name='ASCOM OmniSim Telescope', ascom=None):
+        self.Name = name
+        self.MountType = 'Equatorial'
+        self.HardwareType = 'Telescope'
+        self.AscomMount = ascom or FakeAscom()
+        self.Connected = True
+        self.RA = 16.5
+        self.Dec = -19.8
+        self.Epoch = FakeEpochType.JNOW
+        self.Parked = False
+        self.Tracking = True
+        self.Slewing = False
+        self.CanGoto = True
+        self.CanSync = True
+        self.CanParkUnpark = True
+        self.start_calls = []
+        self.stop_calls = 0
+        self.sync_calls = []
+        self.task = None
+        self.CanMoveAxis = True
+        self.slew_rates = [FakeRate(0.25), FakeRate(1.0), FakeRate(4.0)]
+        self.move_axis_calls = []
+
+    def GetSlewRates(self):
+        return list(self.slew_rates)
+
+    def MoveAxis(self, axis, rate):
+        self.move_axis_calls.append((axis, rate))
+        self.Slewing = rate != 0
+
+    def StartSlewToAsync(self, position, token):
+        self.start_calls.append((position, token))
+        self.task = FakeTask()
+        self.Slewing = True
+        FakeCancellationTokenSource.last.task = self.task
+        return self.task
+
+    def Stop(self):
+        self.stop_calls += 1
+        self.Slewing = False
+
+    def SyncTo(self, position):
+        self.sync_calls.append(position)
+        self.RA = position.RightAscension
+        self.Dec = position.Declination
+
+
+class FakeMounts(object):
+    def __init__(self, mount):
+        self.SelectedMount = mount
+
+
+class FakeApplication(object):
+    def __init__(self, mount):
+        self.Mounts = FakeMounts(mount)
+
+
+class MountTests(unittest.TestCase):
+    def setUp(self):
+        self._saved = (mount_module._epoch_type, mount_module._position_type)
+        mount_module._epoch_type = lambda: FakeEpochType
+        mount_module._position_type = lambda: FakePosition
+        FakePosition.adjustments = []
+        self._saved_modules = (sys.modules.get('System'), sys.modules.get('System.Threading'))
+        system = types.ModuleType('System')
+        system_threading = types.ModuleType('System.Threading')
+        system_threading.CancellationTokenSource = FakeCancellationTokenSource
+        system.Threading = system_threading
+        sys.modules['System'] = system
+        sys.modules['System.Threading'] = system_threading
+
+    def tearDown(self):
+        mount_module._epoch_type, mount_module._position_type = self._saved
+        for name, module in zip(('System', 'System.Threading'), self._saved_modules):
+            if module is None:
+                sys.modules.pop(name, None)
+            else:
+                sys.modules[name] = module
+
+    def controller(self, mount=None):
+        mount = mount or FakeMount()
+        return mount_module.MountController(FakeApplication(mount), lambda callback: callback()), mount
+
+    def test_stop_restores_tracking_that_driver_cleared(self):
+        class TrackingLosingMount(FakeMount):
+            def Stop(self):
+                super(TrackingLosingMount, self).Stop()
+                self.Tracking = False
+        controller, mount = self.controller(TrackingLosingMount())
+        mount.Tracking = True
+        controller.jog_start({'axis': 'ra', 'direction': 1,
+                              'rate_index': 1, 'lease_seconds': 0.5})
+        controller.close()
+        self.assertTrue(mount.Tracking)
+
+    def test_close_stops_watchdog_and_active_jog(self):
+        controller, mount = self.controller()
+        started = controller.jog_start({'axis': 'ra', 'direction': 1,
+                                        'rate_index': 1, 'lease_seconds': 0.5})
+        self.assertTrue(controller.has_active_jog())
+        watchdog = controller._jog_watchdog
+        self.assertTrue(watchdog.is_alive())
+        controller.close()
+        self.assertFalse(controller.has_active_jog())
+        self.assertFalse(watchdog.is_alive())
+        self.assertEqual(mount.move_axis_calls[-1][1], 0.0)
+        self.assertGreaterEqual(mount.stop_calls, 1)
+        self.assertEqual(started['state'], 'moving')
+
+    def test_guard_requires_exact_driver_identity_and_connection(self):
+        mount = FakeMount()
+        controller, _ = self.controller(mount)
+        self.assertTrue(mount_module.mount_identity(mount)['allowed'])
+
+        mount.AscomMount.Name = 'Telescope Simulator'
+        with self.assertRaises(BridgeError) as raised:
+            mount_module.guarded_mount(controller.application)
+        self.assertEqual(raised.exception.code, 'mount_not_allowed')
+
+        mount.AscomMount.Name = 'Alpaca Telescope Simulator'
+        mount.AscomMount.DriverInfo = 'TelescopeSimulator, Version=9.9.9.9'
+        with self.assertRaises(BridgeError) as raised:
+            mount_module.guarded_mount(controller.application)
+        self.assertEqual(raised.exception.code, 'mount_not_allowed')
+
+        mount.AscomMount.DriverInfo = 'TelescopeSimulator, Version=0.5.0.0, Culture=neutral'
+        mount.AscomMount.Connected = False
+        mount.Connected = False
+        with self.assertRaises(BridgeError) as raised:
+            mount_module.guarded_mount(controller.application)
+        self.assertEqual(raised.exception.code, 'mount_not_allowed')
+        self.assertEqual(mount.start_calls, [])
+        self.assertEqual(mount.stop_calls, 0)
+
+    def test_sky_simulator_identity_is_explicit_not_substring(self):
+        ascom = FakeAscom(Name='Mount Sky Simulator for ALPACA',
+                          Description='Sky simulator mount.',
+                          DriverInfo='Sky simulator mount.')
+        mount = FakeMount(name='Mount Sky Simulator for ALPACA', ascom=ascom)
+        identity = mount_module.mount_identity(mount)
+        self.assertTrue(identity['allowed'])
+        self.assertEqual(identity['driver_key'], 'sky_simulator_alpaca')
+        self.assertEqual(identity['jog_axis_sign'], -1.0)
+        self.assertEqual(identity['jog_rate_mode'], 'degrees_per_second')
+
+        # A similar display name with a different driver description must not
+        # be accepted by substring.
+        ascom.Description = 'Some other simulator'
+        identity = mount_module.mount_identity(mount)
+        self.assertFalse(identity['allowed'])
+
+        ascom.Description = 'Sky simulator mount.'
+        ascom.DriverInfo = 'OtherDriver, Version=1.0'
+        with self.assertRaises(BridgeError) as raised:
+            mount_module.guarded_mount(FakeApplication(mount))
+        self.assertEqual(raised.exception.code, 'mount_not_allowed')
+
+    def test_sky_simulator_jog_uses_own_sign_and_degrees_per_second(self):
+        ascom = FakeAscom(Name='Mount Sky Simulator for ALPACA',
+                          Description='Sky simulator mount.',
+                          DriverInfo='Sky simulator mount.')
+        mount = FakeMount(name='Mount Sky Simulator for ALPACA', ascom=ascom)
+        controller, _ = self.controller(mount)
+        rates = controller.jog_rates({})
+        self.assertEqual(rates['rate_mode'], 'degrees_per_second')
+        self.assertEqual(rates['rates'][1]['degrees_per_second'], 1.0)
+        started = controller.jog_start({'axis': 'dec', 'direction': 1,
+                                        'rate_index': 1, 'lease_seconds': 1.0})
+        self.assertAlmostEqual(mount.move_axis_calls[0][1], -239.344, places=2)
+        self.assertAlmostEqual(started['command_rate'], 239.344, places=2)
+        controller.jog_stop({'lease_id': started['lease_id']})
+        self.assertEqual(mount.move_axis_calls[-1], (1, 0.0))
+
+    def test_empty_driver_rates_use_labelled_fallback_only_for_deg_s_driver(self):
+        class NoRatesMount(FakeMount):
+            def GetSlewRates(self):
+                return []
+        ascom = FakeAscom(Name='Mount Sky Simulator for ALPACA',
+                          Description='Sky simulator mount.',
+                          DriverInfo='Sky simulator mount.')
+        mount = NoRatesMount(name='Mount Sky Simulator for ALPACA', ascom=ascom)
+        controller, _ = self.controller(mount)
+        rates = controller.jog_rates({})
+        self.assertTrue(rates['available'])
+        self.assertFalse(rates['driver_rates_available'])
+        self.assertEqual(rates['rate_source'], 'fallback')
+        self.assertEqual(len(rates['rates']), 2)
+        self.assertEqual(rates['rates'][0]['rate_deg_s'], 0.05)
+        self.assertEqual(rates['rates'][1]['rate_deg_s'], 0.2)
+        started = controller.jog_start({'axis': 'ra', 'direction': 1,
+                                        'rate_index': 0, 'lease_seconds': 0.5})
+        self.assertAlmostEqual(mount.move_axis_calls[0][1], -11.967, places=2)
+        self.assertEqual(started['rate_source'], 'fallback')
+        self.assertFalse(started['driver_rates_available'])
+        controller.jog_stop({'lease_id': started['lease_id']})
+
+    def test_unimplemented_alignment_mode_is_structured_not_guessed(self):
+        class NoAlignmentAscom(FakeAscom):
+            @property
+            def AlignmentMode(self):
+                raise RuntimeError('Property or method not implemented')
+
+            @AlignmentMode.setter
+            def AlignmentMode(self, value):
+                pass
+
+        mount = FakeMount(ascom=NoAlignmentAscom())
+        controller, _ = self.controller(mount)
+        status = controller.status({})
+        state = status['mount']['state']
+        self.assertIsNone(state['alignment_mode'])
+        self.assertFalse(state['alignment_mode_available'])
+        self.assertIn('not implemented', state['alignment_mode_error'])
+        self.assertTrue(state['can_move_axis'])
+        self.assertTrue(state['can_stop'])
+        self.assertTrue(state['can_set_tracking'])
+
+    def test_invalid_coordinates_are_rejected_before_driver_call(self):
+        controller, mount = self.controller()
+        for params, code in (
+                ({'ra_hours': 24, 'dec_deg': 0}, 'out_of_range'),
+                ({'ra_hours': -0.1, 'dec_deg': 0}, 'out_of_range'),
+                ({'ra_hours': 12, 'dec_deg': 90.1}, 'out_of_range'),
+                ({'ra_hours': float('nan'), 'dec_deg': 0}, 'invalid_params'),
+                ({'ra_hours': 12, 'dec_deg': float('inf')}, 'invalid_params'),
+                ({'ra_hours': '12', 'dec_deg': 0}, 'invalid_params'),
+                ({'ra_hours': 12}, 'invalid_params')):
+            with self.assertRaises(BridgeError) as raised:
+                controller.start(params)
+            self.assertEqual(raised.exception.code, code, params)
+        self.assertEqual(mount.start_calls, [])
+
+    def test_tracking_off_is_refused_before_driver_call(self):
+        controller, mount = self.controller()
+        mount.Tracking = False
+        with self.assertRaises(BridgeError) as raised:
+            controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        self.assertEqual(raised.exception.code, 'tracking_required')
+        with self.assertRaises(BridgeError) as raised:
+            controller.sync({'ra_hours': 5.5, 'dec_deg': -5.25})
+        self.assertEqual(raised.exception.code, 'tracking_required')
+        self.assertEqual(mount.start_calls, [])
+        self.assertEqual(mount.sync_calls, [])
+        self.assertFalse(mount.Tracking)
+
+    def test_invalid_coordinates_take_precedence_over_tracking(self):
+        controller, mount = self.controller()
+        mount.Tracking = False
+        with self.assertRaises(BridgeError) as raised:
+            controller.start({'ra_hours': 24.0, 'dec_deg': 0.0})
+        self.assertEqual(raised.exception.code, 'out_of_range')
+        with self.assertRaises(BridgeError) as raised:
+            controller.sync({'ra_hours': 1.0, 'dec_deg': -91.0})
+        self.assertEqual(raised.exception.code, 'out_of_range')
+        self.assertEqual(mount.start_calls, [])
+        self.assertEqual(mount.sync_calls, [])
+
+    def test_status_with_unknown_job_is_not_found(self):
+        controller, _ = self.controller()
+        with self.assertRaises(BridgeError) as raised:
+            controller.status({'job_id': 'missing'})
+        self.assertEqual(raised.exception.code, 'job_not_found')
+
+    def test_async_goto_converts_j2000_to_mount_epoch_and_settles(self):
+        controller, mount = self.controller()
+        started = controller.start({'ra_hours': 5.5, 'dec_deg': -5.25, 'timeout_seconds': 30})
+        self.assertEqual(started['state'], 'running')
+        self.assertEqual(started['target']['input_epoch'], 'J2000')
+        self.assertEqual(started['target']['mount_epoch'], 'JNOW')
+        self.assertEqual(started['target']['epoch'], 'JNOW')
+        self.assertEqual(len(FakePosition.adjustments), 1)
+        self.assertEqual(mount.start_calls[0][0].RightAscension, 6.0)
+
+        # A completed native task is not completion while the mount still says
+        # it is slewing.
+        mount.task.succeed()
+        status = controller.status({})
+        self.assertEqual(status['state'], 'settling')
+        self.assertTrue(status['mount']['state']['slewing'])
+
+        mount.Slewing = False
+        status = controller.status({})
+        self.assertEqual(status['state'], 'succeeded')
+        self.assertIsNotNone(status['after'])
+
+        # A terminal task can be replaced by another one.
+        second = controller.start({'ra_hours': 5.6, 'dec_deg': -5.3, 'epoch': 'JNOW'})
+        self.assertEqual(second['state'], 'running')
+        self.assertEqual(second['target']['input_epoch'], 'JNOW')
+
+    def test_overlapping_goto_is_busy_and_sync_is_separate(self):
+        controller, mount = self.controller()
+        controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        started = time.monotonic()
+        with self.assertRaises(BridgeError) as raised:
+            controller.start({'ra_hours': 6.0, 'dec_deg': -6.0})
+        self.assertEqual(raised.exception.code, 'busy')
+        self.assertLess(time.monotonic() - started, 0.5)
+        with self.assertRaises(BridgeError) as raised:
+            controller.sync({'ra_hours': 6.0, 'dec_deg': -6.0})
+        self.assertEqual(raised.exception.code, 'busy')
+        self.assertEqual(mount.sync_calls, [])
+
+        mount.task.succeed()
+        mount.Slewing = False
+        controller.status({})
+        synced = controller.sync({'ra_hours': 6.0, 'dec_deg': -6.0, 'epoch': 'J2000'})
+        self.assertEqual(len(mount.sync_calls), 1)
+        self.assertEqual(synced['target']['input_epoch'], 'J2000')
+        self.assertEqual(synced['after']['ra_hours'], 6.5)
+        self.assertEqual(synced['after']['dec_deg'], -5.5)
+
+    def test_stop_bypasses_task_lock_and_observes_slewing_false(self):
+        controller, mount = self.controller()
+        controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        controller.lock.acquire()
+        try:
+            started = time.monotonic()
+            result = controller.stop({})
+            elapsed = time.monotonic() - started
+        finally:
+            controller.lock.release()
+        self.assertLess(elapsed, 0.5)
+        self.assertTrue(result['stopped'])
+        self.assertEqual(result['state'], 'cancelled')
+        self.assertEqual(mount.stop_calls, 1)
+        self.assertFalse(mount.Slewing)
+        status = controller.status({})
+        self.assertEqual(status['state'], 'cancelled')
+        self.assertEqual(status['task_state'], 'cancelled')
+
+    def test_device_change_invalidates_old_task_and_stop(self):
+        controller, old_mount = self.controller()
+        controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        job_id = controller.current['id']
+        new_mount = FakeMount(name='A different selected mount')
+        controller.application.Mounts.SelectedMount = new_mount
+
+        status = controller.status({})
+        self.assertEqual(status['state'], 'failed')
+        self.assertIn('mount_changed', status['error'])
+        self.assertEqual(status['invalidated'], 'mount_changed')
+        self.assertEqual(old_mount.stop_calls, 0)
+
+        with self.assertRaises(BridgeError) as raised:
+            controller.stop({'job_id': job_id})
+        self.assertEqual(raised.exception.code, 'mount_changed')
+        self.assertEqual(new_mount.stop_calls, 0)
+
+    def test_failed_native_task_is_observed_and_controller_reusable(self):
+        controller, mount = self.controller()
+        controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        task = mount.task
+        task.fail('simulated driver failure')
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not task.wait_returned:
+            time.sleep(0.01)
+        self.assertTrue(task.wait_called)
+        self.assertTrue(task.wait_returned)
+
+        status = controller.status({})
+        self.assertTrue(status['watcher_done'])
+        self.assertEqual(status['state'], 'failed')
+        self.assertIn('simulated driver failure', status['error'])
+        self.assertEqual(status['task_state'], 'failed')
+        self.assertTrue(FakeCancellationTokenSource.last.disposed)
+
+        # The failed task is terminal, and a later task can use the same
+        # simulated device.  There must be no leftover watcher blocking it.
+        second = controller.start({'ra_hours': 5.6, 'dec_deg': -5.3})
+        self.assertEqual(second['state'], 'running')
+        second_task = mount.task
+        self.assertIsNot(second_task, task)
+        second_task.succeed()
+        mount.Slewing = False
+        second_status = controller.status({})
+        self.assertEqual(second_status['state'], 'succeeded')
+        self.assertTrue(second_task.wait_called)
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and not second_status['watcher_done']:
+            time.sleep(0.01)
+            second_status = controller.status({})
+        self.assertTrue(second_status['watcher_done'])
+
+    def test_disconnected_task_and_stop_do_not_touch_device(self):
+        controller, mount = self.controller()
+        controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        mount.AscomMount.Connected = False
+        mount.Connected = False
+        status = controller.status({})
+        self.assertEqual(status['state'], 'failed')
+        self.assertIn('mount_disconnected', status['error'])
+        with self.assertRaises(BridgeError) as raised:
+            controller.stop({})
+        self.assertEqual(raised.exception.code, 'mount_disconnected')
+        self.assertEqual(mount.stop_calls, 0)
+
+    def test_stop_observes_disconnect_without_prior_status(self):
+        controller, mount = self.controller()
+        controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        mount.AscomMount.Connected = False
+        mount.Connected = False
+        with self.assertRaises(BridgeError) as raised:
+            controller.stop({})
+        self.assertEqual(raised.exception.code, 'mount_disconnected')
+        self.assertEqual(mount.stop_calls, 0)
+        status = controller.status({})
+        self.assertEqual(status['state'], 'failed')
+        self.assertEqual(status['invalidated'], 'mount_disconnected')
+
+    def test_jog_rates_and_hold_release_use_move_axis(self):
+        controller, mount = self.controller()
+        rates = controller.jog_rates({})
+        self.assertTrue(rates['available'])
+        self.assertEqual([entry['index'] for entry in rates['rates']], [0, 1, 2])
+        self.assertEqual(rates['rates'][1]['rate_deg_s'], 1.0)
+
+        started = controller.jog_start({'axis': 'ra', 'direction': 1,
+                                        'rate_index': 1, 'lease_seconds': 1.0})
+        self.assertEqual(started['state'], 'moving')
+        self.assertEqual(mount.move_axis_calls, [(0, -1.0)])
+        lease_id = started['lease_id']
+
+        with self.assertRaises(BridgeError) as raised:
+            controller.jog_start({'axis': 'dec', 'direction': -1,
+                                  'rate_index': 0, 'lease_seconds': 1.0})
+        self.assertEqual(raised.exception.code, 'busy')
+
+        heartbeat = controller.jog_heartbeat({'lease_id': lease_id, 'lease_seconds': 1.0})
+        self.assertEqual(heartbeat['state'], 'moving')
+        stopped = controller.jog_stop({'lease_id': lease_id})
+        self.assertTrue(stopped['stopped'])
+        self.assertEqual(mount.move_axis_calls[-1], (0, 0.0))
+        self.assertFalse(mount.Slewing)
+
+    def test_jog_lease_expires_and_watchdog_stops_axis(self):
+        controller, mount = self.controller()
+        started = controller.jog_start({'axis': 'dec', 'direction': -1,
+                                        'rate_index': 2, 'lease_seconds': 0.5})
+        self.assertEqual(started['state'], 'moving')
+        deadline = time.monotonic() + 2.0
+        while time.monotonic() < deadline and controller.jog is not None:
+            time.sleep(0.02)
+        self.assertIsNone(controller.jog)
+        self.assertEqual(mount.move_axis_calls[-1], (1, 0.0))
+        self.assertFalse(mount.Slewing)
+
+    def test_mount_stop_clears_jog_and_stops_axis(self):
+        controller, mount = self.controller()
+        controller.jog_start({'axis': 'ra', 'direction': -1,
+                              'rate_index': 0, 'lease_seconds': 2.0})
+        controller.stop({})
+        self.assertIsNone(controller.jog)
+        self.assertEqual(mount.move_axis_calls[-1], (0, 0.0))
+
+    def test_reconnected_device_cannot_be_operated_by_stale_task(self):
+        controller, mount = self.controller()
+        controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        mount.AscomMount.Connected = False
+        mount.Connected = False
+        status = controller.status({})
+        self.assertEqual(status['state'], 'failed')
+        self.assertIn('mount_disconnected', status['error'])
+        self.assertEqual(status['invalidated'], 'mount_disconnected')
+
+        # Reconnect the same simulator object.  The old task must remain dead
+        # and Stop must not send a command to the reconnected device.
+        mount.AscomMount.Connected = True
+        mount.Connected = True
+        with self.assertRaises(BridgeError) as raised:
+            controller.stop({})
+        self.assertEqual(raised.exception.code, 'mount_disconnected')
+        self.assertEqual(mount.stop_calls, 0)
+        status = controller.status({})
+        self.assertEqual(status['state'], 'failed')
+        self.assertEqual(status['invalidated'], 'mount_disconnected')
+        self.assertIn('mount_disconnected', status['error'])
+
+        # A new task is allowed after reconnection and can be stopped normally.
+        started = controller.start({'ra_hours': 5.6, 'dec_deg': -5.3})
+        self.assertEqual(started['state'], 'running')
+        stopped = controller.stop({})
+        self.assertTrue(stopped['stopped'])
+        self.assertEqual(mount.stop_calls, 1)
+
+
+    # --- Round 15: mount disconnect must not lose the stop obligation. ---
+
+    def _wait_for(self, predicate, timeout=3.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if predicate():
+                return True
+            time.sleep(0.02)
+        return predicate()
+
+    def _pending_controller(self):
+        controller, mount = self.controller()
+        started = controller.jog_start({'axis': 'dec', 'direction': -1,
+                                        'rate_index': 0, 'lease_seconds': 0.5})
+        self.assertEqual(started['state'], 'moving')
+        mount.AscomMount.Connected = False
+        mount.Connected = False
+        self.assertTrue(self._wait_for(
+            lambda: controller.jog is not None and
+            controller.jog.get('state') == 'stop_pending'))
+        return controller, mount
+
+    def test_disconnect_during_jog_retains_stop_obligation(self):
+        controller, mount = self._pending_controller()
+        self.assertIsNotNone(controller.jog)
+        self.assertEqual(controller.jog['state'], 'stop_pending')
+        # No command may be sent while the device is unavailable.
+        self.assertEqual(mount.move_axis_calls, [(1, 0.25)])
+
+    def test_pending_stop_cancels_axis_after_same_simulator_reconnect(self):
+        controller, old_mount = self._pending_controller()
+        application = controller.application
+        calls_before = list(old_mount.move_axis_calls)
+        reconnected = FakeMount(name=old_mount.Name,
+                                ascom=FakeAscom(Name=old_mount.AscomMount.Name,
+                                                Description=old_mount.AscomMount.Description,
+                                                DriverInfo=old_mount.AscomMount.DriverInfo,
+                                                DriverVersion=old_mount.AscomMount.DriverVersion))
+        application.Mounts.SelectedMount = reconnected
+        self.assertTrue(self._wait_for(lambda: controller.jog is None))
+        self.assertIn((1, 0.0), reconnected.move_axis_calls)
+        self.assertGreaterEqual(reconnected.stop_calls, 1)
+        self.assertTrue(reconnected.Tracking)
+        self.assertEqual(old_mount.move_axis_calls, calls_before)
+        last = controller.jog_status({})['last_stop']
+        self.assertTrue(last['reconnected'])
+        status = controller.status({})
+        self.assertEqual(status['jog']['state'], 'idle')
+        self.assertTrue(status['jog']['last_stop']['reconnected'])
+
+    def test_pending_stop_never_commands_a_different_device(self):
+        controller, _ = self._pending_controller()
+        other = FakeMount(name='ASCOM OmniSim Telescope B')
+        controller.application.Mounts.SelectedMount = other
+        self.assertFalse(self._wait_for(lambda: controller.jog is None, timeout=1.5))
+        self.assertEqual(other.move_axis_calls, [])
+        self.assertEqual(other.stop_calls, 0)
+        with self.assertRaises(BridgeError) as raised:
+            controller.stop({})
+        self.assertEqual(raised.exception.code, 'jog_stop_pending')
+        self.assertIn('mount_changed', str(raised.exception))
+        self.assertEqual(other.move_axis_calls, [])
+        self.assertEqual(controller.jog['state'], 'stop_pending')
+
+    def test_explicit_stop_cancels_pending_jog_after_reconnect(self):
+        controller, old_mount = self._pending_controller()
+        reconnected = FakeMount(name=old_mount.Name)
+        controller.application.Mounts.SelectedMount = reconnected
+        # Keep the watchdog from racing the explicit stop.
+        controller.jog['next_stop_attempt'] = time.monotonic() + 60.0
+        result = controller.stop({})
+        self.assertTrue(result['stopped'])
+        self.assertTrue(result['jog_stop']['reconnected'])
+        self.assertIsNone(controller.jog)
+        self.assertIn((1, 0.0), reconnected.move_axis_calls)
+        self.assertGreaterEqual(reconnected.stop_calls, 1)
+
+    def test_heartbeat_cannot_renew_a_pending_stop_lease(self):
+        controller, _ = self._pending_controller()
+        lease_id = controller.jog['lease_id']
+        deadline = controller.jog['deadline']
+        with self.assertRaises(BridgeError) as raised:
+            controller.jog_heartbeat({'lease_id': lease_id, 'lease_seconds': 5.0})
+        self.assertEqual(raised.exception.code, 'jog_stop_pending')
+        self.assertEqual(controller.jog['deadline'], deadline)
+
+    def test_heartbeats_cannot_hide_a_disconnected_mount(self):
+        controller, old_mount = self.controller()
+        started = controller.jog_start({'axis': 'dec', 'direction': -1,
+                                        'rate_index': 0, 'lease_seconds': 5.0})
+        lease_id = started['lease_id']
+        old_mount.AscomMount.Connected = False
+        old_mount.Connected = False
+        # Keep renewing the lease as a still-open page would.  The watchdog
+        # must still notice the lost device instead of letting the lease run.
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline and controller.jog is not None and                 controller.jog.get('state') == 'moving':
+            try:
+                controller.jog_heartbeat({'lease_id': lease_id, 'lease_seconds': 5.0})
+            except BridgeError:
+                break
+            time.sleep(0.2)
+        self.assertIsNotNone(controller.jog)
+        self.assertEqual(controller.jog['state'], 'stop_pending')
+        with self.assertRaises(BridgeError) as raised:
+            controller.jog_heartbeat({'lease_id': lease_id, 'lease_seconds': 5.0})
+        self.assertEqual(raised.exception.code, 'jog_stop_pending')
+
+        reconnected = FakeMount(name=old_mount.Name)
+        controller.application.Mounts.SelectedMount = reconnected
+        self.assertTrue(self._wait_for(lambda: controller.jog is None))
+        self.assertIn((1, 0.0), reconnected.move_axis_calls)
+
+
+    def test_failed_axis_cancel_keeps_retrying_until_it_succeeds(self):
+        class ZeroFailingMount(FakeMount):
+            def __init__(self):
+                super(ZeroFailingMount, self).__init__()
+                self.reject_zero = False
+
+            def MoveAxis(self, axis, rate):
+                if rate == 0.0 and self.reject_zero:
+                    raise RuntimeError('axis cancel refused')
+                super(ZeroFailingMount, self).MoveAxis(axis, rate)
+
+        mount = ZeroFailingMount()
+        controller, _ = self.controller(mount)
+        started = controller.jog_start({'axis': 'ra', 'direction': 1,
+                                        'rate_index': 0, 'lease_seconds': 2.0})
+        mount.reject_zero = True
+        with self.assertRaises(BridgeError) as raised:
+            controller.jog_stop({'lease_id': started['lease_id']})
+        self.assertEqual(raised.exception.code, 'jog_stop_pending')
+        self.assertIsNotNone(controller.jog)
+        self.assertEqual(controller.jog['state'], 'stop_pending')
+        self.assertNotIn((0, 0.0), mount.move_axis_calls)
+
+        mount.reject_zero = False
+        self.assertTrue(self._wait_for(lambda: controller.jog is None))
+        self.assertIn((0, 0.0), mount.move_axis_calls)
+        self.assertGreaterEqual(mount.stop_calls, 1)
+
+
+if __name__ == '__main__':
+    unittest.main()

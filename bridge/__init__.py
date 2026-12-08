@@ -1,0 +1,1 @@
+"""SharpCap Bridge technical spike."""

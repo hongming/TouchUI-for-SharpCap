@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>同帧实时标注 · SharpCap Bridge</title>
+<style>
+  :root {
+    --bg: #0b0f17; --panel: #121926; --panel-2: #182234; --line: #2a3850;
+    --text: #e7edf7; --muted: #93a4bd; --accent: #72d6ff; --accent-2: #ffcc66;
+    --danger: #ff7b7b; --ok: #78e0a3; --star: #ffd166; --galaxy: #66d9ff;
+    --label-bg: rgba(8,13,22,.92); --label-border: rgba(114,214,255,.55);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px;
+    padding:14px 22px; border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg,#101827,#0b0f17); }
+  .brand { font-weight:700; letter-spacing:.2px; }
+  .brand small { color:var(--muted); font-weight:400; margin-left:10px; }
+  .badge { display:inline-flex; align-items:center; gap:8px; padding:6px 10px;
+    border:1px solid #5b4a24; border-radius:999px; color:#ffd98a;
+    background:rgba(255,204,102,.08); font-size:12px; white-space:nowrap; }
+  .badge::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--accent-2); }
+  .layout { display:grid; grid-template-columns:minmax(0,1fr) 390px; gap:16px;
+    padding:16px; max-width:1600px; margin:0 auto; align-items:start; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .stage-toolbar { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center;
+    padding:11px 13px; border-bottom:1px solid var(--line); background:var(--panel-2);
+    font-size:12px; color:var(--muted); }
+  .stage-toolbar strong { color:var(--text); font-weight:600; }
+  .viewport { position:relative; width:100%; height:min(69vh,780px); min-height:360px;
+    overflow:hidden; background:radial-gradient(circle at 50% 45%,#182131,#080c13 72%);
+    touch-action:none; cursor:grab; }
+  .viewport.dragging { cursor:grabbing; }
+  #skyImage { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none;
+    -webkit-user-drag:none; display:none; }
+  .overlay { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  .placeholder { position:absolute; inset:0; display:grid; place-items:center; color:var(--muted);
+    font-size:13px; text-align:center; padding:24px; line-height:1.7; }
+  .placeholder.hidden { display:none; }
+  .marker { position:absolute; width:18px; height:18px; margin:-9px 0 0 -9px;
+    border:1.5px solid var(--star); border-radius:50%; background:rgba(8,13,22,.50);
+    color:var(--star); display:grid; place-items:center; font-size:0; cursor:pointer;
+    pointer-events:auto; padding:0; box-shadow:0 0 0 2px rgba(8,13,22,.45); }
+  .marker::after { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+  .marker.galaxy { border-color:var(--galaxy); color:var(--galaxy); }
+  .marker.selected { box-shadow:0 0 0 3px rgba(114,214,255,.32),0 0 16px rgba(114,214,255,.55); }
+  .label { position:absolute; max-width:190px; padding:3px 6px; border-radius:5px;
+    color:var(--text); background:var(--label-bg); border:1px solid var(--label-border);
+    font-size:11px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    pointer-events:auto; cursor:pointer; user-select:none; }
+  .label.selected { border-color:var(--accent); box-shadow:0 0 0 1px rgba(114,214,255,.35); }
+  .center-cross { position:absolute; inset:0; pointer-events:none; }
+  .center-cross .v, .center-cross .h { position:absolute; background:rgba(255,255,255,.72); }
+  .center-cross .v { width:1px; transform:translateX(-.5px); }
+  .center-cross .h { height:1px; transform:translateY(-.5px); }
+  .center-cross .dot { position:absolute; width:5px; height:5px; border-radius:50%;
+    background:#fff; transform:translate(-50%,-50%); box-shadow:0 0 0 2px rgba(0,0,0,.5); }
+  .center-cross .tag { position:absolute; transform:translate(8px,8px); color:rgba(255,255,255,.7);
+    font-size:10px; white-space:nowrap; text-shadow:0 1px 2px #000; }
+  .stale-banner { position:absolute; left:50%; top:16px; transform:translateX(-50%);
+    padding:8px 12px; border-radius:7px; border:1px solid rgba(255,123,123,.65);
+    background:rgba(64,15,24,.92); color:#ffc2c2; font-size:12px; max-width:82%;
+    text-align:center; pointer-events:none; }
+  .hint { padding:8px 13px 11px; color:var(--muted); font-size:11px; border-top:1px solid var(--line); }
+  .panel { display:grid; gap:12px; }
+  .panel .card { padding:14px; }
+  .panel h2 { margin:0 0 9px; font-size:12px; text-transform:uppercase; letter-spacing:.11em;
+    color:var(--muted); font-weight:650; }
+  .panel p { margin:7px 0; color:var(--muted); font-size:12px; line-height:1.5; }
+  .state-line { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:8px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 8px; border-radius:999px;
+    font-size:11px; border:1px solid var(--line); color:var(--muted); }
+  .pill.ok { color:var(--ok); border-color:rgba(120,224,163,.4); background:rgba(120,224,163,.07); }
+  .pill.bad { color:var(--danger); border-color:rgba(255,123,123,.45); background:rgba(255,123,123,.08); }
+  .kv { display:grid; grid-template-columns:100px 1fr; gap:4px 8px; font-size:11px; line-height:1.45; }
+  .kv dt { color:var(--muted); } .kv dd { margin:0; overflow-wrap:anywhere; }
+  .controls { display:grid; gap:9px; }
+  .control-row { display:flex; align-items:center; justify-content:space-between; gap:10px; font-size:12px; }
+  input[type="password"], textarea, select, button {
+    font:inherit; font-size:12px; color:var(--text); background:#0f1622;
+    border:1px solid var(--line); border-radius:7px; padding:7px 8px; }
+  input[type="password"] { width:100%; }
+  textarea { width:100%; min-height:118px; resize:vertical; font-family:ui-monospace,SFMono-Regular,Menlo,monospace;
+    font-size:11px; line-height:1.45; }
+  button { cursor:pointer; } button:hover { border-color:#4d678c; }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  button.primary { border-color:rgba(114,214,255,.5); color:var(--accent); }
+  .button-row { display:flex; gap:7px; flex-wrap:wrap; }
+  .info-name { font-size:15px; font-weight:650; margin:1px 0 4px; }
+  .info-meta { color:var(--muted); font-size:11px; line-height:1.45; }
+  .info-empty { color:var(--muted); font-size:12px; }
+  .warning { color:#ffd98a; font-size:11px; line-height:1.45; }
+  .error { color:var(--danger); font-size:11px; line-height:1.45; }
+  .fine { color:var(--muted); font-size:10px; line-height:1.45; }
+  code { color:#c7d8f2; background:rgba(255,255,255,.045); padding:1px 4px; border-radius:4px; }
+  .tok-row { display:flex; gap:7px; }
+  .tok-row input { flex:1; }
+  footer { max-width:1600px; margin:0 auto; padding:0 18px 22px; color:var(--muted); font-size:10px; line-height:1.6; }
+  @media (max-width:980px) { .layout { grid-template-columns:1fr; } .viewport { height:min(62vh,620px); } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">SharpCap Bridge <small>Round 7 · live annotation</small></div>
+  <div class="badge">实时技术验证 · 非正式 GUI · 单帧捕获</div>
+</header>
+
+<main class="layout">
+  <section class="card">
+    <div class="stage-toolbar">
+      <span><strong>当前显示帧</strong> · GetDisplayedFrame</span>
+      <span id="stageState">尚未捕获</span>
+      <span id="imageMeta">—</span>
+    </div>
+    <div id="viewport" class="viewport" aria-label="同帧实时图像与天体标注">
+      <div id="placeholder" class="placeholder">
+        输入 token 后点击“捕获同帧”。<br>
+        图像与 annotation.overlay 使用同一个 frame_id；帧推进或标定变化时标签隐藏。
+      </div>
+      <img id="skyImage" alt="SharpCap current displayed frame">
+      <div id="markerLayer" class="overlay"></div>
+      <div id="labelLayer" class="overlay"></div>
+      <div id="centerCross" class="center-cross" hidden>
+        <div class="v"></div><div class="h"></div><div class="dot"></div><div class="tag">图像中心</div>
+      </div>
+      <div id="staleBanner" class="stale-banner" hidden></div>
+    </div>
+    <div class="hint">拖拽平移 · 滚轮缩放 · “适配”回到整幅图。标签只在 <code>annotation.stale=false</code> 且 overlay frame_id 与 JPEG frame_id 一致时显示。</div>
+  </section>
+
+  <aside class="panel">
+    <section class="card">
+      <h2>捕获与鉴权</h2>
+      <div class="controls">
+        <label class="control-row" for="token"><span>Bearer token</span><span class="fine">仅本页内存</span></label>
+        <div class="tok-row">
+          <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 token；不会写入 URL 或 localStorage">
+          <button id="captureBtn" class="primary" disabled>捕获同帧</button>
+        </div>
+        <p class="fine">请求头为 <code>Authorization: Bearer …</code>。token 不进入 URL、日志或页面历史。预览预算为 0 时返回 <code>preview_suspended</code>，不会伪造图像。</p>
+        <p id="captureError" class="error" hidden></p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="state-line">
+        <h2 style="margin:0">同帧绑定</h2>
+        <span id="bindPill" class="pill">未捕获</span>
+      </div>
+      <p id="bindSummary">等待当前 JPEG 与 provider overlay。</p>
+      <dl id="bindingKv" class="kv"></dl>
+    </section>
+
+    <section class="card">
+      <h2>标定 / provider</h2>
+      <p id="calibSummary" class="fine">—</p>
+      <dl id="calibKv" class="kv"></dl>
+    </section>
+
+    <section class="card">
+      <h2>目标清单</h2>
+      <textarea id="targets" spellcheck="false">[
+  {"id":"m42","name":"M42 / NGC 1976","type":"nebula","ra_deg":83.82208,"dec_deg":-5.39111,"epoch":"J2000","source":"SIMBAD"},
+  {"id":"m43","name":"M43 / NGC 1982","type":"nebula","ra_deg":83.88000,"dec_deg":-5.26750,"epoch":"J2000","source":"SIMBAD"}
+]</textarea>
+      <p class="fine">当前适配器只接受 J2000。目标像素由 <code>PixelPositionProvider.MapCoordinate</code> 给出；<code>tan_error_px</code> 是公开 WCS 的独立交叉检查。</p>
+      <div class="button-row">
+        <button id="fitBtn">适配</button>
+        <button id="resetBtn">重置视图</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>选中目标</h2>
+      <div id="objectInfo" class="info-empty">点击标记或标签查看像素、坐标与 TAN 差值。</div>
+    </section>
+
+    <section class="card">
+      <h2>当前帧</h2>
+      <dl id="frameKv" class="kv"></dl>
+      <p id="frameText" class="fine">—</p>
+    </section>
+  </aside>
+</main>
+
+<footer>
+  本页由 Bridge Gateway 同源提供，只用于受控技术验证，不是正式 GUI，也不替代 SharpCap 的实时显示。
+  图像为 SharpCap 当前显示帧的 JPEG；标注来自公开 PixelPositionProvider。图像和 overlay 若不属于同一 frame_id，页面按 stale 处理并隐藏标签。
+</footer>
+
+<script>
+(() => {
+  'use strict';
+  const viewport = document.getElementById('viewport');
+  const image = document.getElementById('skyImage');
+  const placeholder = document.getElementById('placeholder');
+  const markerLayer = document.getElementById('markerLayer');
+  const labelLayer = document.getElementById('labelLayer');
+  const centerCross = document.getElementById('centerCross');
+  const staleBanner = document.getElementById('staleBanner');
+  const captureBtn = document.getElementById('captureBtn');
+  const tokenInput = document.getElementById('token');
+  const captureError = document.getElementById('captureError');
+  const bindPill = document.getElementById('bindPill');
+  const bindSummary = document.getElementById('bindSummary');
+  const bindingKv = document.getElementById('bindingKv');
+  const calibSummary = document.getElementById('calibSummary');
+  const calibKv = document.getElementById('calibKv');
+  const frameKv = document.getElementById('frameKv');
+  const frameText = document.getElementById('frameText');
+  const stageState = document.getElementById('stageState');
+  const imageMeta = document.getElementById('imageMeta');
+  const objectInfo = document.getElementById('objectInfo');
+
+  let annotation = null;
+  let frameId = null;
+  let imageFrameId = null;
+  let imageWidth = 0, imageHeight = 0;
+  let objectUrl = null;
+  let scale = 1, panX = 0, panY = 0;
+  let dragging = false, dragStart = null;
+  let selectedId = null;
+  let busy = false;
+
+  const esc = (value) => String(value).replace(/[&<>"']/g, (c) => (
+    {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const finite = (v) => typeof v === 'number' && Number.isFinite(v);
+  const fmt = (v, n = 2) => finite(v) ? v.toFixed(n) : '—';
+
+  function viewportSize() { return {w: viewport.clientWidth, h: viewport.clientHeight}; }
+  function screenFromImage(x, y) { return {x: panX + x * scale, y: panY + y * scale}; }
+
+  function fitView() {
+    if (!imageWidth || !imageHeight) return;
+    const v = viewportSize();
+    const pad = 24;
+    scale = Math.min((v.w - pad * 2) / imageWidth, (v.h - pad * 2) / imageHeight);
+    panX = (v.w - imageWidth * scale) / 2;
+    panY = (v.h - imageHeight * scale) / 2;
+    render();
+  }
+
+  function applyImageTransform() {
+    image.style.transform = `translate(${panX}px, ${panY}px) scale(${scale})`;
+  }
+
+  function drawCrosshair() {
+    if (!imageWidth || !imageHeight) { centerCross.hidden = true; return; }
+    centerCross.hidden = false;
+    const p = screenFromImage(imageWidth / 2, imageHeight / 2);
+    const v = viewportSize();
+    const vLine = centerCross.querySelector('.v');
+    const hLine = centerCross.querySelector('.h');
+    const dot = centerCross.querySelector('.dot');
+    const tag = centerCross.querySelector('.tag');
+    const arm = 24;
+    vLine.style.left = p.x + 'px'; vLine.style.top = (p.y - arm) + 'px';
+    vLine.style.height = (arm * 2) + 'px';
+    hLine.style.left = (p.x - arm) + 'px'; hLine.style.top = p.y + 'px';
+    hLine.style.width = (arm * 2) + 'px';
+    dot.style.left = p.x + 'px'; dot.style.top = p.y + 'px';
+    tag.style.left = p.x + 'px'; tag.style.top = p.y + 'px';
+    tag.textContent = (p.x < 0 || p.x > v.w || p.y < 0 || p.y > v.h) ? '' : '图像中心';
+  }
+
+  function targetDisplayXY(target) {
+    const p = target && target.pixel;
+    if (!p || !finite(p.x) || !finite(p.y)) return null;
+    return {x: p.x, y: p.y};
+  }
+
+  function makeLabel(target, sx, sy, placed) {
+    const label = document.createElement('div');
+    label.className = 'label' + (target.id === selectedId ? ' selected' : '');
+    label.textContent = target.name || target.id;
+    label.title = target.name || target.id;
+    labelLayer.appendChild(label);
+    const w = label.offsetWidth || 100;
+    const h = label.offsetHeight || 18;
+    let left = sx + 12;
+    let top = sy - h / 2;
+    if (left + w > viewport.clientWidth - 6) left = sx - w - 12;
+    if (left < 6) left = 6;
+    if (top < 6) top = 6;
+    if (top + h > viewport.clientHeight - 6) top = viewport.clientHeight - h - 6;
+    const rect = {x: left, y: top, w, h};
+    // Simple collision avoidance: try below, then above, then hide.
+    const tries = [top, sy + 10, sy - h - 10];
+    let accepted = false;
+    for (const candidate of tries) {
+      rect.y = candidate;
+      if (rect.y < 6) rect.y = 6;
+      if (rect.y + h > viewport.clientHeight - 6) rect.y = viewport.clientHeight - h - 6;
+      if (!placed.some((r) => !(rect.x + rect.w < r.x || rect.x > r.x + r.w ||
+                                rect.y + rect.h < r.y || rect.y > r.y + r.h))) {
+        accepted = true; break;
+      }
+    }
+    if (!accepted) { label.remove(); return false; }
+    placed.push({x: rect.x, y: rect.y, w, h});
+    label.style.left = rect.x + 'px'; label.style.top = rect.y + 'px';
+    label.addEventListener('click', (event) => { event.stopPropagation(); selectTarget(target.id); });
+    return true;
+  }
+
+  function render() {
+    applyImageTransform();
+    drawCrosshair();
+    markerLayer.innerHTML = '';
+    labelLayer.innerHTML = '';
+    if (!annotation || !imageWidth || !imageHeight) return;
+    const stale = Boolean(annotation.stale) || !Array.isArray(annotation.targets);
+    staleBanner.hidden = !stale;
+    if (stale) {
+      const reason = annotation.reason || 'unknown';
+      const extra = annotation.error && annotation.error.message ? ' · ' + annotation.error.message : '';
+      staleBanner.textContent = `标注失效：${reason}${extra}。标签/标记已隐藏；中心十字仅表示图像中心。`;
+      return;
+    }
+    const placed = [];
+    for (const target of annotation.targets) {
+      if (!target || target.inside === false) continue;
+      const p = targetDisplayXY(target);
+      if (!p || p.x < 0 || p.x >= imageWidth || p.y < 0 || p.y >= imageHeight) continue;
+      const s = screenFromImage(p.x, p.y);
+      if (s.x < -20 || s.x > viewport.clientWidth + 20 || s.y < -20 || s.y > viewport.clientHeight + 20) continue;
+      const marker = document.createElement('button');
+      marker.className = 'marker' + (String(target.type || '').toLowerCase().includes('galaxy') ? ' galaxy' : '');
+      if (target.id === selectedId) marker.classList.add('selected');
+      marker.style.left = s.x + 'px'; marker.style.top = s.y + 'px';
+      marker.title = target.name || target.id;
+      marker.setAttribute('aria-label', target.name || target.id);
+      marker.addEventListener('click', (event) => { event.stopPropagation(); selectTarget(target.id); });
+      markerLayer.appendChild(marker);
+      makeLabel(target, s.x, s.y, placed);
+    }
+  }
+
+  function selectTarget(id) {
+    selectedId = id;
+    if (!annotation || !Array.isArray(annotation.targets)) return;
+    const target = annotation.targets.find((item) => item.id === id);
+    if (!target) return;
+    const p = target.pixel;
+    const tan = target.tan_error_px;
+    objectInfo.className = '';
+    objectInfo.innerHTML =
+      `<div class="info-name">${esc(target.name || target.id)}</div>` +
+      `<div class="info-meta">类型：${esc(target.type || '—')}<br>` +
+      `RA：${fmt(target.ra_deg, 5)}° · Dec：${fmt(target.dec_deg, 5)}° · ${esc(target.epoch || '—')}<br>` +
+      `provider 像素：${p ? `${fmt(p.x, 3)}, ${fmt(p.y, 3)}` : '—'} · inside=${target.inside}<br>` +
+      `TAN 差值：${finite(tan) ? fmt(tan, 4) + ' px' : '—'}<br>` +
+      `来源：${esc(target.source || '—')}</div>`;
+    render();
+  }
+
+  function updatePanels(result) {
+    const a = result.annotation || {};
+    const cal = a.calibration || {};
+    const wcs = cal.wcs || {};
+    const stale = Boolean(a.stale) || !Array.isArray(a.targets);
+    bindPill.className = 'pill ' + (stale ? 'bad' : 'ok');
+    bindPill.textContent = stale ? 'stale / 已隐藏' : '同一帧有效';
+    bindSummary.innerHTML = stale
+      ? `overlay 拒绝标注：<code>${esc(a.reason || 'unknown')}</code>。JPEG 仍显示，但标签不参与。`
+      : `JPEG frame_id 与 overlay frame_id 一致；目标 ${a.targets.length} 个。`;
+    bindingKv.innerHTML = [
+      ['JPEG frame_id', result.frame_id || '—'],
+      ['overlay frame_id', a.frame_id || '—'],
+      ['frame_after_id', a.frame_after_id || '—'],
+      ['calibration_id', cal.calibration_id || '—'],
+      ['stale', String(Boolean(a.stale))],
+      ['reason', a.reason || '—'],
+      ['camera', (a.frame && a.frame.camera) || (result.snapshot && result.snapshot.camera) || '—'],
+      ['frame_index', (a.frame && a.frame.frame_index) ?? (result.snapshot && result.snapshot.frame_index) ?? '—'],
+    ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+
+    calibSummary.innerHTML = cal.can_map_pixel
+      ? '公开 PixelPositionProvider 当前可映射；WCS 来自 <code>GetCDHeaderInfo(J2000)</code>。'
+      : `provider 当前不可映射：<span class="warning">${esc(cal.failure_message || '未提供原因')}</span>。图像仍可显示，标签隐藏。`;
+    calibKv.innerHTML = [
+      ['can_map_pixel', String(Boolean(cal.can_map_pixel))],
+      ['WCS', wcs.CTYPE1 && wcs.CTYPE2 ? `${wcs.CTYPE1} / ${wcs.CTYPE2}` : '—'],
+      ['CRVAL', wcs.CRVAL1 == null ? '—' : `${fmt(wcs.CRVAL1, 5)}, ${fmt(wcs.CRVAL2, 5)}`],
+      ['CRPIX', wcs.CRPIX1 == null ? '—' : `${fmt(wcs.CRPIX1, 2)}, ${fmt(wcs.CRPIX2, 2)}`],
+      ['orientation', cal.orientation_deg == null ? '—' : fmt(cal.orientation_deg, 3) + '°'],
+      ['failure', cal.failure_message || '—'],
+    ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+
+    const frame = a.frame || {};
+    frameKv.innerHTML = [
+      ['frame_end_utc', frame.frame_end_utc || (result.snapshot && result.snapshot.frame_end_utc) || '—'],
+      ['尺寸', frame.width && frame.height ? `${frame.width} × ${frame.height}` : '—'],
+      ['位深 / 色彩', frame.bit_depth == null ? '—' : `${frame.bit_depth} / ${esc(frame.colour_space || '—')}`],
+      ['曝光', frame.exposure_ms == null ? '—' : `${fmt(frame.exposure_ms, 1)} ms`],
+      ['crop', Array.isArray(frame.crop) ? frame.crop.join(',') : '—'],
+      ['JPEG bytes', result.image_bytes],
+    ].map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+    frameText.textContent = stale
+      ? '图像和 overlay 的绑定校验未通过；不显示目标标签。'
+      : '图像与 overlay 来自同一个 frame_id；provider 目标像素已按图像坐标系绘制。';
+    imageMeta.textContent = `${imageWidth} × ${imageHeight} · ${result.image_bytes} bytes`;
+  }
+
+  async function capture() {
+    if (busy) return;
+    const token = tokenInput.value.trim();
+    if (token.length < 16) {
+      captureError.hidden = false;
+      captureError.textContent = '请输入至少 16 个字符的 token。';
+      return;
+    }
+    let targets;
+    try {
+      targets = JSON.parse(document.getElementById('targets').value);
+      if (!Array.isArray(targets)) throw new Error('目标清单必须是数组');
+    } catch (error) {
+      captureError.hidden = false;
+      captureError.textContent = '目标 JSON 无效：' + error.message;
+      return;
+    }
+    busy = true;
+    captureBtn.disabled = true;
+    captureError.hidden = true;
+    stageState.textContent = '正在捕获同一帧…';
+    try {
+      const response = await fetch('/api/annotation/frame', {
+        method: 'POST',
+        headers: {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+        body: JSON.stringify({targets})
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) {
+        const error = result.error || {};
+        const code = result.code || error.code || ('HTTP ' + response.status);
+        const message = typeof error === 'string' ? error : (error.message || '捕获失败');
+        throw new Error(code + ' · ' + message);
+      }
+      imageFrameId = result.frame_id;
+      frameId = result.frame_id;
+      annotation = result.annotation || null;
+      const raw = atob(result.image_base64 || '');
+      const bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+      const blob = new Blob([bytes], {type: 'image/jpeg'});
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = URL.createObjectURL(blob);
+      await new Promise((resolve, reject) => {
+        image.onload = resolve;
+        image.onerror = () => reject(new Error('JPEG 解码失败'));
+        image.src = objectUrl;
+      });
+      imageWidth = image.naturalWidth;
+      imageHeight = image.naturalHeight;
+      image.style.width = imageWidth + 'px';
+      image.style.height = imageHeight + 'px';
+      image.style.display = 'block';
+      placeholder.classList.add('hidden');
+      selectedId = null;
+      objectInfo.className = 'info-empty';
+      objectInfo.textContent = '点击标记或标签查看像素、坐标与 TAN 差值。';
+      updatePanels(result);
+      fitView();
+      stageState.textContent = result.mock ? '本地 fixture 同帧回放' : '同帧捕获完成';
+      if (result.mock) document.querySelector('.badge').textContent = '本地 fixture 回放 · 非相机实拍';
+    } catch (error) {
+      captureError.hidden = false;
+      captureError.textContent = error.message;
+      stageState.textContent = '捕获失败';
+      if (!imageWidth) {
+        placeholder.classList.remove('hidden');
+        placeholder.textContent = '未获得图像：' + error.message;
+      }
+    } finally {
+      busy = false;
+      captureBtn.disabled = false;
+    }
+  }
+
+  function bindEvents() {
+    tokenInput.addEventListener('input', () => {
+      captureBtn.disabled = tokenInput.value.trim().length < 16;
+    });
+    captureBtn.addEventListener('click', capture);
+    document.getElementById('fitBtn').addEventListener('click', fitView);
+    document.getElementById('resetBtn').addEventListener('click', () => { selectedId = null; fitView(); });
+    viewport.addEventListener('wheel', (event) => {
+      if (!imageWidth) return;
+      event.preventDefault();
+      const rect = viewport.getBoundingClientRect();
+      const mx = event.clientX - rect.left, my = event.clientY - rect.top;
+      const ix = (mx - panX) / scale, iy = (my - panY) / scale;
+      const next = Math.max(0.08, Math.min(12, scale * Math.exp(-event.deltaY * 0.0012)));
+      panX = mx - ix * next; panY = my - iy * next; scale = next;
+      render();
+    }, {passive: false});
+    viewport.addEventListener('pointerdown', (event) => {
+      if (!imageWidth || event.target.closest('.marker, .label')) return;
+      dragging = true;
+      dragStart = {x: event.clientX, y: event.clientY, panX, panY};
+      viewport.setPointerCapture(event.pointerId);
+      viewport.classList.add('dragging');
+    });
+    viewport.addEventListener('pointermove', (event) => {
+      if (!dragging || !dragStart) return;
+      panX = dragStart.panX + (event.clientX - dragStart.x);
+      panY = dragStart.panY + (event.clientY - dragStart.y);
+      render();
+    });
+    const endDrag = (event) => {
+      if (!dragging) return;
+      dragging = false; viewport.classList.remove('dragging');
+      try { viewport.releasePointerCapture(event.pointerId); } catch (_) {}
+    };
+    viewport.addEventListener('pointerup', endDrag);
+    viewport.addEventListener('pointercancel', endDrag);
+    window.addEventListener('resize', render);
+  }
+
+  bindEvents();
+})();
+</script>
+</body>
+</html>

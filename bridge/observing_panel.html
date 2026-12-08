@@ -1,0 +1,2600 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SharpCap 观测台</title>
+<style>
+  :root {
+    --bg:#080b11; --panel:#101722; --panel2:#151f2d; --line:#26364d;
+    --text:#e8eef8; --muted:#91a3bb; --accent:#79d7ff; --amber:#ffd166;
+    --danger:#ff7373; --ok:#7ee2a8; --blue:#66b9ff; --field:#ffbe55;
+    --shadow:0 10px 30px rgba(0,0,0,.38);
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; min-height:100%; background:var(--bg); color:var(--text); }
+  body { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    -webkit-tap-highlight-color:transparent; }
+  button,input,select { font:inherit; }
+  button { cursor:pointer; -webkit-user-select:none; user-select:none; }
+  button:disabled { opacity:.42; cursor:not-allowed; }
+  [hidden] { display:none !important; }
+  .login { min-height:100vh; display:grid; place-items:center; padding:22px; }
+  .login-card { width:min(520px,100%); background:var(--panel); border:1px solid var(--line);
+    border-radius:18px; box-shadow:var(--shadow); padding:26px; }
+  .login-card h1 { margin:0 0 4px; font-size:23px; letter-spacing:.2px; }
+  .login-card p { color:var(--muted); font-size:13px; line-height:1.6; }
+  .token-row { display:flex; gap:9px; margin-top:18px; }
+  .token-row input { flex:1; min-width:0; background:#0a111b; color:var(--text);
+    border:1px solid var(--line); border-radius:12px; padding:13px 14px; font-size:16px; }
+  .primary { background:linear-gradient(180deg,#1b6b96,#155578); border:1px solid #2d8bb9;
+    color:#eaf8ff; border-radius:12px; padding:12px 18px; font-weight:650; }
+  .login-error { color:var(--danger); font-size:12px; margin-top:12px; line-height:1.5; }
+  .app { min-height:100vh; padding-bottom:86px; }
+  header.top { position:sticky; top:0; z-index:20; display:flex; align-items:center;
+    justify-content:space-between; gap:12px; padding:11px 16px; border-bottom:1px solid var(--line);
+    background:rgba(10,15,23,.94); backdrop-filter:blur(10px); }
+  .brand { display:flex; align-items:baseline; gap:10px; min-width:0; }
+  .brand strong { font-size:16px; white-space:nowrap; }
+  .brand span { color:var(--muted); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .statuses { display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .pill { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line);
+    border-radius:999px; padding:5px 9px; font-size:11px; color:var(--muted); white-space:nowrap; }
+  .pill::before { content:""; width:7px; height:7px; border-radius:50%; background:#64748b; }
+  .pill.ok { color:var(--ok); border-color:rgba(126,226,168,.38); background:rgba(126,226,168,.06); }
+  .pill.ok::before { background:var(--ok); }
+  .pill.bad { color:var(--danger); border-color:rgba(255,115,115,.42); background:rgba(255,115,115,.07); }
+  .pill.bad::before { background:var(--danger); }
+  .pill.warn { color:var(--amber); border-color:rgba(255,209,102,.42); background:rgba(255,209,102,.06); }
+  .pill.warn::before { background:var(--amber); }
+  .layout { display:grid; grid-template-columns:minmax(0,1fr) 390px; gap:14px;
+    max-width:1500px; margin:0 auto; padding:14px; align-items:start; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:14px;
+    box-shadow:0 5px 18px rgba(0,0,0,.2); }
+  .stage { overflow:hidden; }
+  .stage-bar { display:flex; gap:9px; align-items:center; justify-content:space-between;
+    padding:9px 11px; border-bottom:1px solid var(--line); background:var(--panel2); }
+  .stage-bar .meta { color:var(--muted); font-size:11px; min-width:0; overflow:hidden;
+    white-space:nowrap; text-overflow:ellipsis; }
+  .view-tools { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .chip { border:1px solid var(--line); background:#0d1520; color:var(--muted); border-radius:9px;
+    padding:7px 9px; font-size:11px; }
+  .chip.on { color:var(--accent); border-color:rgba(121,215,255,.52); background:rgba(121,215,255,.08); }
+  .viewport { position:relative; width:100%; height:min(66vh,760px); min-height:330px;
+    overflow:hidden; touch-action:none; cursor:grab;
+    background:radial-gradient(circle at 50% 44%,#172233,#070b12 72%); }
+  .viewport.dragging { cursor:grabbing; }
+  #skyImage { position:absolute; left:0; top:0; transform-origin:0 0; display:none;
+    user-select:none; -webkit-user-drag:none; }
+  #circleLayer { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; }
+  #markerLayer,#labelLayer { position:absolute; inset:0; pointer-events:none; }
+  .placeholder { position:absolute; inset:0; display:grid; place-items:center; padding:28px;
+    color:var(--muted); text-align:center; font-size:13px; line-height:1.7; }
+  .marker { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border-radius:50%;
+    border:2px solid var(--amber); background:rgba(5,10,17,.58); pointer-events:auto; padding:0;
+    box-shadow:0 0 0 3px rgba(5,10,17,.35); }
+  .marker::after { content:""; position:absolute; left:50%; top:50%; width:6px; height:6px;
+    margin:-3px 0 0 -3px; border-radius:50%; background:currentColor; }
+  .marker.galaxy { border-color:var(--blue); color:var(--blue); }
+  .marker.selected { box-shadow:0 0 0 4px rgba(121,215,255,.30),0 0 18px rgba(121,215,255,.7); }
+  .label { position:absolute; max-width:190px; padding:4px 7px; border-radius:7px;
+    border:1px solid rgba(121,215,255,.52); background:rgba(5,10,17,.92); color:var(--text);
+    font-size:12px; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    pointer-events:auto; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.45); }
+  .label.selected { border-color:var(--accent); box-shadow:0 0 0 1px rgba(121,215,255,.5); }
+  .stale-banner { position:absolute; left:50%; top:12px; transform:translateX(-50%);
+    max-width:86%; padding:8px 12px; border-radius:9px; border:1px solid rgba(255,115,115,.6);
+    background:rgba(60,15,22,.94); color:#ffc3c3; font-size:12px; text-align:center; pointer-events:none; }
+  .frame-notice { position:absolute; left:50%; bottom:12px; transform:translateX(-50%);
+    max-width:86%; padding:7px 12px; border-radius:9px; border:1px solid rgba(255,190,90,.55);
+    background:rgba(48,33,8,.94); color:#ffdca8; font-size:12px; text-align:center; pointer-events:none; }
+  .view-hint { padding:8px 11px; border-top:1px solid var(--line); color:var(--muted);
+    font-size:11px; line-height:1.45; }
+  .side { display:flex; flex-direction:column; gap:12px; min-width:0; }
+  .panel-tabs { display:none; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .panel-tabs button { border:1px solid var(--line); background:var(--panel); color:var(--muted);
+    border-radius:10px; padding:11px 6px; font-weight:650; }
+  .panel-tabs button.active { color:var(--accent); border-color:rgba(121,215,255,.5);
+    background:rgba(121,215,255,.08); }
+  .panel-card { padding:13px; }
+  .panel-card h2 { margin:0 0 10px; font-size:12px; letter-spacing:.11em; color:var(--muted);
+    text-transform:uppercase; }
+  .section + .section { margin-top:11px; padding-top:11px; border-top:1px solid var(--line); }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:9px; margin:8px 0; }
+  .row label { color:var(--muted); font-size:12px; }
+  .row .value { color:var(--text); font-size:12px; font-variant-numeric:tabular-nums; }
+  .btn { border:1px solid var(--line); background:#0e1724; color:var(--text); border-radius:10px;
+    padding:10px 12px; font-size:12px; }
+  .btn.primary { background:linear-gradient(180deg,#1b6b96,#155578); border-color:#2d8bb9; color:#effaff; }
+  .btn.safe { border-color:rgba(121,215,255,.5); color:var(--accent); }
+  .btn.warn { border-color:rgba(255,209,102,.45); color:var(--amber); }
+  .btn.danger { border-color:rgba(255,115,115,.55); color:#ffc0c0; background:rgba(255,115,115,.08); }
+  .btn.big { min-height:48px; font-size:14px; font-weight:650; }
+  .btn-row { display:flex; gap:7px; flex-wrap:wrap; }
+  .btn-row > .btn { flex:1 1 90px; }
+  .mode-grid { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin:0 0 7px; }
+  .mode-btn { display:flex; flex-direction:column; align-items:flex-start; gap:2px;
+    min-height:54px; padding:9px 10px; text-align:left; }
+  .mode-btn small { color:var(--muted); font-size:10px; font-weight:400; }
+  .mode-btn.active { color:var(--accent); border-color:rgba(121,215,255,.55);
+    background:rgba(121,215,255,.09); }
+  .mode-btn.active small { color:#a9e8ff; }
+  .control { display:grid; gap:5px; margin:9px 0; }
+  .control-head { display:flex; justify-content:space-between; gap:8px;
+    color:var(--muted); font-size:12px; }
+  .control-head strong { color:var(--text); font-variant-numeric:tabular-nums; font-weight:600; }
+  .control input[type=number], .control select, .search-row input, .search-row select {
+    width:100%; background:#0a111b; color:var(--text); border:1px solid var(--line);
+    border-radius:9px; padding:10px 11px; font-size:15px; }
+  input[type=range] { width:100%; accent-color:var(--accent); min-height:28px; }
+  .readback { font-size:11px; color:var(--muted); line-height:1.45; }
+  .readback strong { color:var(--text); font-weight:600; }
+  .notice { font-size:11px; line-height:1.5; color:var(--muted); margin:8px 0 0; }
+  .notice.error { color:var(--danger); }
+  .notice.warn { color:var(--amber); }
+  .notice.ok { color:var(--ok); }
+  .toggle-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .toggle-grid .chip { min-height:40px; }
+  .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:10px 0; }
+  .pad .btn { min-height:64px; border-radius:14px; font-size:15px; font-weight:700; }
+  .pad .stop { color:#ffc2c2; border-color:rgba(255,115,115,.6); background:rgba(255,115,115,.10); }
+  .pad .blank { visibility:hidden; }
+  .jog-state { display:flex; align-items:center; justify-content:space-between; gap:8px;
+    font-size:12px; color:var(--muted); margin:6px 0; }
+  .jog-state strong { color:var(--text); }
+  .mount-name { color:var(--text); font-size:13px; line-height:1.4; overflow-wrap:anywhere; }
+  .mount-state { color:var(--muted); font-size:11px; line-height:1.5; margin-top:2px; }
+  .search-row { display:grid; grid-template-columns:1fr auto; gap:7px; margin:8px 0; }
+  .search-row select { grid-column:1/-1; }
+  .results { display:flex; flex-direction:column; gap:6px; max-height:250px; overflow:auto;
+    margin-top:8px; padding-right:2px; }
+  .result { width:100%; text-align:left; border:1px solid var(--line); background:#0c141f;
+    color:var(--text); border-radius:10px; padding:9px 10px; }
+  .result .name { font-size:13px; font-weight:650; }
+  .result .meta { color:var(--muted); font-size:11px; margin-top:3px; }
+  .result.selected { border-color:var(--accent); background:rgba(121,215,255,.07); }
+  .empty { color:var(--muted); font-size:12px; line-height:1.6; padding:8px 0; }
+  .target-info { border:1px solid var(--line); background:#0c141f; border-radius:10px;
+    padding:10px; font-size:12px; line-height:1.55; color:var(--muted); }
+  .target-info strong { display:block; color:var(--text); font-size:14px; margin-bottom:3px; }
+  .header-stop { display:none; align-items:center; justify-content:center; min-height:40px;
+    padding:8px 16px; border-radius:12px; border:1px solid rgba(255,115,115,.75);
+    background:rgba(118,22,30,.94); color:#fff; font-size:14px; font-weight:750; letter-spacing:.06em; }
+  .master-stop { position:fixed; right:16px; bottom:16px; z-index:50; min-width:112px; min-height:58px;
+    border-radius:18px; border:1px solid rgba(255,115,115,.75); background:rgba(118,22,30,.94);
+    color:#fff; font-size:17px; font-weight:750; letter-spacing:.06em; box-shadow:0 8px 28px rgba(0,0,0,.5);
+    touch-action:none; }
+  .master-stop:active { transform:scale(.97); background:#9b2530; }
+  .toast { position:fixed; left:50%; bottom:86px; transform:translateX(-50%); z-index:60;
+    max-width:min(520px,90vw); padding:10px 14px; border-radius:11px; background:rgba(14,23,36,.96);
+    border:1px solid var(--line); color:var(--text); font-size:12px; line-height:1.45;
+    box-shadow:var(--shadow); }
+  .toast.bad { border-color:rgba(255,115,115,.6); color:#ffc4c4; }
+  .toast.ok { border-color:rgba(126,226,168,.55); color:#c9f7db; }
+  .diag { padding:13px; color:var(--muted); font-size:11px; line-height:1.55; }
+  .diag summary { cursor:pointer; color:var(--muted); }
+  .diag pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; font-size:10px; }
+  footer { max-width:1500px; margin:0 auto; padding:0 16px 10px; color:#61728a; font-size:10px;
+    line-height:1.55; }
+  @media (max-width:900px) {
+    .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
+    .panel-tabs { display:grid; }
+    .panel-card { display:none; }
+    .panel-card.active { display:block; }
+    .viewport { height:min(56vh,560px); min-height:300px; }
+    .brand span { display:none; }
+    .statuses .pill { padding:4px 7px; }
+    .master-stop { display:none; }
+    .header-stop { display:inline-flex; }
+    .stage-bar { align-items:flex-start; flex-wrap:wrap; }
+    .stage-bar .meta { flex:1 1 100%; }
+    .stage-bar .view-tools { max-width:none; width:100%; justify-content:flex-end; }
+  }
+</style>
+</head>
+<body>
+<section id="login" class="login">
+  <div class="login-card">
+    <h1>SharpCap 观测台</h1>
+    <p>电脑连接相机与望远镜底座，手机或桌面浏览器现场操作。输入 Bridge token 后进入；token 只保存在本页内存，不写入 URL、localStorage 或日志。</p>
+    <div class="token-row">
+      <input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 Bridge token">
+      <button id="connectBtn" class="primary">进入</button>
+    </div>
+    <p class="notice">默认只允许已验证的模拟器底座（OmniSim / Sky Simulator）。Live Stacking、摄影序列、自动对焦、导星和完整星图不在本页范围。</p>
+    <div id="loginError" class="login-error" hidden></div>
+  </div>
+</section>
+
+<div id="app" class="app" hidden>
+  <header class="top">
+    <div class="brand"><strong>SharpCap 观测台</strong><span>看画面 · 调清楚 · 手动移动 · 识别天体</span></div>
+    <div class="statuses">
+      <span id="connPill" class="pill">连接中</span>
+      <span id="previewPill" class="pill">预览未启动</span>
+      <span id="mountPill" class="pill">底座未知</span>
+      <button id="headerStop" class="header-stop" aria-label="停止全部运动和预览">停止</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="card stage">
+      <div class="stage-bar">
+        <div id="stageMeta" class="meta">等待连接</div>
+        <div class="view-tools">
+          <button id="zoomOut" class="chip" aria-label="缩小">−</button>
+          <button id="fitBtn" class="chip">适配</button>
+          <button id="zoomIn" class="chip" aria-label="放大">＋</button>
+        </div>
+      </div>
+      <div id="viewport" class="viewport" aria-label="实时星空画面">
+        <div id="placeholder" class="placeholder">连接后点击“开始预览”。<br>连续画面、标定与标签分别校验。</div>
+        <img id="skyImage" alt="SharpCap 实时画面">
+        <svg id="circleLayer" aria-hidden="true"></svg>
+        <div id="markerLayer"></div>
+        <div id="labelLayer"></div>
+        <div id="staleBanner" class="stale-banner" hidden></div>
+        <div id="frameNotice" class="frame-notice" hidden></div>
+      </div>
+      <div class="view-hint">拖拽平移 · 双指/滚轮缩放 · “适配”回到整幅图。十字表示图像中心；虚线圆为固定像素圈或已标定的视场圈。</div>
+    </section>
+
+    <aside class="side">
+      <div class="panel-tabs" role="tablist">
+        <button data-tab="image" class="active">画面</button>
+        <button data-tab="mount">底座</button>
+        <button data-tab="target">目标</button>
+      </div>
+
+      <section id="panel-image" class="card panel-card active" data-panel="image">
+        <h2>画面</h2>
+        <div class="mode-grid" role="group" aria-label="查看模式">
+          <button id="modeSmooth" class="btn mode-btn">流畅预览<small>Binning 2 · 优先</small></button>
+          <button id="modeHd" class="btn mode-btn">高清查看<small>Binning 1 · 约 6 fps</small></button>
+        </div>
+        <p id="modeNote" class="notice">实际采集与预览尺寸会分别显示；切换会同时恢复该 Binning 的全幅采集区域并失效旧标定。</p>
+        <div class="btn-row">
+          <button id="startPreview" class="btn primary big">开始预览</button>
+          <button id="stopPreview" class="btn big">停止预览</button>
+        </div>
+        <div class="btn-row">
+          <button id="stillBtn" class="btn">高清静帧</button>
+          <button id="backLiveBtn" class="btn safe" hidden>返回实时</button>
+        </div>
+        <p id="previewNote" class="notice">预览为有限会话；关闭页面或停止后释放。</p>
+
+        <div class="section">
+          <div class="control">
+            <div class="control-head"><span>曝光 Exposure</span><strong id="exposureRead">—</strong></div>
+            <input id="exposureInput" type="number" step="0.1" min="0" inputmode="decimal">
+            <button id="applyExposure" class="btn">应用曝光</button>
+          </div>
+          <div class="control">
+            <div class="control-head"><span>增益 Gain</span><strong id="gainRead">—</strong></div>
+            <input id="gainInput" type="number" step="1" min="0" inputmode="numeric">
+            <button id="applyGain" class="btn">应用增益</button>
+          </div>
+          <div class="control">
+            <div class="control-head"><span>Binning</span><strong id="binningRead">—</strong></div>
+            <select id="binningSelect"></select>
+            <button id="applyBinning" class="btn">应用 Binning</button>
+          </div>
+          <p id="cameraNote" class="readback">—</p>
+        </div>
+
+        <div class="section">
+          <div class="row"><span class="value">显示拉伸</span><span id="displayRead" class="readback">—</span></div>
+          <div class="btn-row">
+            <button id="autoStretch" class="btn safe">自动拉伸</button>
+            <button id="resetStretch" class="btn">恢复默认</button>
+          </div>
+          <div class="control">
+            <div class="control-head"><span>黑场</span><strong id="blackRead">—</strong></div>
+            <input id="blackRange" type="range" min="0" max="1" step="0.01">
+          </div>
+          <div class="control">
+            <div class="control-head"><span>中间调</span><strong id="midRead">—</strong></div>
+            <input id="midRange" type="range" min="0" max="1" step="0.01">
+          </div>
+          <div class="control">
+            <div class="control-head"><span>白场</span><strong id="whiteRead">—</strong></div>
+            <input id="whiteRange" type="range" min="0" max="1" step="0.01">
+          </div>
+          <label class="row"><span>启用拉伸</span><input id="stretchEnabled" type="checkbox"></label>
+        </div>
+
+        <div class="section">
+          <div class="toggle-grid">
+            <button id="toggleCross" class="chip on">中心十字</button>
+            <button id="togglePixel" class="chip">固定像素圈</button>
+            <button id="toggleField" class="chip">视场圈</button>
+            <button id="toggleLabels" class="chip on">目标标签</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="panel-mount" class="card panel-card" data-panel="mount">
+        <h2>底座</h2>
+        <div class="mount-name" id="mountName">未选择底座</div>
+        <div class="mount-state" id="mountState">—</div>
+        <div class="jog-state"><span>速度</span><select id="rateSelect"></select></div>
+        <div class="pad">
+          <button class="btn blank" tabindex="-1"></button>
+          <button class="btn jog" data-axis="dec" data-direction="1">北 Dec+</button>
+          <button class="btn blank" tabindex="-1"></button>
+          <button class="btn jog" data-axis="ra" data-direction="-1">西 RA−</button>
+          <button id="jogStop" class="btn stop">停</button>
+          <button class="btn jog" data-axis="ra" data-direction="1">东 RA+</button>
+          <button class="btn blank" tabindex="-1"></button>
+          <button class="btn jog" data-axis="dec" data-direction="-1">南 Dec−</button>
+          <button class="btn blank" tabindex="-1"></button>
+        </div>
+        <p class="notice">按住方向键移动，松开即停。页面失焦、切到后台、触摸取消或断线时，客户端会停止；服务器还有独立租约看门狗。</p>
+        <div class="jog-state"><span>移动状态</span><strong id="jogState">未移动</strong></div>
+        <p id="mountNote" class="notice">仅支持已验证的 OmniSim / Sky Simulator；不自动改变 Tracking 或 Unpark。</p>
+      </section>
+
+      <section id="panel-target" class="card panel-card" data-panel="target">
+        <h2>目标</h2>
+        <div class="btn-row">
+          <button id="identifyBtn" class="btn primary big">识别当前星空</button>
+          <button id="cancelIdentify" class="btn big">取消识别</button>
+        </div>
+        <p id="identifyNote" class="notice">识别在后台运行；状态轮询不阻塞画面。成功后自动绑定当前指向并显示本视野目标。</p>
+
+        <div class="section">
+          <div class="search-row">
+            <input id="catalogSearch" placeholder="搜索 M42、Vega、NGC…">
+            <button id="catalogSearchBtn" class="btn">搜索</button>
+            <select id="catalogKind">
+              <option value="">全部类型</option>
+              <option value="deep-sky">深空天体</option>
+              <option value="star">恒星</option>
+            </select>
+            <button id="catalogFieldBtn" class="btn safe">本视野目标</button>
+          </div>
+          <div id="catalogResults" class="results"><div class="empty">识别成功后显示本视野目标，或输入名称搜索。</div></div>
+        </div>
+
+        <div class="section">
+          <div id="targetInfo" class="target-info">点击标记或列表查看名称、类型和坐标。</div>
+        </div>
+      </section>
+
+      <details class="card diag">
+        <summary>诊断（默认折叠）</summary>
+        <pre id="liveStats">—</pre>
+        <pre id="diagText">—</pre>
+      </details>
+    </aside>
+  </main>
+
+  <button id="masterStop" class="master-stop" aria-label="停止全部运动和预览">停止</button>
+  <div id="toast" class="toast" hidden></div>
+  <footer>同源页面，由 Bridge Gateway 提供。图像来自 SharpCap 当前显示帧；标签来自本地迷你星表与公开 PixelPositionProvider WCS。Test Camera 的固定 M42 仅用于界面与绑定验证，不代表真实天空定位精度。</footer>
+</div>
+
+<script>
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const enc = new TextEncoder();
+  const dec = new TextDecoder();
+  const MAX_LABELS = 36;
+  const state = {
+    token: '', connected: false, camera: null, mount: null, display: null,
+    rates: [], session: null, previewRunning: false, previewAbort: null,
+    calibration: null, activeTargets: [], overlay: null, overlayInFlight: false, overlaySeq: 0,
+    identifyJob: null, identifyPoll: null, jog: null, jogHeartbeat: null, jogToken: 0,
+    imageW: 0, imageH: 0, scale: 1, panX: 0, panY: 0, fitMode: true,
+    pointers: new Map(), pinch: null, drag: null, selectedId: null,
+    crosshair: true, pixelCircle: false, fieldCircle: false, labels: true,
+    toastTimer: null, lastFrameAt: null, busy: {},
+    clientId: (crypto.randomUUID ? crypto.randomUUID() : 'page-' + Date.now() + '-' + Math.random().toString(16).slice(2)),
+    previewOwner: false, previewShared: false, polling: false, streamWatchdog: null,
+    overlayLastAt: 0, frameStamps: [], decodeSamples: [], serverAgeMs: null,
+    cameraBinning: null, cameraFrameSize: null, previewOutputSize: null, lastJpegBytes: 0,
+    viewMode: null, still: null, stillObjectUrl: null, stillBusy: false, switching: false, calibrating: false,
+    switchSeq: 0, stillAbort: null, previewStreamGeneration: 0,
+    stillGen: 0, stillBinding: null, jogStarting: false,
+    startPending: false, previewFirstFrameAt: null, startError: null, sessionGen: 0,
+    modeTaskRequest: null
+  };
+
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, c => (
+      {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  const finite = v => typeof v === 'number' && Number.isFinite(v);
+  const fmt = (v, n = 2) => finite(v) ? v.toFixed(n) : '—';
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function toast(message, kind) {
+    const el = $('toast');
+    el.textContent = message;
+    el.className = 'toast' + (kind ? ' ' + kind : '');
+    el.hidden = false;
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => { el.hidden = true; }, 4200);
+  }
+
+  async function cmd(command, params = {}, timeoutMs = 12000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    let response;
+    try {
+      response = await fetch('/api/command', {
+        method: 'POST', cache: 'no-store', signal: controller.signal,
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
+                              token: state.token, command, params})
+      });
+    } catch (error) {
+      if (error.name === 'AbortError') {
+        throw Object.assign(new Error('请求超时：Gateway 无响应'), {code:'timeout'});
+      }
+      throw error;
+    } finally { clearTimeout(timer); }
+    let data = {};
+    try { data = await response.json(); } catch (e) { data = {}; }
+    if (response.status === 401) { authLost(); throw Object.assign(new Error('认证失败，请重新输入 token'), {code:'unauthorized'}); }
+    if (!response.ok || !data.ok) {
+      const err = data.error || {};
+      throw Object.assign(new Error(err.message || data.error || ('HTTP ' + response.status)),
+                          {code: err.code || data.code || ('http_' + response.status)});
+    }
+    return data.result;
+  }
+
+  async function cmdRetryRead(command, params = {}, attempts = 3) {
+    let last;
+    for (let i = 0; i < attempts; i++) {
+      try { return await cmd(command, params); }
+      catch (error) {
+        last = error;
+        if (!['busy', 'http_502', 'timeout'].includes(error.code)) throw error;
+        await sleep(300 + i * 250);
+      }
+    }
+    throw last;
+  }
+
+  async function cmdRetry(command, params, attempts = 4, timeoutMs = 12000) {
+    let last;
+    for (let i = 0; i < attempts; i++) {
+      try { return await cmd(command, params, timeoutMs); }
+      catch (error) {
+        last = error;
+        if (error.code !== 'busy') throw error;
+        await sleep(260 + i * 160);
+      }
+    }
+    throw last;
+  }
+
+  function previewEvent(event, fields = {}) {
+    try {
+      const list = window.__previewEvents || (window.__previewEvents = []);
+      list.push(Object.assign({t: new Date().toISOString(), ms: Date.now(), event}, fields));
+      if (list.length > 200) list.shift();
+    } catch (e) {}
+  }
+
+  function authLost() {
+    state.connected = false;
+    state.token = '';
+    stopPreview(false).catch(() => {});
+    stopMotion(false).catch(() => {});
+    $('app').hidden = true;
+    $('login').hidden = false;
+    $('loginError').hidden = false;
+    $('loginError').textContent = '认证失效或 token 错误，请重新输入。';
+  }
+
+  async function connect() {
+    const input = $('tokenInput');
+    const value = input.value.trim();
+    $('loginError').hidden = true;
+    if (value.length < 16) {
+      $('loginError').hidden = false;
+      $('loginError').textContent = '请输入至少 16 个字符的 token。';
+      return;
+    }
+    $('connectBtn').disabled = true;
+    state.token = value;
+    try {
+      await cmd('camera.get');
+      state.connected = true;
+      input.value = '';
+      $('login').hidden = true;
+      $('app').hidden = false;
+      await refreshAll();
+      toast('已连接 Bridge', 'ok');
+    } catch (error) {
+      state.token = '';
+      $('loginError').hidden = false;
+      $('loginError').textContent = error.message || '连接失败';
+    } finally {
+      $('connectBtn').disabled = false;
+    }
+  }
+
+  async function refreshAll() {
+    const jobs = [
+      ['camera', cmd('camera.get')],
+      ['mount', cmd('mount.status')],
+      ['display', cmd('display.get')],
+      ['rates', cmdRetryRead('mount.jog.rates')],
+      ['session', cmd('preview.session.status')]
+    ];
+    const results = await Promise.allSettled(jobs.map(j => j[1]));
+    const values = {};
+    results.forEach((r, i) => {
+      const key = jobs[i][0];
+      if (r.status === 'fulfilled') values[key] = r.value;
+      else values[key] = {error: r.reason};
+    });
+    if (values.camera && !values.camera.error) renderCamera(values.camera);
+    if (values.mount && !values.mount.error) renderMount(values.mount);
+    if (values.display && !values.display.error) renderDisplay(values.display);
+    if (values.rates && !values.rates.error) renderRates(values.rates);
+    if (values.session && !values.session.error) renderSession(values.session);
+    renderDiag(values);
+  }
+
+  function setPill(id, text, kind) {
+    const el = $(id);
+    el.textContent = text;
+    el.className = 'pill' + (kind ? ' ' + kind : '');
+  }
+
+  function renderCamera(camera) {
+    state.camera = camera;
+    setPill('connPill', camera.connected ? '相机已连接' : '相机未打开', camera.connected ? 'ok' : 'bad');
+    $('stageMeta').textContent = camera.camera || '未选择相机';
+    for (const id of ['exposureInput', 'applyExposure', 'gainInput', 'applyGain',
+                      'binningSelect', 'applyBinning']) {
+      if ($(id)) $(id).disabled = !camera.connected;
+    }
+    if (!camera.connected) {
+      state.overlaySeq += 1;
+      state.overlayInFlight = false;
+      clearLabels();
+      state.calibration = null;
+      state.activeTargets = [];
+      state.fieldCircle = false;
+      state.overlay = null;
+      $('staleBanner').hidden = false;
+      $('staleBanner').textContent = '相机未连接：预览和标签不可用；连接后可重新识别。';
+      syncToggles();
+      render();
+    }
+    const controls = camera.controls || {};
+    const exposure = controls.Exposure;
+    const gain = controls.Gain;
+    const binning = controls.Binning;
+    if (exposure && exposure.available) {
+      $('exposureRead').textContent = fmt(exposure.value, 1) + ' ms';
+      if (document.activeElement !== $('exposureInput')) $('exposureInput').value = Number(Number(exposure.value).toFixed(3));
+      $('exposureInput').min = exposure.min;
+      $('exposureInput').max = exposure.max;
+      $('exposureInput').step = exposure.resolution || 0.1;
+    } else { $('exposureRead').textContent = '不可用'; }
+    if (gain && gain.available) {
+      $('gainRead').textContent = fmt(gain.value, 1);
+      if (document.activeElement !== $('gainInput')) $('gainInput').value = Number(Number(gain.value).toFixed(3));
+      $('gainInput').min = gain.min;
+      $('gainInput').max = gain.max;
+      $('gainInput').step = gain.step || 1;
+    } else { $('gainRead').textContent = '不可用'; }
+    if (binning && binning.available) {
+      $('binningRead').textContent = String(binning.value);
+      const select = $('binningSelect');
+      select.innerHTML = '';
+      for (const value of (binning.numeric_values || [])) {
+        const option = document.createElement('option');
+        option.value = String(value); option.textContent = String(value);
+        if (String(value) === String(binning.value)) option.selected = true;
+        select.appendChild(option);
+      }
+      select.disabled = !(binning.numeric_values || []).length;
+    } else { $('binningRead').textContent = '不可用'; }
+    const session = camera.preview_session || {};
+    $('cameraNote').textContent = `${camera.camera || '—'} · ${camera.connected ? '已连接' : '断开'} · ${camera.capturing ? '相机正在采集' : '未采集'}`;
+    updateModeControls();
+    updateStageMeta();
+    if (session.state && session.state !== 'idle') renderSession(session);
+  }
+
+  function dims(size) {
+    return Array.isArray(size) && size.length === 2 ? `${size[0]}×${size[1]}` : '—';
+  }
+
+  function currentBinning() {
+    const value = state.camera && state.camera.controls && state.camera.controls.Binning;
+    if (!value || value.value == null || value.value === '') return null;
+    const number = Number(value.value);
+    return Number.isFinite(number) ? number : null;
+  }
+
+  function binningSupported(value) {
+    const control = state.camera && state.camera.controls && state.camera.controls.Binning;
+    if (!control || !control.available) return false;
+    return (control.numeric_values || []).map(Number).includes(Number(value));
+  }
+
+  function updateModeControls() {
+    const connected = Boolean(state.camera && state.camera.connected);
+    const smooth = binningSupported(2);
+    const hd = binningSupported(1);
+    const busy = state.switching || state.stillBusy || Boolean(state.still) || Boolean(state.identifyJob);
+    $('modeSmooth').disabled = !connected || !smooth || busy;
+    $('modeHd').disabled = !connected || !hd || busy;
+    // A user can interrupt an explicit mode switch; Stop cancels the page
+    // flow even while the live preview itself is paused.
+    $('stopPreview').disabled = !state.previewRunning && !state.switching;
+    const actual = currentBinning();
+    $('modeSmooth').classList.toggle('active', actual === 2);
+    $('modeHd').classList.toggle('active', actual === 1);
+    $('stillBtn').disabled = !connected || busy;
+    if (state.still) {
+      $('modeNote').textContent = '当前为高清静帧；实时采集已暂停。返回实时后会重新开始有限会话。';
+    } else if (!smooth && !hd) {
+      $('modeNote').textContent = '当前相机未提供 Binning 1/2：保持现有预览，不自动切换采集几何。';
+    } else {
+      const preview = state.imageW ? `${state.imageW}×${state.imageH}` : '尚未出图';
+      const source = state.cameraFrameSize ? dims(state.cameraFrameSize) : '未知';
+      $('modeNote').textContent = `实际采集 Binning ${actual == null ? '—' : actual} · 源 ${source} · 预览 ${preview}。流畅=2×2（优先）；高清=1×1（约 6 fps，不承诺提速）。`;
+    }
+  }
+
+  function updateStageMeta() {
+    if (state.still) {
+      const still = state.still;
+      $('stageMeta').textContent = `高清静帧 · 采集 ${dims(still.saved_image_size || still.output_size)}` +
+        ` · Binning ${still.binning == null ? '—' : still.binning} · 静帧 ${dims(still.output_size)}` +
+        ` · ${Math.round((still.jpeg_bytes || 0) / 1024)} KB · 非实时`;
+      return;
+    }
+    if (!state.imageW) return;
+    if (!state.previewRunning) {
+      $('stageMeta').textContent = `${state.imageW}×${state.imageH} · 最后一帧（非实时）`;
+      return;
+    }
+    const source = state.cameraFrameSize ? dims(state.cameraFrameSize) : '—';
+    const bin = state.cameraBinning == null ? '' : ` · Binning ${state.cameraBinning}`;
+    $('stageMeta').textContent = `${state.camera ? state.camera.camera : '实时画面'} · 采集 ${source}${bin}` +
+      ` · 预览 ${state.imageW}×${state.imageH} · ${Math.round((state.lastJpegBytes || 0) / 1024)} KB`;
+  }
+
+  async function settleForCapture(label) {
+    if (state.jog) await stopMotion(false);
+    const before = await cmd('mount.status').catch(() => null);
+    const beforeMount = before && (before.mount ? before.mount.state : before.state);
+    if (beforeMount && beforeMount.slewing) {
+      await refreshMountUntilSettled();
+      const after = await cmd('mount.status').catch(() => null);
+      const afterMount = after && (after.mount ? after.mount.state : after.state);
+      if (afterMount && afterMount.slewing) throw new Error(label + '：底座仍在移动，请先停止。');
+    }
+  }
+
+  function modeTargetMatches(expected) {
+    if (!expected) return false;
+    const size = state.cameraFrameSize;
+    if (state.cameraBinning == null) return false;
+    if (Number(state.cameraBinning) !== Number(expected.binning)) return false;
+    if (expected.width == null || expected.height == null) return true;
+    return Boolean(size) && Number(size[0]) === Number(expected.width) &&
+      Number(size[1]) === Number(expected.height);
+  }
+
+  async function waitModeTask(requestId, seq, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    let last = null;
+    while (Date.now() < deadline) {
+      if (state.switchSeq !== seq) throw Object.assign(new Error('操作已被停止'), {code: 'cancelled'});
+      try {
+        last = await cmd('camera.mode.status', {request_id: requestId}, 6000);
+      } catch (error) {
+        if (error.code === 'cancelled') throw error;
+        last = null;
+      }
+      if (last && ['written', 'done', 'failed'].includes(last.state)) return last;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    return Object.assign({request_id: requestId, state: (last && last.state) || 'unknown',
+                          timedOut: true}, last || {});
+  }
+
+  async function waitModeFrame(expected, seq, timeoutMs) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (state.switchSeq !== seq) throw Object.assign(new Error('操作已被停止'), {code: 'cancelled'});
+      if (modeTargetMatches(expected)) {
+        return {width: Number(state.cameraFrameSize[0]), height: Number(state.cameraFrameSize[1]),
+                binning: Number(state.cameraBinning)};
+      }
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    return null;
+  }
+
+  function modeActualText(camera, task) {
+    const controls = camera && camera.controls;
+    const bin = controls && controls.Binning ? controls.Binning.value
+      : (task && task.after && task.after.binning) || '—';
+    const area = (camera && camera.capture_area) || (task && (task.capture_area ||
+      (task.after && task.after.capture_area)));
+    const areaValue = area ? (area.value || area.target || area.full || '—') : '—';
+    const frame = (task && (task.confirmed || task.frame || (task.after && task.after.frame))) ||
+      (state.cameraFrameSize ? {width: state.cameraFrameSize[0], height: state.cameraFrameSize[1],
+                                binning: state.cameraBinning} : null);
+    const frameText = frame && frame.width
+      ? `${frame.width}×${frame.height}` + (frame.binning != null ? ` Binning ${frame.binning}` : '')
+      : '无新帧';
+    return `实际 Binning ${bin} · 采集区域 ${areaValue} · 帧 ${frameText}`;
+  }
+
+  async function trackAbandonedMode(requestId) {
+    // A user Stop abandons the page flow, but the camera write cannot be
+    // cancelled.  Report the actual geometry when it finishes; never restart
+    // preview, restore labels, or overwrite a newer operation.
+    previewEvent('mode_abandoned', {request: String(requestId).slice(0, 8)});
+    const seq = state.switchSeq;
+    const deadline = Date.now() + 70000;
+    let task = null;
+    while (Date.now() < deadline) {
+      task = await cmd('camera.mode.status', {request_id: requestId}, 6000).catch(() => null);
+      if (task && ['written', 'done', 'failed'].includes(task.state)) break;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+    if (state.modeTaskRequest === requestId) state.modeTaskRequest = null;
+    const camera = await cmd('camera.get').catch(() => null);
+    if (camera) renderCamera(camera);
+    const actual = camera && camera.controls && camera.controls.Binning
+      ? camera.controls.Binning.value : '—';
+    if (state.switchSeq === seq && !state.switching) {
+      $('modeNote').textContent = `相机模式切换已在后台结束（实际 Binning ${actual}）；预览保持停止，点“开始预览”恢复。`;
+    }
+    previewEvent('mode_abandoned_done', {request: String(requestId).slice(0, 8),
+                                         state: task && task.state, binning: actual});
+  }
+
+  async function finishModeFailure(task, target, seq) {
+    const checkpoint = () => {
+      if (state.switchSeq !== seq) throw Object.assign(new Error('操作已被停止'), {code: 'cancelled'});
+    };
+    const camera = await cmd('camera.get').catch(() => null);
+    checkpoint();
+    if (camera) renderCamera(camera);
+    invalidateCalibration(`模式切换未完成（请求 Binning ${target}）；旧标签已失效，需要重新识别。`);
+    const reason = (task && task.error) || '切换未完成或结果未知';
+    previewEvent('mode_failed', {reason, state: task && task.state});
+    toast(`模式切换未完成：${reason}；${modeActualText(camera, task)}。未自动重试。`, 'bad');
+    // Recovery is live view at the actual geometry; a user Stop invalidates
+    // this step before any restart or label change.
+    if (!state.previewRunning && !state.still) {
+      checkpoint();
+      await startPreview().catch(() => {});
+    }
+  }
+
+  async function switchViewingMode(mode) {
+    if (state.switching || state.stillBusy) return;
+    if (state.identifyJob) {
+      toast('识别进行中：请等待完成或取消后再切换查看模式。', 'warn');
+      return;
+    }
+    if (state.still) {
+      toast('当前为高清静帧；请先点“返回实时”。', 'warn');
+      return;
+    }
+    const target = mode === 'smooth' ? 2 : 1;
+    if (!state.camera || !state.camera.connected || !binningSupported(target)) {
+      toast(`当前相机不支持 Binning ${target}；保持现有预览，不自动切换。`, 'bad');
+      updateModeControls();
+      return;
+    }
+    state.switching = true;
+    const seq = state.switchSeq + 1;
+    state.switchSeq = seq;
+    const checkpoint = () => {
+      if (state.switchSeq !== seq) throw Object.assign(new Error('操作已被停止'), {code: 'cancelled'});
+    };
+    $('identifyBtn').disabled = true;
+    updateModeControls();
+    try {
+      await settleForCapture('切换查看模式');
+      checkpoint();
+      // Explicit, visible pause: no mode change while a live producer is
+      // still exporting frames, and no silent camera-setting mutation.
+      if (state.previewRunning) await stopPreview(true, null, true);
+      else if (state.session && state.session.session_id) {
+        await cmd('preview.session.stop', {session_id: state.session.session_id}).catch(() => {});
+        state.session = null;
+        renderSession({state: 'idle'});
+      }
+      checkpoint();
+      const requestId = crypto.randomUUID
+        ? crypto.randomUUID()
+        : 'mode-' + Date.now() + '-' + Math.random().toString(16).slice(2);
+      previewEvent('mode_start_request', {mode, target, request: String(requestId).slice(0, 8)});
+      state.modeTaskRequest = requestId;
+      let task = null;
+      try {
+        // One ID'd state change.  The request may time out while SharpCap is
+        // still writing, but it is never resent: the same id is queried.
+        task = await cmd('camera.mode.start', {request_id: requestId, mode}, 15000);
+      } catch (error) {
+        checkpoint();
+        previewEvent('mode_start_error', {code: error.code || null, message: error.message});
+        if (!['timeout', 'http_502', 'backend_error', 'busy'].includes(error.code)) throw error;
+        $('modeNote').textContent = '切换请求结果未知；正在按同一请求 ID 查询进度…';
+        task = await waitModeTask(requestId, seq, 60000);
+      }
+      checkpoint();
+      if (task && task.state === 'running') {
+        task = await waitModeTask(requestId, seq, 60000);
+        checkpoint();
+      }
+      if (!task || task.state === 'failed' || task.state === 'unknown') {
+        state.modeTaskRequest = null;
+        await finishModeFailure(task, target, seq);
+        return;
+      }
+      const expected = task.expected || {};
+      await startPreview();
+      checkpoint();
+      let actual = null;
+      if (task.state === 'written') {
+        actual = await waitModeFrame(expected, seq, 15000);
+        checkpoint();
+        if (!actual) {
+          // Bounded: report the actual state and mark the task failed using
+          // the last real frame geometry, without a retry.
+          const frameSize = state.cameraFrameSize;
+          const frameBin = Number(state.cameraBinning);
+          if (frameSize && Number.isFinite(frameBin)) {
+            const recorded = await cmd('camera.mode.confirm', {
+              request_id: requestId, width: Number(frameSize[0]),
+              height: Number(frameSize[1]), binning: frameBin
+            }, 12000).catch(() => null);
+            if (recorded) task = Object.assign({}, task, recorded);
+          }
+          task = Object.assign({}, task, {error: task.error || 'frame_geometry_timeout'});
+          state.modeTaskRequest = null;
+          await finishModeFailure(task, target, seq);
+          return;
+        }
+        const confirmed = await cmd('camera.mode.confirm', {
+          request_id: requestId, width: actual.width, height: actual.height,
+          binning: actual.binning
+        }, 12000);
+        checkpoint();
+        task = confirmed;
+        if (task.state !== 'done') {
+          state.modeTaskRequest = null;
+          await finishModeFailure(task, target, seq);
+          return;
+        }
+      }
+      checkpoint();
+      const camera = await cmd('camera.get').catch(() => null);
+      checkpoint();
+      if (camera) renderCamera(camera);
+      const actualBin = camera && camera.controls && camera.controls.Binning
+        ? Number(camera.controls.Binning.value)
+        : (actual && actual.binning);
+      state.modeTaskRequest = null;
+      invalidateCalibration(`采集 Binning 已改变（请求 ${target}，实际 ${actualBin}）；旧标签已失效，需要重新识别。`);
+      previewEvent('mode_done', {request: String(requestId).slice(0, 8), binning: actualBin});
+      toast(`已切换为${mode === 'smooth' ? '流畅预览' : '高清查看'}（Binning ${actualBin}）`, 'ok');
+    } catch (error) {
+      if (error.code === 'cancelled') {
+        if (state.modeTaskRequest) trackAbandonedMode(state.modeTaskRequest);
+      } else {
+        previewEvent('mode_error', {message: error.message, code: error.code || null});
+        toast('模式切换失败：' + error.message, 'bad');
+        await refreshAll().catch(() => {});
+      }
+    } finally {
+      state.switching = false;
+      $('identifyBtn').disabled = false;
+      updateModeControls();
+    }
+  }
+
+  function stillGeometryMatches(still) {
+    const geometry = state.calibration && state.calibration.geometry;
+    const size = still && (still.saved_image_size || still.output_size);
+    return Boolean(geometry && size && Number(geometry.width) === Number(size[0]) &&
+      Number(geometry.height) === Number(size[1]));
+  }
+
+  function decodeStillMeta(header) {
+    if (!header) return null;
+    try {
+      const binary = atob(header);
+      const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+      return JSON.parse(new TextDecoder().decode(bytes));
+    } catch (error) { return null; }
+  }
+
+  function leaveStill() {
+    state.stillGen += 1;
+    state.stillBinding = null;
+    if (!state.still) return;
+    state.still = null;
+    state.imageW = 0; state.imageH = 0; state.lastJpegBytes = 0;
+    const image = $('skyImage');
+    image.style.display = 'none';
+    if (state.stillObjectUrl) { try { URL.revokeObjectURL(state.stillObjectUrl); } catch (error) {} }
+    state.stillObjectUrl = null;
+    state.overlay = null;
+    clearLabels();
+    $('placeholder').hidden = false;
+    $('placeholder').textContent = '预览已停止。点“开始预览”或用“流畅/高清”重新开始。';
+    $('backLiveBtn').hidden = true;
+    $('staleBanner').hidden = true;
+    $('frameNotice').hidden = true;
+    $('startPreview').disabled = false;
+    $('stopPreview').disabled = true;
+    $('identifyBtn').disabled = false;
+    updateModeControls();
+    renderSession({state: 'idle'});
+  }
+
+  async function backToLive() {
+    if (!state.still) return;
+    leaveStill();
+    $('previewNote').textContent = '正在返回实时预览…';
+    await startPreview();
+  }
+
+  async function captureStill() {
+    if (state.still || state.stillBusy || state.switching) return;
+    if (state.identifyJob) {
+      toast('识别进行中：请等待完成或取消后再拍高清静帧。', 'warn');
+      return;
+    }
+    state.stillBusy = true;
+    state.stillGen += 1;
+    state.stillBinding = null;
+    let stillController = null;
+    const seq = state.switchSeq;
+    const cancelled = () => state.switchSeq !== seq;
+    $('identifyBtn').disabled = true;
+    updateModeControls();
+    try {
+      await settleForCapture('高清静帧');
+      if (cancelled()) return;
+      if (state.previewRunning) {
+        await stopPreview(true, '高清静帧：实时预览已暂停；正在获取完整分辨率单帧。', true);
+      } else if (state.session && state.session.session_id) {
+        await cmd('preview.session.stop', {session_id: state.session.session_id}).catch(() => {});
+        state.session = null;
+        renderSession({state: 'idle'});
+      }
+      if (cancelled()) return;
+      await sleep(120);
+      if (cancelled()) return;
+      const controller = new AbortController();
+      stillController = controller;
+      state.stillAbort = controller;
+      let response = null;
+      let lastDetail = '';
+      for (let attempt = 0; attempt < 9; attempt += 1) {
+        response = await fetch('/api/preview/still', {
+          method: 'POST', cache: 'no-store', signal: controller.signal,
+          headers: {'Authorization': 'Bearer ' + state.token, 'Content-Type': 'application/json'},
+          body: '{}'
+        });
+        if (response.ok) break;
+        let detail = {};
+        try { detail = await response.json(); } catch (error) {}
+        lastDetail = detail.error || ('HTTP ' + response.status);
+        const code = detail.code || detail.error?.code;
+        if (response.status !== 409 && code !== 'preview_active' &&
+            !(response.status === 503 && ['busy', 'preview_session_active'].includes(code))) {
+          throw new Error(lastDetail);
+        }
+        await sleep(350);
+      }
+      if (!response || !response.ok) throw new Error(lastDetail || '实时预览仍在运行');
+      const meta = decodeStillMeta(response.headers.get('X-Still-Meta'));
+      const blob = await response.blob();
+      if (controller.signal.aborted || cancelled()) return;
+      if (!meta || !meta.still || !meta.full_resolution) throw new Error('静帧元数据缺失');
+      if (Number(meta.jpeg_bytes) !== blob.size) throw new Error('静帧长度与元数据不一致');
+      await showStill(blob, meta);
+    } catch (error) {
+      if (error.name === 'AbortError' || error.code === 'cancelled') return;
+      toast('高清静帧失败：' + error.message, 'bad');
+      $('previewNote').textContent = '高清静帧未获取；实时预览已暂停，可点“开始预览”。';
+      $('startPreview').disabled = false;
+    } finally {
+      if (state.stillAbort === stillController) state.stillAbort = null;
+      state.stillBusy = false;
+      if (!state.still) $('identifyBtn').disabled = false;
+      updateModeControls();
+    }
+  }
+
+  function setStillBinding(stateName, detail) {
+    state.stillBinding = {state: stateName, at: Date.now(), detail: detail || null};
+    previewEvent('still_binding', {state: stateName, detail: detail || null});
+    if (stateName === 'binding') {
+      $('previewNote').textContent = '高清静帧已获取；正在绑定静帧标签…';
+    } else if (stateName === 'done') {
+      $('previewNote').textContent = '高清静帧已获取；标签已绑定。点“返回实时”恢复预览。';
+    } else if (stateName === 'no_calibration') {
+      $('previewNote').textContent = '高清静帧已获取；没有有效标定，标签已隐藏。仍可缩放/平移查看。';
+    } else if (stateName === 'failed') {
+      $('previewNote').textContent = '高清静帧已获取；标签绑定未完成，标签已隐藏。仍可缩放/平移查看。';
+    }
+    return state.stillBinding;
+  }
+
+  async function showStill(blob, meta) {
+    const url = URL.createObjectURL(blob);
+    const image = $('skyImage');
+    const oldStill = state.stillObjectUrl;
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error('静帧 JPEG 解码失败'));
+      image.src = url;
+    });
+    if (oldStill) URL.revokeObjectURL(oldStill);
+    state.stillObjectUrl = url;
+    state.still = meta;
+    state.lastJpegBytes = blob.size;
+    state.imageW = image.naturalWidth; state.imageH = image.naturalHeight;
+    image.style.width = state.imageW + 'px'; image.style.height = state.imageH + 'px';
+    image.style.display = 'block';
+    $('placeholder').hidden = true;
+    $('startPreview').disabled = true;
+    $('stopPreview').disabled = false;
+    $('backLiveBtn').hidden = false;
+    $('identifyBtn').disabled = true;
+    $('modeNote').textContent = '当前为高清静帧；实时采集已暂停。返回实时后会重新开始有限会话。';
+    $('previewNote').textContent = '高清静帧已获取；实时预览会话已暂停。点“返回实时”恢复预览。';
+    const size = dims([state.imageW, state.imageH]);
+    const shotAt = String(meta.captured_utc || '').replace('T', ' ').replace('Z', ' UTC');
+    $('frameNotice').textContent = `高清静帧 · ${size} · 拍摄 ${shotAt || '—'} · 非实时`;
+    $('frameNotice').hidden = false;
+    $('staleBanner').hidden = true;
+    state.frameStamps = []; state.lastSequence = null;
+    state.overlay = null;
+    clearLabels();
+    fitView();
+    renderSession({state: 'idle'});
+    setPill('previewPill', '高清静帧 · 非实时', 'warn');
+    const gen = ++state.stillGen;
+    state.stillBinding = null;
+    if (!state.calibration) {
+      $('staleBanner').hidden = false;
+      $('staleBanner').textContent = '高清静帧没有有效标定：可缩放/平移查看，天体标签已隐藏。';
+      setStillBinding('no_calibration');
+    } else if (!stillGeometryMatches(meta)) {
+      invalidateCalibration('静帧几何与旧标定不一致；标签已隐藏，需要重新识别。');
+      $('staleBanner').hidden = false;
+      $('staleBanner').textContent = '静帧几何与旧标定不一致：仅查看图像，标签已隐藏。';
+      setStillBinding('failed', 'geometry_mismatch');
+    } else {
+      // Binding is bounded and belongs to this still generation only.  A
+      // leave/Stop/new still/mode switch invalidates it, and a late response
+      // must not draw labels over a newer image.
+      setStillBinding('binding');
+      const deadline = Date.now() + 45000;
+      const current = () => gen === state.stillGen && Boolean(state.still);
+      state.overlaySeq += 1;
+      state.overlayInFlight = false;
+      try {
+        const refreshed = await cmdRetry('annotation.calibrate', {}, 2,
+          Math.max(4000, deadline - Date.now()));
+        if (!current()) return;
+        if (refreshed && refreshed.calibrated) state.calibration = refreshed;
+        if (!state.activeTargets.length) {
+          await catalogField(false);
+          if (!current()) return;
+        }
+        if (!state.activeTargets.length) {
+          setStillBinding('done');
+        } else if (Date.now() > deadline) {
+          throw new Error('绑定超时');
+        } else {
+          // Draw the still's labels directly.  The live overlay loop may still
+          // have a request in flight; invalidate it and avoid a shared in-flight
+          // flag that could suppress this one and leave the still unlabeled.
+          state.overlaySeq += 1;
+          state.overlayLastAt = 0;
+          const result = await cmd('annotation.overlay_calibrated', {
+            targets: state.activeTargets.map(t => ({id:t.id, name:t.name, type:t.type,
+              ra_deg:t.ra_deg, dec_deg:t.dec_deg, epoch:'J2000', source:t.source})),
+            calibration_id: state.calibration.calibration_id
+          }, Math.max(4000, deadline - Date.now()));
+          if (!current()) return;
+          state.overlayInFlight = false;
+          state.lastStillOverlay = {ran: true, stale: result.stale,
+                                    targets: Array.isArray(result.targets) ? result.targets.length : null};
+          state.overlay = result;
+          if (result.stale) {
+            clearLabels();
+            $('staleBanner').hidden = false;
+            $('staleBanner').textContent = staleText(result.reason);
+            setStillBinding('failed', result.reason || 'stale');
+          } else {
+            $('staleBanner').hidden = true;
+            renderOverlay(result);
+            setStillBinding('done');
+          }
+        }
+      } catch (error) {
+        if (!current()) return;
+        state.lastStillOverlay = {ran: true, error: String(error.message || error)};
+        state.overlay = null;
+        clearLabels();
+        $('staleBanner').hidden = false;
+        $('staleBanner').textContent = '静帧标签绑定未完成：' + error.message + '（图像仍可缩放/平移）';
+        setStillBinding('failed', error.message);
+      }
+    }
+    updateStageMeta();
+    updateModeControls();
+  }
+
+  function renderSession(session) {
+    if (state.still) {
+      setPill('previewPill', '高清静帧 · 非实时', 'warn');
+      const binding = state.stillBinding && state.stillBinding.state;
+      if (binding === 'binding') {
+        $('previewNote').textContent = '高清静帧已获取；正在绑定静帧标签…';
+      } else if (binding === 'failed') {
+        $('previewNote').textContent = '高清静帧已获取；标签绑定未完成，标签已隐藏。仍可缩放/平移查看。';
+      } else if (binding === 'no_calibration') {
+        $('previewNote').textContent = '高清静帧已获取；没有有效标定，标签已隐藏。仍可缩放/平移查看。';
+      } else {
+        $('previewNote').textContent = '高清静帧已获取；实时预览会话已暂停。点“返回实时”恢复预览。';
+      }
+      return;
+    }
+    state.session = session && ['active', 'expired', 'exhausted'].includes(session.state) ? session : null;
+    if (!state.session) { setPill('previewPill', '预览未启动'); return; }
+    const seconds = Math.max(0, Math.round(session.remaining_seconds || 0));
+    if (session.state === 'active') setPill('previewPill', `预览 ${seconds}s · ${session.frames_remaining}帧`, 'ok');
+    else if (session.state === 'expired') setPill('previewPill', '预览会话已到期', 'warn');
+    else if (session.state === 'exhausted') setPill('previewPill', '预览帧数已用完', 'warn');
+    else setPill('previewPill', '预览 ' + session.state, 'warn');
+    if (state.previewRunning) {
+      const shared = state.previewShared ? ' · 共享（另一页面启动）' : '';
+      $('previewNote').textContent = `会话 ${String(session.session_id || '').slice(0, 8)}${shared} · 剩余 ${seconds}s · ${session.frames_remaining} 帧；有限会话不会无限预算。`;
+    } else if (session.state === 'active' && !state.startPending && !state.startError) {
+      $('previewNote').textContent = `有共享会话 ${String(session.session_id || '').slice(0, 8)} · 剩余 ${seconds}s；点“开始预览”加入。`;
+    }
+  }
+
+  function setJogPending(status) {
+    const detail = status && status.last_stop_error && status.last_stop_error.code;
+    $('jogState').textContent = '停止待确认' + (detail ? ' · ' + detail : '') +
+      ' · 重连底座后自动归零';
+    $('jogState').className = 'value';
+    $('jogState').style.color = 'var(--amber)';
+  }
+
+  function renderMount(mount) {
+    // mount.status wraps the read-only snapshot under `mount`; jog.status
+    // uses the same shape, while jog.rates exposes the identity directly.
+    const snapshot = (mount && mount.mount) ? mount.mount : mount;
+    const serverJog = (mount && mount.jog) ? mount.jog : null;
+    state.mount = snapshot;
+    const selected = snapshot && snapshot.selected;
+    const m = selected ? snapshot.state : null;
+    if (!selected) {
+      setPill('mountPill', '未连接底座', 'bad');
+      $('mountName').textContent = '未选择底座';
+      $('mountState').textContent = '相机预览仍可用；标签需要已验证的模拟器指向。';
+      $('mountNote').textContent = '未连接底座时不能手动移动或绑定指向。';
+      document.querySelectorAll('.jog').forEach(b => b.disabled = true);
+      const owed = (serverJog && serverJog.state && serverJog.state !== 'idle')
+        ? serverJog : null;
+      if (owed) {
+        // The server still owns an axis cancel.  Never claim "not moving"
+        // while that obligation is unresolved.
+        state.jog = Object.assign({}, owed);
+        clearInterval(state.jogHeartbeat);
+        state.jogHeartbeat = null;
+        setJogPending(owed);
+      } else if (state.jog) {
+        state.jogToken += 1;
+        clearInterval(state.jogHeartbeat);
+        state.jogHeartbeat = null;
+        state.jog = null;
+        $('jogState').textContent = '未移动';
+        $('jogState').style.color = '';
+      }
+      if (state.calibration) invalidateCalibration('底座不可用，标签已隐藏；需要重新识别。');
+      return;
+    }
+    const identity = (snapshot && snapshot.identity) || {};
+    const allowed = identity.allowed;
+    setPill('mountPill', allowed ? '模拟器已验证' : '底座未允许', allowed ? 'ok' : 'bad');
+    $('mountName').textContent = identity.mount_name || identity.driver_name || '已选底座';
+    $('mountState').textContent = `${m && m.tracking ? '跟踪中' : '未跟踪'} · ${m && m.slewing ? '移动中' : '静止'} · ${m && m.epoch ? m.epoch : '历元未知'} · RA ${fmt(m && m.ra_hours, 4)}h Dec ${fmt(m && m.dec_deg, 3)}°`;
+    $('mountNote').textContent = allowed ? '按住方向键移动，松开即停；停止按钮独立可用。' : (identity.reason || '底座不在允许列表。');
+    document.querySelectorAll('.jog').forEach(b => b.disabled = !allowed);
+    $('jogStop').disabled = false;
+    if (serverJog && serverJog.state && serverJog.state !== 'idle') {
+      state.jog = Object.assign({}, serverJog);
+      if (serverJog.state === 'stop_pending') {
+        clearInterval(state.jogHeartbeat);
+        state.jogHeartbeat = null;
+        setJogPending(serverJog);
+        document.querySelectorAll('.jog').forEach(b => b.disabled = true);
+      } else {
+        // A page reload during a shared/active jog must show that it is
+        // moving, not the default "未移动" placeholder.
+        $('jogState').textContent = `${String(serverJog.axis || '').toUpperCase()} ` +
+          `${serverJog.direction > 0 ? '+' : '−'} ${fmt(serverJog.rate_deg_s, 3)} °/s`;
+        $('jogState').className = 'value';
+        $('jogState').style.color = '';
+      }
+    } else if (serverJog && serverJog.state === 'idle' && state.jog &&
+               !state.jogStarting) {
+      clearInterval(state.jogHeartbeat);
+      state.jogHeartbeat = null;
+      state.jog = null;
+      $('jogState').textContent = '未移动';
+      $('jogState').style.color = '';
+    }
+  }
+
+  function renderRates(result) {
+    state.rates = result.rates || [];
+    const select = $('rateSelect');
+    select.innerHTML = '';
+    if (!result.available || !state.rates.length) {
+      const option = document.createElement('option');
+      option.textContent = '速度不可用'; option.value = '';
+      select.appendChild(option); select.disabled = true;
+      document.querySelectorAll('.jog').forEach(b => b.disabled = true);
+      return;
+    }
+    select.disabled = false;
+    // Choose a usable manual speed near 1 deg/s instead of the slowest rate.
+    let preferred = state.rates[0];
+    for (const rate of state.rates) {
+      if (Math.abs(rate.rate_deg_s - 1.0) < Math.abs(preferred.rate_deg_s - 1.0)) preferred = rate;
+    }
+    for (const rate of state.rates) {
+      const option = document.createElement('option');
+      option.value = String(rate.index);
+      option.textContent = rate.label || (fmt(rate.rate_deg_s, 3) + ' °/s');
+      if (rate.index === preferred.index) option.selected = true;
+      select.appendChild(option);
+    }
+  }
+
+  function renderDisplay(display) {
+    state.display = display;
+    if (!display || !display.available) { $('displayRead').textContent = '不可用'; return; }
+    $('displayRead').textContent = `${fmt(display.black, 2)} / ${fmt(display.mid, 2)} / ${fmt(display.white, 2)}`;
+    for (const key of ['black', 'mid', 'white']) {
+      const range = $(key + 'Range');
+      if (document.activeElement !== range) range.value = display[key];
+      $(key + 'Read').textContent = fmt(display[key], 2);
+    }
+    $('stretchEnabled').checked = Boolean(display.enabled);
+  }
+
+  function renderDiag(values) {
+    const text = JSON.stringify({
+      camera: values.camera && !values.camera.error ? {
+        camera: values.camera.camera, connected: values.camera.connected,
+        session: values.camera.preview_session, controls: values.camera.controls
+      } : (values.camera && values.camera.error ? String(values.camera.error.message) : null),
+      mount: values.mount && !values.mount.error ? values.mount : (values.mount && values.mount.error ? String(values.mount.error.message) : null),
+      display: values.display && !values.display.error ? values.display : null,
+      rates: values.rates && !values.rates.error ? values.rates.rates : null,
+      calibration: state.calibration ? {
+        calibration_id: state.calibration.calibration_id,
+        geometry_id: state.calibration.geometry_id,
+        field: state.calibration.field
+      } : null,
+      overlay: state.overlay ? {stale: state.overlay.stale, reason: state.overlay.reason, targets: Array.isArray(state.overlay.targets) ? state.overlay.targets.length : null, active_targets: state.activeTargets.length, detail: Array.isArray(state.overlay.targets) ? state.overlay.targets.map(t => ({id: t.id, pixel: t.pixel, inside: t.inside})) : null} : null
+    }, null, 2);
+    $('diagText').textContent = text;
+  }
+
+  async function applyControl(name, value) {
+    if (name === 'Binning') {
+      const number = Number(value);
+      if (number === 1 || number === 2) {
+        await switchViewingMode(number === 2 ? 'smooth' : 'hd');
+        return;
+      }
+      // Binning 3/4 is outside the simple two-mode product path.  Still pause
+      // the live producer and invalidate labels instead of changing geometry
+      // underneath an active preview.
+      if (state.identifyJob) { toast('识别进行中，不能修改 Binning。', 'warn'); return; }
+      if (state.previewRunning) await stopPreview(true, 'Binning 已改变，预览暂停；需要重新识别。');
+    }
+    try {
+      const camera = await cmdRetry('camera.set', {name, value});
+      renderCamera(camera);
+      toast(name + ' 已应用，读回 ' + (camera.controls[name] ? camera.controls[name].value : value), 'ok');
+      if (name === 'Binning') invalidateCalibration('Binning 已改变，需要重新识别');
+    } catch (error) { toast(name + ' 失败：' + error.message, 'bad'); }
+  }
+
+  async function applyDisplay(params) {
+    try {
+      const display = await cmdRetry('display.set', params);
+      renderDisplay(display);
+    } catch (error) { toast('显示拉伸失败：' + error.message, 'bad'); }
+  }
+
+  async function stretch(mode) {
+    try {
+      const display = await cmdRetry('display.stretch', {mode});
+      renderDisplay(display);
+      toast(mode === 'auto' ? '已自动拉伸' : '已恢复默认显示', 'ok');
+    } catch (error) { toast('显示拉伸失败：' + error.message, 'bad'); }
+  }
+
+  function bindUi() {
+    $('connectBtn').addEventListener('click', connect);
+    $('tokenInput').addEventListener('keydown', e => { if (e.key === 'Enter') connect(); });
+
+    document.querySelectorAll('.panel-tabs button').forEach(button => {
+      button.addEventListener('click', () => {
+        document.querySelectorAll('.panel-tabs button').forEach(b => b.classList.toggle('active', b === button));
+        document.querySelectorAll('.panel-card').forEach(card => card.classList.toggle('active', card.dataset.panel === button.dataset.tab));
+      });
+    });
+
+    $('startPreview').addEventListener('click', startPreview);
+    $('stopPreview').addEventListener('click', () => stopPreview(true));
+    $('modeSmooth').addEventListener('click', () => switchViewingMode('smooth'));
+    $('modeHd').addEventListener('click', () => switchViewingMode('hd'));
+    $('stillBtn').addEventListener('click', captureStill);
+    $('backLiveBtn').addEventListener('click', backToLive);
+    $('masterStop').addEventListener('click', masterStop);
+    $('headerStop').addEventListener('click', masterStop);
+    $('zoomIn').addEventListener('click', () => zoomAt(1.28));
+    $('zoomOut').addEventListener('click', () => zoomAt(1 / 1.28));
+    $('fitBtn').addEventListener('click', fitView);
+    $('toggleCross').addEventListener('click', () => { state.crosshair = !state.crosshair; syncToggles(); render(); });
+    $('togglePixel').addEventListener('click', () => { state.pixelCircle = !state.pixelCircle; syncToggles(); render(); });
+    $('toggleField').addEventListener('click', () => { if (!state.calibration) { toast('需要先识别并标定才能显示视场圈', 'bad'); return; } state.fieldCircle = !state.fieldCircle; syncToggles(); render(); });
+    $('toggleLabels').addEventListener('click', () => { state.labels = !state.labels; syncToggles(); render(); });
+    $('applyExposure').addEventListener('click', () => applyControl('Exposure', Number($('exposureInput').value)));
+    $('applyGain').addEventListener('click', () => applyControl('Gain', Number($('gainInput').value)));
+    $('applyBinning').addEventListener('click', () => { const v = $('binningSelect').value; if (v) applyControl('Binning', Number(v)); });
+    $('autoStretch').addEventListener('click', () => stretch('auto'));
+    $('resetStretch').addEventListener('click', () => stretch('reset'));
+    for (const key of ['black', 'mid', 'white']) {
+      const range = $(key + 'Range');
+      range.addEventListener('input', () => { $(key + 'Read').textContent = fmt(Number(range.value), 2); });
+      range.addEventListener('change', () => applyDisplay({[key]: Number(range.value)}));
+    }
+    $('stretchEnabled').addEventListener('change', () => applyDisplay({enabled: $('stretchEnabled').checked}));
+
+    document.querySelectorAll('.jog').forEach(button => {
+      button.addEventListener('pointerdown', event => {
+        event.preventDefault();
+        if (button.disabled) return;
+        button.setPointerCapture(event.pointerId);
+        startJog(button.dataset.axis, Number(button.dataset.direction), button);
+      });
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+        button.addEventListener(name, event => { event.preventDefault(); stopJog(); });
+      }
+      button.addEventListener('contextmenu', event => event.preventDefault());
+    });
+    $('jogStop').addEventListener('click', () => stopMotion(true));
+
+    $('identifyBtn').addEventListener('click', identify);
+    $('cancelIdentify').addEventListener('click', cancelIdentify);
+    $('catalogSearchBtn').addEventListener('click', () => catalogSearch());
+    $('catalogSearch').addEventListener('keydown', e => { if (e.key === 'Enter') catalogSearch(); });
+    $('catalogFieldBtn').addEventListener('click', () => catalogField(true));
+
+    const viewport = $('viewport');
+    viewport.addEventListener('pointerdown', pointerDown);
+    viewport.addEventListener('pointermove', pointerMove);
+    viewport.addEventListener('pointerup', pointerUp);
+    viewport.addEventListener('pointercancel', pointerUp);
+    viewport.addEventListener('lostpointercapture', pointerUp);
+    viewport.addEventListener('wheel', event => {
+      event.preventDefault();
+      zoomAt(event.deltaY < 0 ? 1.12 : 1 / 1.12, {x: event.offsetX, y: event.offsetY});
+    }, {passive: false});
+    window.addEventListener('resize', () => { if (state.fitMode) fitView(); else render(); });
+    window.addEventListener('blur', () => { stopMotion(false).catch(() => {}); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        stopMotion(false).catch(() => {});
+        detachPreview('页面已隐藏，本地预览已暂停；返回后可重新开始。');
+      }
+    });
+    window.addEventListener('pagehide', () => {
+      stopMotion(false).catch(() => {});
+      detachPreview('页面已关闭，本地预览已暂停。');
+    });
+    window.addEventListener('offline', () => {
+      stopMotion(false).catch(() => {});
+      detachPreview('网络断开，预览已暂停；恢复后可重新开始。');
+      toast('网络断开，已停止移动', 'bad');
+    });
+  }
+
+  function syncToggles() {
+    $('toggleCross').classList.toggle('on', state.crosshair);
+    $('togglePixel').classList.toggle('on', state.pixelCircle);
+    $('toggleField').classList.toggle('on', state.fieldCircle);
+    $('toggleLabels').classList.toggle('on', state.labels);
+  }
+
+  function viewportSize() { const v = $('viewport'); return {w: v.clientWidth, h: v.clientHeight}; }
+  function screenFromImage(x, y) { return {x: state.panX + x * state.scale, y: state.panY + y * state.scale}; }
+  function imageFromScreen(x, y) { return {x: (x - state.panX) / state.scale, y: (y - state.panY) / state.scale}; }
+  function displayScale() {
+    const g = state.calibration && state.calibration.geometry;
+    return {x: state.imageW && g && g.width ? state.imageW / g.width : 1,
+            y: state.imageH && g && g.height ? state.imageH / g.height : 1};
+  }
+
+  function fitView() {
+    if (!state.imageW || !state.imageH) return;
+    const v = viewportSize(), pad = 20;
+    state.scale = Math.min((v.w - pad * 2) / state.imageW, (v.h - pad * 2) / state.imageH);
+    state.panX = (v.w - state.imageW * state.scale) / 2;
+    state.panY = (v.h - state.imageH * state.scale) / 2;
+    state.fitMode = true;
+    render();
+  }
+
+  function zoomAt(factor, center) {
+    if (!state.imageW) return;
+    const v = viewportSize();
+    const anchor = center || {x: v.w / 2, y: v.h / 2};
+    const before = imageFromScreen(anchor.x, anchor.y);
+    state.scale = Math.max(0.08, Math.min(10, state.scale * factor));
+    state.panX = anchor.x - before.x * state.scale;
+    state.panY = anchor.y - before.y * state.scale;
+    state.fitMode = false;
+    render();
+  }
+
+  function pointerDown(event) {
+    if (event.target.closest('.marker,.label,button')) return;
+    $('viewport').setPointerCapture(event.pointerId);
+    state.pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
+    if (state.pointers.size === 1) {
+      state.drag = {x: event.clientX, y: event.clientY, panX: state.panX, panY: state.panY};
+      $('viewport').classList.add('dragging');
+    } else if (state.pointers.size === 2) {
+      const [a, b] = [...state.pointers.values()];
+      state.pinch = {distance: Math.hypot(a.x - b.x, a.y - b.y), scale: state.scale};
+      state.drag = null;
+    }
+  }
+
+  function pointerMove(event) {
+    if (!state.pointers.has(event.pointerId)) return;
+    state.pointers.set(event.pointerId, {x: event.clientX, y: event.clientY});
+    if (state.pointers.size === 2 && state.pinch) {
+      const [a, b] = [...state.pointers.values()];
+      const distance = Math.hypot(a.x - b.x, a.y - b.y);
+      if (state.pinch.distance > 1) {
+        const rect = $('viewport').getBoundingClientRect();
+        zoomAt((state.pinch.scale * distance / state.pinch.distance) / state.scale,
+               {x: (a.x + b.x) / 2 - rect.left, y: (a.y + b.y) / 2 - rect.top});
+      }
+      return;
+    }
+    if (state.drag) {
+      state.panX = state.drag.panX + (event.clientX - state.drag.x);
+      state.panY = state.drag.panY + (event.clientY - state.drag.y);
+      state.fitMode = false;
+      render();
+    }
+  }
+
+  function pointerUp(event) {
+    state.pointers.delete(event.pointerId);
+    if (state.pointers.size < 2) state.pinch = null;
+    if (state.pointers.size === 0) { state.drag = null; $('viewport').classList.remove('dragging'); }
+    else if (state.pointers.size === 1) {
+      const p = [...state.pointers.values()][0];
+      state.drag = {x: p.x, y: p.y, panX: state.panX, panY: state.panY};
+    }
+  }
+
+  async function startPreview() {
+    if (state.previewRunning) return;
+    if (state.still) { toast('当前为高清静帧；请先点“返回实时”。', 'warn'); return; }
+    if (state.modeTaskRequest) {
+      const pending = await cmd('camera.mode.status', {request_id: state.modeTaskRequest}, 6000)
+        .catch(() => null);
+      if (pending && pending.state === 'running') {
+        toast('相机模式切换仍在进行；请稍候再开始预览。', 'warn');
+        return;
+      }
+      state.modeTaskRequest = null;
+    }
+    $('startPreview').disabled = true;
+    state.sessionGen += 1;
+    state.startPending = true;
+    state.previewFirstFrameAt = null;
+    state.startError = null;
+    $('previewNote').textContent = '正在启动预览会话…';
+    previewEvent('start_request');
+    try {
+      const session = await cmdRetry('preview.session.start', {
+        max_frames: 1500, max_seconds: 300, client_id: state.clientId,
+        max_edge: 1280, jpeg_quality: 75
+      }, 4, 22000);
+      state.previewOwner = session.owner !== false;
+      state.previewShared = !state.previewOwner;
+      state.session = session;
+      previewEvent('start_response', {session: String(session.session_id || '').slice(0, 8),
+                                      owner: state.previewOwner});
+      renderSession(session);
+      state.previewRunning = true;
+      $('startPreview').disabled = true;
+      $('stopPreview').disabled = false;
+      state.previewAbort = new AbortController();
+      state.lastFrameAt = Date.now();
+      state.lastSequence = null;
+      clearInterval(state.streamWatchdog);
+      state.streamWatchdog = setInterval(() => {
+        if (!state.previewRunning) return;
+        // A solve owns the camera dispatcher, so frames legitimately stop
+        // while identify runs.  Do not tear down the session for the pause
+        // that the identify operation itself causes.
+        if (state.identifyJob || state.switching || state.stillBusy || state.calibrating) return;
+        if (Date.now() - (state.lastFrameAt || Date.now()) <= 30000) return;
+        stopPreview(false, state.previewFirstFrameAt
+          ? '预览中断：30 秒没有新帧；最后一帧非实时。'
+          : '预览启动失败：30 秒内没有首帧；请点“开始预览”重试。').catch(() => {});
+      }, 5000);
+      $('placeholder').hidden = true;
+      $('frameNotice').hidden = true;
+      $('previewNote').textContent = state.previewShared
+        ? `已加入共享会话 ${String(session.session_id).slice(0, 8)}（另一页面启动）；等待首帧…`
+        : `会话 ${String(session.session_id).slice(0, 8)} 已启动；等待首帧…`;
+      // A stream from an earlier start can reject after this one has begun
+      // (stop aborts it, but the rejection is delivered asynchronously).  Only
+      // the generation that is still current may report a stream failure.
+      const generation = ++state.previewStreamGeneration;
+      runPreviewStream(state.previewAbort.signal).catch(error => {
+        if (state.previewStreamGeneration === generation && state.previewRunning) {
+          previewStreamFailed(error).catch(() => {});
+        }
+      });
+    } catch (error) {
+      state.startPending = false;
+      state.startError = error.message;
+      previewEvent('start_error', {message: error.message, code: error.code || null});
+      $('previewNote').textContent = '无法开始预览：' + error.message + '；请点“开始预览”重试。';
+      toast('无法开始预览：' + error.message, 'bad');
+    } finally {
+      if (!state.previewRunning) $('startPreview').disabled = false;
+      updateModeControls();
+    }
+  }
+
+  function sessionEndedDetail(previous = state.session) {
+    const frames = previous && Number(previous.frames_remaining);
+    if (Number.isFinite(frames) && frames <= 0) {
+      return '预览帧数已用完；请重新开始。当前为最后一帧，非实时。';
+    }
+    const expires = previous && previous.expires_utc ? Date.parse(previous.expires_utc) : NaN;
+    if (Number.isFinite(expires) && expires <= Date.now()) {
+      return '预览会话已到期；请重新开始。当前为最后一帧，非实时。';
+    }
+    return '预览会话已结束；当前为最后一帧，非实时。';
+  }
+
+  async function previewStreamFailed(error) {
+    const firstFrame = !state.previewFirstFrameAt;
+    previewEvent('stream_failed', {message: error.message, code: error.code || null,
+                                   firstFrame});
+    let detail;
+    if (error.code === 'first_frame_timeout') {
+      const waited = error.waitedMs != null ? (error.waitedMs / 1000).toFixed(1) : '?';
+      const producer = error.producerError ? `（相机：${error.producerError}）` : '';
+      detail = `预览启动失败：${waited} 秒内没有首帧${producer}；请点“开始预览”重试。`;
+    } else if (firstFrame) {
+      detail = '预览启动失败：没有收到首帧（' + error.message + '）；请点“开始预览”重试。';
+    } else {
+      detail = '预览中断：' + error.message + '；当前为最后一帧，非实时。';
+      try {
+        const session = await cmd('preview.session.status', {});
+        if (session.state === 'expired') {
+          detail = '预览会话已到期；请重新开始。当前为最后一帧，非实时。';
+        } else if (session.state === 'exhausted') {
+          detail = '预览帧数已用完；请重新开始。当前为最后一帧，非实时。';
+        } else if (session.state === 'idle') {
+          detail = sessionEndedDetail();
+        }
+      } catch (statusError) {}
+    }
+    state.startPending = false;
+    state.startError = detail;
+    previewEvent('stream_failed_notice', {detail});
+    toast(detail, 'bad');
+    await stopPreview(false, detail);
+  }
+
+  async function runPreviewStream(signal) {
+    const response = await fetch('/api/preview.mjpeg', {
+      headers: {'Authorization': 'Bearer ' + state.token}, cache: 'no-store', signal
+    });
+    previewEvent('stream_open', {status: response.status});
+    if (!response.ok) {
+      let detail = 'HTTP ' + response.status;
+      let body = null;
+      try { body = await response.json(); detail = (body.error || detail); } catch (e) {}
+      const error = new Error(detail);
+      if (body) {
+        error.code = body.code || null;
+        error.waitedMs = body.waited_ms != null ? Number(body.waited_ms) : null;
+        error.producerError = body.producer_error || null;
+      }
+      throw error;
+    }
+    const reader = response.body.getReader();
+    let buffer = new Uint8Array(0);
+    let counted = 0;
+    while (state.previewRunning && !signal.aborted) {
+      const {value, done} = await reader.read();
+      if (done) break;
+      buffer = concatBytes(buffer, value);
+      let guard = 0;
+      while (guard++ < 8) {
+        const start = indexOfBytes(buffer, enc.encode('--frame'));
+        if (start < 0) { if (buffer.length > 128) buffer = buffer.slice(-128); break; }
+        if (start > 0) buffer = buffer.slice(start);
+        const headerEnd = indexOfBytes(buffer, enc.encode('\r\n\r\n'));
+        if (headerEnd < 0) break;
+        const headers = dec.decode(buffer.slice(0, headerEnd));
+        const match = /Content-Length:\s*(\d+)/i.exec(headers);
+        if (!match) { buffer = buffer.slice(headerEnd + 4); continue; }
+        const sequenceMatch = /X-Sequence:\s*(\d+)/i.exec(headers);
+        const ageMatch = /X-Frame-Age:\s*(\d+)/i.exec(headers);
+        const cameraWidth = /X-Camera-Width:\s*(\d+)/i.exec(headers);
+        const cameraHeight = /X-Camera-Height:\s*(\d+)/i.exec(headers);
+        const binningMatch = /X-Camera-Binning:\s*([^\r\n]+)/i.exec(headers);
+        const previewWidth = /X-Preview-Width:\s*(\d+)/i.exec(headers);
+        const previewHeight = /X-Preview-Height:\s*(\d+)/i.exec(headers);
+        const sequence = sequenceMatch ? sequenceMatch[1] : null;
+        const length = parseInt(match[1], 10);
+        const dataStart = headerEnd + 4;
+        if (buffer.length < dataStart + length) break;
+        const jpeg = buffer.slice(dataStart, dataStart + length);
+        buffer = buffer.slice(dataStart + length);
+        // Heartbeats repeat the same sequence; do not decode or count them,
+        // but they prove the stream is alive: the watchdog measures silence,
+        // not new-frame rate.
+        if (sequence !== null && sequence === state.lastSequence) {
+          state.lastFrameAt = Date.now();
+          continue;
+        }
+        if (ageMatch) state.serverAgeMs = Number(ageMatch[1]);
+        const meta = {
+          cameraSize: cameraWidth && cameraHeight ? [Number(cameraWidth[1]), Number(cameraHeight[1])] : null,
+          binning: binningMatch ? binningMatch[1].trim() : null,
+          outputSize: previewWidth && previewHeight ? [Number(previewWidth[1]), Number(previewHeight[1])] : null
+        };
+        await showJpeg(jpeg, sequence, meta);
+        if (counted++ === 0) previewEvent('stream_first_frame', {sequence});
+      }
+    }
+    previewEvent('stream_end', {counted});
+    if (!signal.aborted && state.previewRunning) {
+      throw new Error('预览流已结束');
+    }
+  }
+
+  function concatBytes(a, b) {
+    const out = new Uint8Array(a.length + b.length); out.set(a); out.set(b, a.length); return out;
+  }
+  function indexOfBytes(hay, needle) {
+    outer: for (let i = 0; i <= hay.length - needle.length; i++) {
+      for (let j = 0; j < needle.length; j++) if (hay[i + j] !== needle[j]) continue outer;
+      return i;
+    }
+    return -1;
+  }
+
+  async function showJpeg(bytes, sequence = null, meta = {}) {
+    if (state.still) return;
+    const blob = new Blob([bytes], {type:'image/jpeg'});
+    const url = URL.createObjectURL(blob);
+    const image = $('skyImage');
+    const old = image.dataset.objectUrl;
+    const decodeStarted = performance.now();
+    await new Promise((resolve, reject) => {
+      image.onload = resolve;
+      image.onerror = () => reject(new Error('JPEG 解码失败'));
+      image.src = url;
+    });
+    state.decodeSamples.push(performance.now() - decodeStarted);
+    if (state.decodeSamples.length > 60) state.decodeSamples.shift();
+    if (old) URL.revokeObjectURL(old);
+    image.dataset.objectUrl = url;
+    const first = !state.imageW;
+    state.imageW = image.naturalWidth; state.imageH = image.naturalHeight;
+    image.style.width = state.imageW + 'px'; image.style.height = state.imageH + 'px';
+    image.style.display = 'block';
+    $('placeholder').hidden = true;
+    $('frameNotice').hidden = true;
+    if (sequence === null || sequence !== state.lastSequence) {
+      state.lastSequence = sequence;
+      state.lastFrameAt = Date.now();
+      state.frameStamps.push(state.lastFrameAt);
+      if (state.frameStamps.length > 120) state.frameStamps.shift();
+    }
+    if (first) fitView(); else render();
+    if (meta.cameraSize) state.cameraFrameSize = meta.cameraSize;
+    if (meta.binning != null) state.cameraBinning = meta.binning;
+    if (meta.outputSize) state.previewOutputSize = meta.outputSize;
+    state.lastJpegBytes = bytes.length;
+    if (state.startPending) {
+      state.startPending = false;
+      state.previewFirstFrameAt = Date.now();
+      const session = state.session;
+      $('previewNote').textContent = session
+        ? (state.previewShared
+          ? `已加入共享会话 ${String(session.session_id).slice(0, 8)}（另一页面启动）；停止会结束该会话。`
+          : `会话 ${String(session.session_id).slice(0, 8)} 已启动；停止后释放。`)
+        : '预览已开始。';
+    }
+    updateStageMeta();
+    updateModeControls();
+    requestOverlay();
+  }
+
+  function markFrameStopped(text) {
+    if (!state.imageW) return;
+    $('frameNotice').textContent = text;
+    $('frameNotice').hidden = false;
+  }
+
+  function detachPreview(detail) {
+    const wasRunning = state.previewRunning;
+    state.sessionGen += 1;
+    previewEvent('detach', {detail: detail || null, running: wasRunning});
+    state.previewRunning = false;
+    state.startPending = false;
+    clearInterval(state.streamWatchdog);
+    state.streamWatchdog = null;
+    if (state.previewAbort) { try { state.previewAbort.abort(); } catch (e) {} state.previewAbort = null; }
+    state.session = null;
+    state.previewOwner = false;
+    state.previewShared = false;
+    renderSession({state: 'idle'});
+    clearLabels();
+    state.overlay = null;
+    $('startPreview').disabled = false;
+    $('stopPreview').disabled = true;
+    if (wasRunning) {
+      $('previewNote').textContent = detail || '预览已暂停；返回页面后可重新开始。';
+      markFrameStopped('预览已暂停 · 当前为最后一帧，非实时');
+    }
+  }
+
+  async function stopPreview(user, detail, internal = false) {
+    // A non-user stop from the MJPEG reader is a consequence of the internal
+    // pause used by still/mode changes.  It must not cancel the still fetch or
+    // clear a still that has just been displayed.
+    if (!user && !internal && (state.still || state.stillBusy || state.switching)) return;
+    previewEvent('stop', {user: !!user, internal: !!internal, still: !!state.still,
+                          switching: !!state.switching, detail: detail || null,
+                          running: state.previewRunning});
+    // Only an explicit user Stop cancels an in-flight mode switch/still.
+    if (user && !internal) {
+      state.switchSeq += 1;
+      state.switching = false;
+    }
+    if (state.stillAbort) {
+      try { state.stillAbort.abort(); } catch (error) {}
+      state.stillAbort = null;
+    }
+    leaveStill();
+    const wasRunning = state.previewRunning;
+    state.sessionGen += 1;
+    state.previewRunning = false;
+    state.startPending = false;
+    // Discard an overlay reply that was already in flight.  Without this,
+    // labels can reappear after Stop or after a camera disconnect.
+    state.overlaySeq += 1;
+    state.overlayInFlight = false;
+    clearInterval(state.streamWatchdog);
+    state.streamWatchdog = null;
+    if (state.previewAbort) { try { state.previewAbort.abort(); } catch (e) {} state.previewAbort = null; }
+    const session = state.session;
+    const owned = state.previewOwner;
+    state.session = null;
+    state.previewOwner = false;
+    state.previewShared = false;
+    renderSession({state: 'idle'});
+    clearLabels();
+    state.overlay = null;
+    $('staleBanner').hidden = true;
+    const notice = detail || (user
+      ? '预览已停止；相机资源会话已释放。当前为最后一帧，非实时。'
+      : '预览已停止；当前为最后一帧，非实时。');
+    markFrameStopped(notice);
+    // Page close/background/stream error never stops a shared server session.
+    // Only an explicit Stop (or master Stop) releases it.  Otherwise the last
+    // viewer's departure lets the Gateway idle watchdog stop it.
+    if (user && session && session.session_id && state.connected) {
+      try { await cmd('preview.session.stop', {session_id: session.session_id}); }
+      catch (error) { if (error.code !== 'session_not_found') toast('停止预览会话失败：' + error.message, 'bad'); }
+    }
+    if (user || wasRunning || detail) {
+      $('startPreview').disabled = false;
+      $('stopPreview').disabled = true;
+      $('previewNote').textContent = notice;
+      toast(user ? '预览已停止' : '预览已断开', user ? 'ok' : 'bad');
+    }
+    if (user && !owned && session) {
+      $('previewNote').textContent = notice + ' 该会话是共享会话；其他页面会收到中断。';
+    }
+    updateModeControls();
+    updateStageMeta();
+  }
+
+  async function startJog(axis, direction, button) {
+    if (!state.mount || !state.mount.selected || !state.mount.identity || !state.mount.identity.allowed) return;
+    if (state.jog || state.jogStarting) {
+      if (state.jog) {
+        toast('上一段移动的停止尚未确认；重连底座并等待自动归零后再移动。', 'warn');
+      }
+      return;
+    }
+    if (!state.rates.length) { toast('当前没有可用速度', 'warn'); return; }
+    const token = ++state.jogToken;
+    const selected = $('rateSelect').value;
+    const rateIndex = selected === '' ? Number(state.rates[0].index) : Number(selected);
+    state.jogStarting = true;
+    $('jogState').textContent = '正在开始移动…';
+    $('jogState').className = 'value';
+    const jogStartedAt = Date.now();
+    try {
+      // Never send a second axis while the previous lease is still stopping.
+      if (state.jogStopPromise) await state.jogStopPromise.catch(() => {});
+      if (token !== state.jogToken) return;
+      if (state.jog) return;
+      previewEvent('jog_start_request', {axis, direction, rate: rateIndex});
+      let jog;
+      try {
+        // A MoveAxis behind a live export can take tens of seconds on the
+        // linked simulator.  One request only; on timeout ask the lease
+        // status instead of resending the motion.
+        jog = await cmd('mount.jog.start',
+          {axis, direction, rate_index: rateIndex, lease_seconds: 5.0}, 45000);
+        previewEvent('jog_start_response', {state: jog.state, ms: Date.now() - jogStartedAt});
+      } catch (error) {
+        previewEvent('jog_start_error', {code: error.code || null, message: error.message,
+                                         ms: Date.now() - jogStartedAt});
+        const status = await cmd('mount.jog.status', {}).catch(() => null);
+        previewEvent('jog_start_adopt_check', {state: status && status.state,
+                                              axis: status && status.axis});
+        if (status && status.state !== 'idle' && status.axis === axis &&
+            token === state.jogToken) {
+          jog = status;
+          toast('移动请求超时，但已确认底座正在移动。', 'warn');
+        } else {
+          throw error;
+        }
+      }
+      if (token !== state.jogToken) {
+        // The finger was released (or another request started) while the
+        // start request was in flight.  Never leave an unattended motion.
+        cmd('mount.jog.stop', {lease_id: jog.lease_id}).catch(() => {});
+        return;
+      }
+      state.jog = jog;
+      renderMount(jog);
+      $('jogState').textContent = `${axis.toUpperCase()} ${direction > 0 ? '+' : '−'} ${fmt(jog.rate_deg_s, 3)} °/s`;
+      $('jogState').className = 'value';
+      addDiag('jog lease ' + String(jog.lease_id).slice(0, 8));
+      invalidateCalibration('底座已移动，需要重新识别');
+      clearInterval(state.jogHeartbeat);
+      state.jogHeartbeatBusy = 0;
+      state.jogHeartbeatInFlight = false;
+      const sendHeartbeat = async () => {
+        if (!state.jog || state.jogHeartbeatInFlight) return;
+        state.jogHeartbeatInFlight = true;
+        try {
+          await cmd('mount.jog.heartbeat', {lease_id: state.jog.lease_id, lease_seconds: 5.0}, 8000);
+          state.jogHeartbeatBusy = 0;
+        } catch (error) {
+          // A heartbeat shares the jog lock with start/stop.  A single busy
+          // rejection is not a lost lease: the next tick retries.  Only
+          // repeated definitive failures stop the motion.
+          if (error.code === 'jog_stop_pending') {
+            // The server kept the stop obligation instead of forgetting the
+            // axis; stop renewing the lease but keep watching for completion.
+            clearInterval(state.jogHeartbeat);
+            state.jogHeartbeat = null;
+            setJogPending(state.jog);
+            previewEvent('jog_stop_pending', {});
+          } else if (error.code === 'jog_not_found' || error.code === 'jog_expired') {
+            toast('移动租约已失效：' + error.message, 'bad');
+            await stopMotion(false);
+          } else {
+            state.jogHeartbeatBusy = (state.jogHeartbeatBusy || 0) + 1;
+            previewEvent('jog_heartbeat_error', {code: error.code || null,
+                                                 count: state.jogHeartbeatBusy});
+            if (state.jogHeartbeatBusy >= 3 && error.code !== 'busy') {
+              toast('移动租约失效：' + error.message, 'bad');
+              await stopMotion(false);
+            }
+          }
+        } finally {
+          state.jogHeartbeatInFlight = false;
+        }
+      };
+      sendHeartbeat();
+      state.jogHeartbeat = setInterval(sendHeartbeat, 750);
+      pollJog();
+    } catch (error) {
+      $('jogState').textContent = '未移动';
+      $('jogState').className = '';
+      toast('无法移动：' + error.message, 'bad');
+    } finally {
+      state.jogStarting = false;
+    }
+  }
+
+  async function refreshMountUntilSettled() {
+    // The mount can still report slewing for a moment after the stop request.
+    // Refresh until the snapshot settles so "移动中" does not stick.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const mount = await cmd('mount.status').catch(() => null);
+      if (!mount) return;
+      renderMount(mount);
+      const snapshot = (mount.mount && mount.mount.state) ? mount.mount : mount;
+      const m = snapshot && snapshot.state;
+      if (!m || !m.slewing) return;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+  }
+
+  async function stopJog() {
+    state.jogToken += 1;
+    clearInterval(state.jogHeartbeat); state.jogHeartbeat = null;
+    const jog = state.jog; state.jog = null;
+    if (jog) {
+      $('jogState').textContent = '正在停止…';
+      $('jogState').className = 'value';
+    }
+    const work = (async () => {
+      if (jog && state.connected) {
+        try { await cmd('mount.jog.stop', {lease_id: jog.lease_id}); }
+        catch (error) {
+          if (error.code === 'jog_not_found') {
+            // Already idle on the server.
+          } else if (error.code === 'jog_stop_pending') {
+            state.jog = jog;
+            setJogPending(jog);
+            toast('停止未确认：底座未响应，重连后将自动归零。', 'bad');
+          } else {
+            toast('停止移动失败：' + error.message, 'bad');
+          }
+        }
+      }
+      if (state.connected) await refreshMountUntilSettled();
+    })();
+    state.jogStopPromise = work;
+    try {
+      await work;
+    } finally {
+      if (state.jogStopPromise === work) state.jogStopPromise = null;
+      if (!state.jog && !state.jogStarting) {
+        $('jogState').textContent = '未移动';
+        $('jogState').className = '';
+      }
+    }
+  }
+
+  async function stopMotion(user) {
+    const hadJog = Boolean(state.jog);
+    await stopJog();
+    // Independent mounted Stop: never blocked behind the jog request.  Do not
+    // issue it for an ordinary background/blur when nothing was moving; on
+    // some drivers an unnecessary Stop can alter Tracking.
+    if (state.connected && (hadJog || user)) {
+      try { await cmd('mount.stop', {}); } catch (error) {
+        if (user && !['idle','mount_not_selected','mount_not_allowed'].includes(error.code)) {
+          toast('底座停止返回：' + error.message, 'bad');
+        }
+      }
+    }
+    if (user) toast('已停止移动', 'ok');
+  }
+
+  async function pollJog() {
+    if (!state.jog) return;
+    const token = state.jogToken;
+    try {
+      const status = await cmd('mount.jog.status', {});
+      // A poll that was already in flight when the user released the button
+      // must not overwrite the "stopped" UI with a stale "moving" snapshot.
+      if (token !== state.jogToken) return;
+      if (status.state === 'idle') {
+        state.jog = null; clearInterval(state.jogHeartbeat); state.jogHeartbeat = null;
+        $('jogState').textContent = '未移动';
+        refreshMountUntilSettled();
+      } else if (status.state === 'stop_pending') {
+        state.jog = Object.assign({}, state.jog || {}, status);
+        clearInterval(state.jogHeartbeat); state.jogHeartbeat = null;
+        setJogPending(status);
+      } else if (status.remaining_seconds != null) {
+        $('jogState').textContent = `移动中 · 租约 ${fmt(status.remaining_seconds, 1)}s`;
+      }
+    } catch (error) { /* heartbeat handles failure */ }
+    if (state.jog && token === state.jogToken) setTimeout(pollJog, 900);
+  }
+
+  async function masterStop() {
+    state.jogToken += 1;
+    clearInterval(state.jogHeartbeat); state.jogHeartbeat = null;
+    const jog = state.jog; state.jog = null;
+    const pending = Boolean(jog && (jog.state === 'stop_pending' || jog.stop_pending));
+    // Fire the independent Stop first; do not await a long request.
+    if (state.connected) {
+      cmd('mount.stop', {}).catch(() => {});
+      if (jog) cmd('mount.jog.stop', {lease_id: jog.lease_id}).catch(() => {});
+    }
+    if (pending) {
+      state.jog = jog;
+      setJogPending(jog);
+    } else {
+      $('jogState').textContent = '未移动';
+      $('jogState').style.color = '';
+    }
+    await stopPreview(true);
+    toast(pending ? '已停止预览；移动停止仍未确认，重连底座后自动归零'
+                  : '已停止移动和预览', pending ? 'bad' : 'ok');
+  }
+
+  async function identify() {
+    if (state.identifyJob) { toast('识别已在运行', 'warn'); return; }
+    // A new identify attempt must not keep displaying labels from the old
+    // calibration while it runs, nor after a failed attempt.
+    invalidateCalibration('正在重新识别；旧标签已隐藏。');
+    $('identifyBtn').disabled = true;
+    $('identifyNote').textContent = '识别任务启动中…';
+    try {
+      const job = await cmdRetry('annotation.identify.start', {});
+      state.identifyJob = job;
+      state.identifyPollErrors = 0;
+      updateModeControls();
+      $('identifyNote').textContent = `识别运行中（${String(job.job_id || '').slice(0, 8)}）…画面继续。`;
+      pollIdentify();
+    } catch (error) {
+      $('identifyBtn').disabled = false;
+      $('identifyNote').textContent = '识别失败：' + error.message;
+      $('staleBanner').hidden = false;
+      $('staleBanner').textContent = '识别未启动：' + error.message;
+      toast('识别失败：' + error.message, 'bad');
+    }
+  }
+
+  async function pollIdentify() {
+    if (!state.identifyJob) return;
+    try {
+      const job = await cmd('annotation.identify.status', {}, 20000);
+      state.identifyPollErrors = 0;
+      if (['succeeded','failed','cancelled'].includes(job.state)) {
+        state.identifyJob = null; $('identifyBtn').disabled = false;
+        state.lastFrameAt = Date.now();
+        updateModeControls();
+        if (job.state === 'succeeded' && job.result && job.result.success) {
+          $('identifyNote').textContent = '识别成功，正在绑定当前指向…';
+          await calibrate();
+        } else {
+          const message = job.error || (job.result && job.result.error_message) || job.state;
+          $('identifyNote').textContent = '识别未成功：' + message;
+          toast('识别未成功：' + message, 'bad');
+        }
+        return;
+      }
+      $('identifyNote').textContent = `识别运行中 · ${fmt(job.elapsed_seconds, 1)}s · 画面继续`;
+    } catch (error) {
+      // The preview export can briefly starve the dispatcher.  A status read
+      // that times out does not mean the identified job failed; keep polling
+      // the same job a bounded number of times before declaring failure.
+      state.identifyPollErrors = (state.identifyPollErrors || 0) + 1;
+      previewEvent('identify_poll_error', {code: error.code || null,
+                                           count: state.identifyPollErrors});
+      if (state.identifyPollErrors < 3) {
+        $('identifyNote').textContent =
+          `识别状态暂不可用（${state.identifyPollErrors}/3）：${error.message}；继续查询…`;
+        setTimeout(pollIdentify, 900);
+        return;
+      }
+      state.identifyJob = null; $('identifyBtn').disabled = false;
+      updateModeControls();
+      $('identifyNote').textContent = '识别状态读取失败：' + error.message;
+      return;
+    }
+    setTimeout(pollIdentify, 700);
+  }
+
+  async function cancelIdentify() {
+    if (!state.identifyJob) return;
+    try {
+      const job = await cmd('annotation.identify.cancel', {job_id: state.identifyJob.job_id});
+      state.identifyJob = null; $('identifyBtn').disabled = false;
+      updateModeControls();
+      $('identifyNote').textContent = '识别已请求取消：' + job.state;
+    } catch (error) { toast('取消失败：' + error.message, 'bad'); }
+  }
+
+  async function calibrate() {
+    // Calibration owns the solve lock and legitimately stops frames; keep the
+    // preview watchdog paused for its duration and restart its clock after.
+    state.calibrating = true;
+    try {
+      await calibrateInner();
+    } finally {
+      state.calibrating = false;
+      state.lastFrameAt = Date.now();
+    }
+  }
+
+  async function calibrateInner() {
+    let calibration;
+    try {
+      calibration = await cmdRetry('annotation.calibrate', {}, 4);
+    } catch (error) {
+      const hint = error.code === 'mount_not_selected' || error.code === 'mount_not_allowed'
+        ? '当前没有可用底座；可以看图并识别，但标签需要已验证的模拟器指向。'
+        : error.code === 'provider_unavailable' || error.code === 'mapping_unavailable'
+          ? '当前识别结果没有可用的像素—天空映射，无法显示标签。'
+          : error.message;
+      $('identifyNote').textContent = '识别成功但无法绑定指向：' + hint;
+      $('staleBanner').hidden = false;
+      $('staleBanner').textContent = hint;
+      toast('无法标定：' + hint, 'bad');
+      return;
+    }
+    state.calibration = calibration;
+    state.overlay = null;
+    state.selectedId = null;
+    $('staleBanner').hidden = true;
+    const source = calibration.mode === 'solve_mapping' ? '解算映射' : '公开 WCS';
+    $('identifyNote').textContent = calibration.field
+      ? `已绑定指向（${source}）· 视场约 ${fmt(calibration.field.width_deg, 2)}° × ${fmt(calibration.field.height_deg, 2)}°`
+      : `已绑定指向（${source}）；未返回视场尺寸。`;
+    toast('识别与标定完成', 'ok');
+    if (state.activeTargets.length) requestOverlay();
+    await catalogField(false);
+  }
+
+  function invalidateCalibration(message) {
+    state.overlaySeq += 1;
+    state.overlayInFlight = false;
+    const had = Boolean(state.calibration);
+    state.calibration = null;
+    state.overlay = null;
+    state.fieldCircle = false;
+    state.activeTargets = [];
+    clearLabels();
+    if (had) {
+      $('staleBanner').hidden = false;
+      $('staleBanner').textContent = message || '标定已失效，需要重新识别。图像继续显示。';
+      $('identifyNote').textContent = message || '需要重新识别当前星空。';
+    }
+    syncToggles();
+    render();
+  }
+
+  function clearLabels() {
+    $('markerLayer').innerHTML = '';
+    $('labelLayer').innerHTML = '';
+  }
+
+  async function requestOverlay(force = false) {
+    if (!state.previewRunning && !state.still) return;
+    if (state.still && !stillGeometryMatches(state.still)) return;
+    if (!state.calibration || !state.activeTargets.length) {
+      if (state.calibration && !state.activeTargets.length) { clearLabels(); }
+      return;
+    }
+    if (state.overlayInFlight && !force) return;
+    const seq = ++state.overlaySeq;
+    const now = Date.now();
+    // Labels depend on geometry/pointing, not on every video frame.  A low
+    // independent cadence keeps the preview loop free of command pile-up.
+    if (!force && state.overlayLastAt && now - state.overlayLastAt < 500) return;
+    state.overlayLastAt = now;
+    state.overlayInFlight = true;
+    try {
+      const result = await cmd('annotation.overlay_calibrated', {
+        targets: state.activeTargets.map(t => ({id:t.id, name:t.name, type:t.type,
+          ra_deg:t.ra_deg, dec_deg:t.dec_deg, epoch:'J2000', source:t.source})),
+        calibration_id: state.calibration.calibration_id
+      });
+      if (seq !== state.overlaySeq) return;
+      state.overlay = result;
+      if (result.stale) {
+        clearLabels();
+        $('staleBanner').hidden = false;
+        $('staleBanner').textContent = staleText(result.reason);
+        if (['pointing_changed','mount_slewing','tracking_changed','mount_changed',
+             'geometry_changed','calibration_changed','provider_unavailable',
+             'mount_unavailable','mount_not_allowed','camera_disconnected','no_frame'].includes(result.reason)) {
+          const saved = state.calibration;
+          state.calibration = null; state.activeTargets = []; state.fieldCircle = false;
+          state.overlay = null;
+          $('identifyNote').textContent = staleText(result.reason);
+          if (saved && state.previewRunning) { /* image continues; labels stay hidden */ }
+          syncToggles(); render();
+        }
+      } else {
+        $('staleBanner').hidden = true;
+        renderOverlay(result);
+      }
+    } catch (error) {
+      if (error.code === 'unauthorized') return;
+      clearLabels();
+      $('staleBanner').hidden = false;
+      $('staleBanner').textContent = '标签校验失败：' + error.message;
+    } finally {
+      if (seq === state.overlaySeq) state.overlayInFlight = false;
+      renderDiag({});
+    }
+  }
+
+  function staleText(reason) {
+    const map = {
+      calibration_required: '尚未识别/标定当前星空。',
+      calibration_changed: '标定已变化，需要重新识别。',
+      geometry_changed: '相机几何改变（Binning/ROI/设备），需要重新识别。',
+      provider_unavailable: 'SharpCap 当前没有可用的像元—天球映射，需要重新识别。',
+      mapping_unavailable: '识别映射已失效，需要重新识别。',
+      mount_unavailable: '未连接已验证底座，无法绑定指向。',
+      mount_not_allowed: '底座不在允许列表，无法绑定指向。',
+      mount_changed: '底座设备已变化，需要重新识别。',
+      mount_slewing: '底座正在移动，旧标签已隐藏；停止后重新识别。',
+      tracking_changed: '跟踪状态已变化，需要重新识别。',
+      pointing_epoch_changed: '指向历元已变化，需要重新识别。',
+      pointing_unavailable: '底座未报告指向，需要重新识别。',
+      pointing_changed: '底座已移动，旧标签已隐藏；请重新识别。',
+      camera_disconnected: '相机已断开；恢复后重新识别。',
+      no_frame: '当前没有可标注画面。'
+    };
+    return map[reason] || ('标定失效：' + reason + '；请重新识别。');
+  }
+
+  function targetDisplayXY(target) {
+    const p = target && target.pixel;
+    if (!p || !finite(p.x) || !finite(p.y)) return null;
+    const s = displayScale();
+    return {x: p.x * s.x, y: p.y * s.y};
+  }
+
+  function renderOverlay(result) {
+    state.overlay = result;
+    if (!state.labels || !result || result.stale) { clearLabels(); }
+    render();
+  }
+
+  function render() {
+    const image = $('skyImage');
+    image.style.transform = `translate(${state.panX}px, ${state.panY}px) scale(${state.scale})`;
+    const svg = $('circleLayer');
+    svg.innerHTML = '';
+    if (!state.imageW) { clearLabels(); return; }
+    const center = screenFromImage(state.imageW / 2, state.imageH / 2);
+    if (state.crosshair) {
+      const arm = 24;
+      const color = 'rgba(255,255,255,.78)';
+      addLine(svg, center.x - arm, center.y, center.x + arm, center.y, color, 1.2);
+      addLine(svg, center.x, center.y - arm, center.x, center.y + arm, color, 1.2);
+      addCircle(svg, center.x, center.y, 2.6, 'rgba(255,255,255,.95)', 'rgba(255,255,255,.95)', 1);
+    }
+    if (state.pixelCircle) {
+      addCircle(svg, center.x, center.y, 100 * state.scale,
+                'rgba(255,255,255,.55)', 'rgba(255,255,255,.55)', 1.2, '6 6');
+      addText(svg, center.x + 104 * state.scale, center.y + 16, '固定 100 px', 'rgba(255,255,255,.7)');
+    }
+    if (state.fieldCircle && state.calibration && state.calibration.field) {
+      const field = state.calibration.field;
+      const scale = state.imageW ? state.imageW / state.calibration.geometry.width : 1;
+      const radiusPx = field.pixel_scale_deg ? field.radius_deg / field.pixel_scale_deg : 0;
+      if (radiusPx > 0 && finite(radiusPx)) {
+        addCircle(svg, center.x, center.y, radiusPx * scale * state.scale,
+                  'rgba(255,190,85,.62)', 'rgba(255,190,85,.62)', 1.4, '10 7');
+        addText(svg, 14, 20,
+                `视场 ${fmt(field.width_deg, 2)}° × ${fmt(field.height_deg, 2)}°`,
+                'rgba(255,190,85,.90)');
+      }
+    }
+    clearLabels();
+    $('markerLayer').dataset.debug = JSON.stringify({imageW: state.imageW, imageH: state.imageH,
+      labels: state.labels, overlay: Boolean(state.overlay), stale: state.overlay && state.overlay.stale,
+      targets: state.overlay && Array.isArray(state.overlay.targets) ? state.overlay.targets.length : null,
+      scale: state.scale, panX: state.panX, panY: state.panY,
+      still: state.still ? {saved: state.still.saved_image_size, output: state.still.output_size} : null,
+      cal: state.calibration ? {w: state.calibration.geometry && state.calibration.geometry.width, h: state.calibration.geometry && state.calibration.geometry.height} : null,
+      inFlight: state.overlayInFlight, active: state.activeTargets.length, lastStill: state.lastStillOverlay || null});
+    if (!state.labels || !state.overlay || state.overlay.stale || !Array.isArray(state.overlay.targets)) return;
+    drawTargets(state.overlay.targets);
+  }
+
+  function addLine(svg, x1, y1, x2, y2, stroke, width) {
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', x1); line.setAttribute('y1', y1);
+    line.setAttribute('x2', x2); line.setAttribute('y2', y2);
+    line.setAttribute('stroke', stroke); line.setAttribute('stroke-width', width);
+    svg.appendChild(line);
+  }
+  function addCircle(svg, cx, cy, r, stroke, fill, width, dash) {
+    if (!(r > 0) || !finite(r)) return;
+    const circle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+    circle.setAttribute('cx', cx); circle.setAttribute('cy', cy); circle.setAttribute('r', r);
+    circle.setAttribute('fill', 'none'); circle.setAttribute('stroke', stroke);
+    circle.setAttribute('stroke-width', width);
+    if (dash) circle.setAttribute('stroke-dasharray', dash);
+    svg.appendChild(circle);
+  }
+  function addText(svg, x, y, text, color) {
+    const el = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    el.setAttribute('x', x); el.setAttribute('y', y); el.setAttribute('fill', color);
+    el.setAttribute('font-size', '11');
+    el.textContent = text;
+    svg.appendChild(el);
+  }
+
+  function drawTargets(targets) {
+    const v = viewportSize();
+    let appended = 0;
+    const placed = [];
+    const candidates = [[13,-24],[13,10],[-13,-24],[-13,10],[13,-52],[-13,-52],
+                        [26,-8],[-26,-8],[13,38],[-13,38]];
+    const ordered = targets.filter(t => t && t.inside !== false && targetDisplayXY(t))
+      .sort((a, b) => (a.magnitude == null ? 99 : a.magnitude) - (b.magnitude == null ? 99 : b.magnitude));
+    for (const target of ordered) {
+      const p = targetDisplayXY(target);
+      if (!p || p.x < 0 || p.x >= state.imageW || p.y < 0 || p.y >= state.imageH) continue;
+      const s = screenFromImage(p.x, p.y);
+      if (s.x < -30 || s.x > v.w + 30 || s.y < -30 || s.y > v.h + 30) continue;
+      const marker = document.createElement('button');
+      marker.className = 'marker' + (String(target.type || '').toLowerCase().includes('galaxy') ? ' galaxy' : '');
+      if (target.id === state.selectedId) marker.classList.add('selected');
+      marker.style.left = s.x + 'px'; marker.style.top = s.y + 'px';
+      marker.title = target.name || target.id;
+      marker.setAttribute('aria-label', target.name || target.id);
+      marker.addEventListener('pointerdown', e => e.stopPropagation());
+      marker.addEventListener('click', e => { e.stopPropagation(); showTarget(target); });
+      $('markerLayer').appendChild(marker);
+      appended += 1;
+      if (placed.length >= MAX_LABELS) continue;
+      const label = document.createElement('div');
+      label.className = 'label' + (target.id === state.selectedId ? ' selected' : '');
+      label.textContent = target.name || target.id;
+      label.title = label.textContent;
+      $('labelLayer').appendChild(label);
+      const width = Math.min(190, Math.max(42, label.textContent.length * 8 + 14));
+      const height = 24;
+      let rect = null;
+      for (const [dx, dy] of candidates) {
+        const x = Math.max(4, Math.min(v.w - width - 4, s.x + dx));
+        const y = Math.max(4, Math.min(v.h - height - 4, s.y + dy));
+        const candidate = {x, y, w: width, h: height};
+        if (!placed.some(r => !(candidate.x + candidate.w < r.x || r.x + r.w < candidate.x ||
+                                candidate.y + candidate.h < r.y || r.y + r.h < candidate.y))) {
+          rect = candidate; break;
+        }
+      }
+      if (!rect) { label.remove(); continue; }
+      placed.push(rect);
+      label.style.left = rect.x + 'px'; label.style.top = rect.y + 'px';
+      label.style.maxWidth = width + 'px';
+      label.addEventListener('pointerdown', e => e.stopPropagation());
+      label.addEventListener('click', e => { e.stopPropagation(); showTarget(target); });
+    }
+    $('markerLayer').dataset.drawn = JSON.stringify({v, appended, ordered: ordered.length});
+  }
+
+  function showTarget(target) {
+    state.selectedId = target.id;
+    const p = target.pixel || {};
+    $('targetInfo').innerHTML = `<strong>${esc(target.name || target.id)}</strong>` +
+      `${esc(target.type || 'unknown')} · J2000 ${fmt(target.ra_deg, 4)}°, ${fmt(target.dec_deg, 4)}°<br>` +
+      `像素 ${fmt(p.x, 1)}, ${fmt(p.y, 1)} · ${target.inside ? '在本帧内' : '在本帧外（不显示标签）'}<br>` +
+      `来源：${esc(target.source || 'local mini catalog')}`;
+    render();
+  }
+
+  async function catalogSearch() {
+    const q = $('catalogSearch').value.trim();
+    if (!q) { catalogField(false); return; }
+    try {
+      const params = {q, limit: 60};
+      const kinds = kindList();
+      if (kinds.length) params.kinds = kinds;
+      const result = await cmd('catalog.query', params);
+      renderCatalog(result);
+    } catch (error) { toast('星表查询失败：' + error.message, 'bad'); }
+  }
+
+  function kindList() {
+    const value = $('catalogKind').value;
+    return value ? [value] : [];
+  }
+
+  async function catalogField(announce) {
+    if (!state.calibration || !state.calibration.field) {
+      if (announce) toast('需要先识别并标定当前星空，才能查询本视野', 'bad');
+      return;
+    }
+    const field = state.calibration.field;
+    const radius = Math.max(0.15, Math.min(6, field.radius_deg || 0.5));
+    try {
+      // The first query right after a solve competes with overlay/export
+      // work; retry a failed read a bounded number of times before hiding
+      // targets.
+      const result = await cmdRetryRead('catalog.query', {
+        ra_deg: field.center_ra_deg, dec_deg: field.center_dec_deg,
+        radius_deg: radius, limit: 80
+      }, 3);
+      state.activeTargets = (result.targets || []).map(t => ({
+        id:t.id, name:t.name, type:t.type, ra_deg:t.ra_deg, dec_deg:t.dec_deg,
+        epoch:'J2000', source:t.source, magnitude:t.mag, mag:t.mag, separation_deg:t.separation_deg
+      }));
+      renderCatalog(result);
+      if (announce) toast(`本视野 ${state.activeTargets.length} 个目标`, 'ok');
+      requestOverlay();
+    } catch (error) { toast('本视野查询失败：' + error.message, 'bad'); }
+  }
+
+  function renderCatalog(result) {
+    const list = $('catalogResults');
+    list.innerHTML = '';
+    const targets = result.targets || [];
+    if (!targets.length) { list.innerHTML = '<div class="empty">没有匹配目标。</div>'; return; }
+    for (const target of targets) {
+      const button = document.createElement('button');
+      button.className = 'result' + (target.id === state.selectedId ? ' selected' : '');
+      button.innerHTML = `<div class="name">${esc(target.name || target.id)}</div>` +
+        `<div class="meta">${esc(target.type || 'unknown')} · ${fmt(target.ra_deg, 3)}°, ${fmt(target.dec_deg, 3)}°` +
+        `${finite(target.separation_deg) ? ' · ' + fmt(target.separation_deg, 2) + '°' : ''}` +
+        `${(target.mag != null || target.magnitude != null) ? ' · mag ' + fmt(target.mag != null ? target.mag : target.magnitude, 1) : ''}</div>`;
+      button.addEventListener('click', () => {
+        showTarget(target);
+        if (!state.activeTargets.some(t => t.id === target.id)) {
+          state.activeTargets.push({id:target.id, name:target.name, type:target.type,
+            ra_deg:target.ra_deg, dec_deg:target.dec_deg, epoch:'J2000', source:target.source});
+          requestOverlay();
+        }
+        renderCatalog(result);
+      });
+      list.appendChild(button);
+    }
+  }
+
+  function addDiag(line) {
+    const pre = $('diagText');
+    pre.textContent = (pre.textContent === '—' ? '' : pre.textContent + '\n') + line;
+  }
+
+  function percentile(values, p) {
+    if (!values.length) return null;
+    const sorted = values.slice().sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))];
+  }
+
+  setInterval(() => {
+    const now = Date.now();
+    const stamps = state.frameStamps.filter(t => now - t <= 5000);
+    const gaps = [];
+    for (let i = 1; i < stamps.length; i++) gaps.push(stamps[i] - stamps[i - 1]);
+    const fps = stamps.length > 1 ? (stamps.length - 1) * 1000 / (stamps[stamps.length - 1] - stamps[0]) : 0;
+    const decode = state.decodeSamples.slice(-30);
+    const stats = {uniqueFps: Math.round(fps * 10) / 10,
+                   gapP50: percentile(gaps, 0.5), gapP95: percentile(gaps, 0.95),
+                   decodeP50: percentile(decode, 0.5), decodeP95: percentile(decode, 0.95),
+                   serverAgeMs: state.serverAgeMs, sequence: state.lastSequence};
+    window.__liveStats = stats;
+    const el = $('liveStats');
+    if (state.still) {
+      const still = state.still;
+      if (el) el.textContent = `高清静帧 ${dims(still.output_size)} · Binning ${still.binning ?? '—'} · ` +
+        `拍摄 ${still.captured_utc || '—'} · 非实时`;
+      return;
+    }
+    if (el) el.textContent = stats.uniqueFps ? (
+      `新帧 ${stats.uniqueFps.toFixed(1)} fps · 间隔 P50 ${Math.round(stats.gapP50 || 0)} / P95 ${Math.round(stats.gapP95 || 0)} ms` +
+      ` · 解码 P50 ${Math.round(stats.decodeP50 || 0)} / P95 ${Math.round(stats.decodeP95 || 0)} ms` +
+      ` · 服务端帧龄≈${stats.serverAgeMs == null ? '—' : Math.round(stats.serverAgeMs)} ms`) : '—';
+  }, 1000);
+
+  bindUi();
+  setInterval(async () => {
+    if (!state.connected || state.polling) return;
+    state.polling = true;
+    const pollGen = state.sessionGen;
+    try {
+      const [sessionResult, mountResult, cameraResult] = await Promise.allSettled([
+        cmd('preview.session.status', {}), cmd('mount.status', {}), cmd('camera.get', {})
+      ]);
+      if (sessionResult.status === 'fulfilled' && pollGen === state.sessionGen) {
+        let session = sessionResult.value;
+        const currentId = state.session && state.session.session_id;
+        const sameSession = !currentId || !session.session_id || session.session_id === currentId;
+        if (state.previewRunning && session.state === 'idle') {
+          // A status read issued while a new session was still being created
+          // can return the previous idle state.  Confirm before ending a live
+          // preview; the second read happens after the start response, so it
+          // sees the session the page is actually running.
+          const confirm = await cmd('preview.session.status', {}).catch(() => null);
+          previewEvent('idle_confirm', {state: confirm && confirm.state});
+          if (confirm && confirm.state === 'active') session = confirm;
+          else if (confirm && confirm.state === 'idle' && pollGen === state.sessionGen) {
+            const ended = state.session;
+            renderSession(confirm);
+            stopPreview(false, sessionEndedDetail(ended)).catch(() => {});
+            session = null;
+          } else {
+            session = null;  // confirmation unavailable: keep live state
+          }
+        }
+        if (session) {
+          renderSession(session);
+          if (state.previewRunning && sameSession &&
+              (session.state === 'expired' || session.state === 'exhausted')) {
+            const message = session.state === 'expired'
+              ? '预览会话已到期；请重新开始。当前为最后一帧，非实时。'
+              : '预览帧数已用完；请重新开始。当前为最后一帧，非实时。';
+            toast(message, 'warn');
+            stopPreview(false, message).catch(() => {});
+          }
+        }
+      } else if (sessionResult.status === 'fulfilled') {
+        // A start/stop happened while this read was in flight; its snapshot
+        // is stale and must not overwrite the new state.
+      } else {
+        setPill('previewPill', '预览状态不可用', 'warn');
+      }
+      if (mountResult.status === 'fulfilled') {
+        renderMount(mountResult.value);
+      } else {
+        setPill('mountPill', '底座状态不可用', 'bad');
+        document.querySelectorAll('.jog').forEach(b => b.disabled = true);
+      }
+      if (cameraResult.status === 'fulfilled') {
+        renderCamera(cameraResult.value);
+        if (cameraResult.value.connected) {
+          state.cameraDownPolls = 0;
+        } else if (state.previewRunning) {
+          // Camera reconfiguration can report disconnected for one poll while
+          // SharpCap restarts the driver.  Require two consecutive reads
+          // before treating it as a terminal disconnect.
+          state.cameraDownPolls = (state.cameraDownPolls || 0) + 1;
+          previewEvent('camera_down', {polls: state.cameraDownPolls});
+          if (state.cameraDownPolls >= 2) {
+            stopPreview(false, '相机已断开，预览已停止；最后一帧非实时。').catch(() => {});
+          }
+        }
+      } else {
+        setPill('connPill', '相机状态不可用', 'bad');
+      }
+    } finally {
+      state.polling = false;
+    }
+  }, 5000);
+})();
+</script>
+</body>
+</html>

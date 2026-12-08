@@ -1,0 +1,11 @@
+# SharpCap Bridge Windows launcher dependency list.
+#
+# Required: Python 3.11+ with the standard-library tkinter module.
+# Optional: psutil for read-only process/listener details (already installed
+#           on the linked Windows host; the launcher works without it).
+# Optional: Pillow only for the --ui-smoke screenshot attempt.
+# Not required: CustomTkinter.  Version 5.2.2 was detected on the linked host,
+#           but the launcher deliberately uses tkinter/ttk so it has no new
+#           runtime dependency.  Do not install packages into SharpCap's
+#           IronPython environment.
+psutil

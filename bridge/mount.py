@@ -1,0 +1,1112 @@
+"""Bounded simulator-only mount control with asynchronous task state.
+
+This module deliberately has no .NET imports at module scope so its guard and
+task logic can be unit-tested on CPython.  SharpCap/.NET objects are touched
+only inside callbacks supplied by SharpCapAdapter.invoke.
+"""
+import math
+import threading
+import time
+import uuid
+
+from bridge.core import BridgeError
+
+TERMINAL = ('succeeded', 'failed', 'cancelled')
+
+# Explicit driver identity, not a substring match on a display name.  The
+# current ASCOM OmniSim/Alpaca telescope simulator reports this exact tuple.
+SIMULATOR_DRIVERS = (
+    {
+        'key': 'omnisim',
+        'name': 'Alpaca Telescope Simulator',
+        'description': 'Software Telescope Simulator for ASCOM',
+        'driver_prefix': 'TelescopeSimulator, Version=0.5.0.0',
+        # Verified on OmniSim: positive ASCOM axis rate decreases both
+        # displayed RA and Dec.  Its MoveAxis integer overload was driven with
+        # the AxisRate sidereal multiple, not the degrees/second value.
+        'jog_axis_sign': -1.0,
+        'jog_rate_mode': 'sidereal_multiple',
+    },
+    {
+        'key': 'sky_simulator_alpaca',
+        'name': 'Mount Sky Simulator for ALPACA',
+        'description': 'Sky simulator mount.',
+        'driver_prefix': 'Sky simulator mount.',
+        # Round 12 bounded probe: ASCOM Axis 0/1 positive rates both decrease
+        # RA/Dec on this driver, so the UI direction is flipped.  MoveAxis
+        # takes degrees/second, not OmniSim's sidereal multiple.
+        'jog_axis_sign': -1.0,
+        'jog_rate_mode': 'degrees_per_second',
+        # SharpCap's MoveAxis(Int32, Double) treats its Double as a sidereal
+        # multiple even for this Alpaca proxy: command 3.0 produced a measured
+        # 0.01256 deg/s (3 x 0.004178).  Convert the UI's deg/s rate to that
+        # unit; verified again with a bounded move before acceptance.
+        'jog_rate_scale': 1.0 / 0.004178074623790057,
+    },
+)
+
+
+def _text(obj, name):
+    try:
+        value = getattr(obj, name)
+        return None if value is None else str(value)
+    except Exception:
+        return None
+
+
+def _flag(obj, name):
+    try:
+        return bool(getattr(obj, name))
+    except Exception:
+        return False
+
+
+def _number(obj, name):
+    try:
+        value = getattr(obj, name)
+        return None if value is None else float(value)
+    except Exception:
+        return None
+
+
+def _error_text(error):
+    """Render the full .NET exception chain instead of the generic wrapper."""
+    parts, seen = [], set()
+
+    def walk(item, depth):
+        if item is None or depth > 6 or id(item) in seen:
+            return
+        seen.add(id(item))
+        try:
+            text = '%s: %s' % (str(item.GetType()), str(item.Message))
+        except Exception:
+            text = str(item)
+        parts.append(text)
+        children = None
+        try:
+            children = list(item.InnerExceptions)
+        except Exception:
+            children = None
+        if children:
+            for child in children:
+                walk(child, depth + 1)
+        else:
+            walk(getattr(item, 'InnerException', None), depth + 1)
+
+    walk(error, 0)
+    return ' <- '.join(parts) or str(error)
+
+
+def _device_key(identity):
+    return tuple(identity.get(name) for name in (
+        'mount_name', 'driver_name', 'driver_description', 'driver_info',
+        'driver_version', 'ascom_type', 'mount_object_id', 'ascom_object_id'))
+
+
+def device_key(identity):
+    """Public device identity key used to bind mount tasks and calibration."""
+    return _device_key(identity)
+
+
+def _logical_device_key(identity):
+    """Identity that survives a driver reconnect (proxy object IDs excluded).
+
+    Round 14 showed the Sky Simulator Alpaca driver creates new SharpCap and
+    ASCOM proxy objects on reconnect.  The physical/logical simulator is still
+    the same when the stable driver fields match; the object IDs are not.
+    """
+    return tuple(identity.get(name) for name in (
+        'mount_name', 'driver_name', 'driver_description', 'driver_info',
+        'driver_version', 'ascom_type'))
+
+
+def selected_mount(application):
+    mounts = application.Mounts
+    return mounts.SelectedMount if mounts is not None else None
+
+
+def mount_identity(mount):
+    try:
+        ascom = getattr(mount, 'AscomMount', None) if mount is not None else None
+    except Exception:
+        ascom = None
+    identity = {
+        'mount_name': _text(mount, 'Name'),
+        'mount_type': _text(mount, 'MountType'),
+        'hardware_type': _text(mount, 'HardwareType'),
+        'ascom_type': None,
+        'driver_name': None,
+        'driver_description': None,
+        'driver_info': None,
+        'driver_version': None,
+        'connected': None,
+        'sharpcap_connected': _flag(mount, 'Connected') if mount is not None else None,
+        'mount_object_id': str(id(mount)) if mount is not None else None,
+        'ascom_object_id': str(id(ascom)) if ascom is not None else None,
+        'driver_key': None,
+        'jog_axis_sign': None,
+        'jog_rate_mode': None,
+        'jog_rate_scale': 1.0,
+        'allowed': False,
+        'reason': 'No simulator driver identity',
+    }
+    if ascom is not None:
+        try:
+            ascom_type = str(ascom.GetType())
+        except Exception:
+            ascom_type = None
+        identity.update({
+            'ascom_type': ascom_type,
+            'driver_name': _text(ascom, 'Name'),
+            'driver_description': _text(ascom, 'Description'),
+            'driver_info': _text(ascom, 'DriverInfo'),
+            'driver_version': _text(ascom, 'DriverVersion'),
+            'connected': _flag(ascom, 'Connected'),
+        })
+        for driver in SIMULATOR_DRIVERS:
+            if (identity['driver_name'] == driver['name'] and
+                    identity['driver_description'] == driver['description'] and
+                    (identity['driver_info'] or '').startswith(driver['driver_prefix']) and
+                    (identity['connected'] or identity['sharpcap_connected'])):
+                identity['allowed'] = True
+                identity['driver_key'] = driver.get('key')
+                identity['jog_axis_sign'] = float(driver.get('jog_axis_sign', 1.0))
+                identity['jog_rate_mode'] = driver.get('jog_rate_mode', 'sidereal_multiple')
+                identity['jog_rate_scale'] = float(driver.get('jog_rate_scale', 1.0))
+                identity['reason'] = 'Explicit simulator driver identity matched'
+                break
+        if not identity['allowed']:
+            identity['reason'] = 'Connected ASCOM driver is not in the simulator allowlist'
+    return identity
+
+
+def guarded_mount(application):
+    mount = selected_mount(application)
+    if mount is None:
+        raise BridgeError('mount_not_selected', 'No mount is selected')
+    identity = mount_identity(mount)
+    if not identity['allowed']:
+        raise BridgeError('mount_not_allowed', identity['reason'])
+    return mount, identity
+
+
+def _epoch_type():
+    from SharpCap.Base import Epoch
+    return Epoch
+
+
+def _position_type():
+    from SharpCap.Base import RADecPosition
+    return RADecPosition
+
+
+def _parse_epoch(value):
+    Epoch = _epoch_type()
+    if not isinstance(value, str):
+        raise BridgeError('invalid_params', 'epoch must be J2000 or JNOW')
+    key = value.strip().upper()
+    if key == 'J2000':
+        return Epoch.J2000
+    if key == 'JNOW':
+        return Epoch.JNOW
+    raise BridgeError('invalid_params', 'epoch must be J2000 or JNOW')
+
+
+def _validate_coordinates(ra_hours, dec_deg):
+    if (isinstance(ra_hours, bool) or isinstance(dec_deg, bool) or
+            not isinstance(ra_hours, (int, float)) or not isinstance(dec_deg, (int, float))):
+        raise BridgeError('invalid_params', 'ra_hours and dec_deg must be numbers')
+    ra, dec = float(ra_hours), float(dec_deg)
+    if not math.isfinite(ra) or not math.isfinite(dec):
+        raise BridgeError('invalid_params', 'Coordinates must be finite')
+    if not 0.0 <= ra < 24.0:
+        raise BridgeError('out_of_range', 'ra_hours must be in [0, 24)')
+    if not -90.0 <= dec <= 90.0:
+        raise BridgeError('out_of_range', 'dec_deg must be in [-90, 90]')
+    return ra, dec
+
+
+def convert_coordinates(ra_hours, dec_deg, source_epoch, target_epoch):
+    """Convert explicit RA/Dec hours/degrees between J2000 and JNOW."""
+    ra, dec = _validate_coordinates(ra_hours, dec_deg)
+    source = _parse_epoch(source_epoch)
+    target = _parse_epoch(target_epoch)
+    RADecPosition = _position_type()
+    position = RADecPosition(ra, dec, source, True)
+    if str(source) != str(target):
+        position = position.AdjustToEpoch(target, True)
+    return {'ra_hours': float(getattr(position, 'RightAscension')),
+            'dec_deg': float(getattr(position, 'Declination')),
+            'epoch': str(getattr(position, 'Epoch', target)),
+            'source_epoch': str(source), 'target_epoch': str(target)}
+
+
+def _position_for_mount(mount, ra_hours, dec_deg, epoch_name):
+    """Build a J2000/JNOW position and precess it to the mount's epoch."""
+    ra, dec = _validate_coordinates(ra_hours, dec_deg)
+    source_epoch = _parse_epoch(epoch_name)
+    target_epoch = getattr(mount, 'Epoch', None)
+    if target_epoch is None or str(target_epoch).upper() == 'UNKNOWN':
+        raise BridgeError('mount_epoch_unknown', 'Mount did not report a usable epoch')
+    RADecPosition = _position_type()
+    position = RADecPosition(ra, dec, source_epoch, True)
+    if str(source_epoch) != str(target_epoch):
+        position = position.AdjustToEpoch(target_epoch, True)
+    return position, {
+        'ra_hours': float(getattr(position, 'RightAscension')),
+        'dec_deg': float(getattr(position, 'Declination')),
+        'epoch': str(getattr(position, 'Epoch', target_epoch)),
+        'input_ra_hours': ra, 'input_dec_deg': dec, 'input_epoch': str(source_epoch),
+        'mount_epoch': str(target_epoch),
+    }
+
+
+def _property_text(obj, name):
+    """Return (value, error) without turning an unimplemented property into a guess."""
+    try:
+        value = getattr(obj, name)
+        return (None if value is None else str(value)), None
+    except Exception as error:
+        return None, _error_text(error)
+
+
+def _mount_state(mount, identity):
+    ascom = getattr(mount, 'AscomMount', None)
+    alignment_mode, alignment_error = _property_text(ascom, 'AlignmentMode')
+    return {
+        'identity': identity,
+        'ra_hours': _number(mount, 'RA'),
+        'dec_deg': _number(mount, 'Dec'),
+        'epoch': _text(mount, 'Epoch'),
+        'equatorial_system': _text(ascom, 'EquatorialSystem'),
+        'alignment_mode': alignment_mode,
+        'alignment_mode_available': alignment_error is None,
+        'alignment_mode_error': alignment_error,
+        'at_park': _flag(mount, 'Parked'),
+        'tracking': _flag(mount, 'Tracking'),
+        'slewing': _flag(mount, 'Slewing'),
+        'can_goto': _flag(mount, 'CanGoto'),
+        'can_sync': _flag(mount, 'CanSync'),
+        'can_slew_async': _flag(ascom, 'CanSlewAsync'),
+        'can_park': _flag(mount, 'CanParkUnpark'),
+        'can_move_axis': _flag(mount, 'CanMoveAxis'),
+        'can_stop': callable(getattr(mount, 'Stop', None)),
+        'can_set_tracking': _flag(ascom, 'CanSetTracking'),
+        'connected': _flag(mount, 'Connected'),
+    }
+
+
+def read_mount_snapshot(application):
+    """Read the selected mount state without issuing any mount command."""
+    mount = selected_mount(application)
+    if mount is None:
+        return {'selected': False, 'identity': mount_identity(None), 'state': None}
+    identity = mount_identity(mount)
+    return {'selected': True, 'identity': identity, 'state': _mount_state(mount, identity)}
+
+
+def _axis_number(axis):
+    key = str(axis).strip().lower()
+    if key in ('ra', 'rightascension', 'primary', '0'):
+        return 0
+    if key in ('dec', 'declination', 'secondary', '1'):
+        return 1
+    raise BridgeError('invalid_params', 'axis must be ra or dec')
+
+
+def _rate_value(rate):
+    for name in ('Rate', 'DegreesPerSecond', 'Value'):
+        try:
+            value = float(getattr(rate, name))
+            if math.isfinite(value):
+                return value
+        except Exception:
+            pass
+    try:
+        value = float(rate)
+        if math.isfinite(value):
+            return value
+    except Exception:
+        pass
+    raise BridgeError('capability_unavailable', 'Slew rate value is not numeric')
+
+
+def _rate_multiplier(rate, index):
+    """Prefer the driver's sidereal multiple for MoveAxis(Int32, Double).
+
+    SharpCap's AxisRate exposes MultipleOfSidereal and DegreesPerSecond.
+    The integer-axis MoveAxis overload uses the sidereal multiple; the
+    degrees-per-second value is retained for the UI readback.
+    """
+    try:
+        value = getattr(rate, 'MultipleOfSidereal')
+        if not callable(value):
+            value = float(value)
+            if math.isfinite(value) and value > 0:
+                return value
+    except Exception:
+        pass
+    value = _rate_value(rate)
+    if value is not None and value > 0:
+        return value / 0.004178074623790057
+    return float(index + 1)
+
+
+def _jog_command_rate(identity, rate_deg_s, sidereal_multiple):
+    """Choose the value the driver's MoveAxis actually expects.
+
+    SharpCap's AxisRate exposes both a sidereal multiple and a deg/s value.
+    OmniSim was verified with the sidereal multiple; the Sky Simulator Alpaca
+    driver reports ASCOM MoveAxis semantics and is verified separately in
+    Round 12.  Never copy one driver's convention to the other.
+    """
+    if identity.get('jog_rate_mode') == 'degrees_per_second':
+        return float(rate_deg_s) * float(identity.get('jog_rate_scale', 1.0))
+    return float(sidereal_multiple)
+
+
+def _rate_label(rate, index):
+    try:
+        text = str(rate)
+        if text and text not in ('None',):
+            return text
+    except Exception:
+        pass
+    return 'rate %d' % index
+
+
+PENDING_STOP_RETRY_SECONDS = 1.0
+
+
+def _utc():
+    return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+
+
+def _jog_expired(jog):
+    return jog is not None and time.monotonic() >= jog['deadline']
+
+
+def _stop_preserving_tracking(mount):
+    """Stop motion without silently clearing an operator's Tracking state.
+
+    Some ASCOM drivers implement Stop() as a full motion stop and may clear
+    Tracking.  This helper restores the prior Tracking value only when it was
+    already enabled; it never enables tracking that was off.
+    """
+    tracking = bool(getattr(mount, 'Tracking', False))
+    try:
+        mount.Stop()
+    finally:
+        if tracking and not bool(getattr(mount, 'Tracking', False)):
+            try:
+                mount.Tracking = True
+            except Exception:
+                pass
+
+
+class MountController(object):
+    def __init__(self, application, invoke, trace=None):
+        self.application = application
+        self.invoke = invoke
+        self.trace = trace or (lambda stage: None)
+        self.lock = threading.RLock()
+        self.current = None
+        self.jog_lock = threading.RLock()
+        self.jog = None
+        self._last_jog_stop = None
+        self._jog_watchdog_stop = threading.Event()
+        self._jog_watchdog = threading.Thread(target=self._watch_jog, name='mount-jog-watchdog',
+                                              daemon=True)
+        self._jog_watchdog.start()
+
+    def has_active_jog(self):
+        with self.jog_lock:
+            return self.jog is not None
+
+    def has_active_task(self):
+        with self.lock:
+            self._refresh()
+            return not self._idle_or_terminal()
+
+    def close(self):
+        """Stop the lease watchdog and any active jog before adapter replacement."""
+        self._jog_watchdog_stop.set()
+        with self.jog_lock:
+            jog = self.jog
+            self.jog = None
+            if jog is not None:
+                try:
+                    self.invoke(lambda: self._stop_jog_native(jog))
+                except Exception:
+                    pass
+        thread = self._jog_watchdog
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout=2.0)
+
+    def _validate(self, params, allowed):
+        if set(params) - set(allowed):
+            raise BridgeError('invalid_params', 'Unsupported mount parameters')
+
+    def _idle_or_terminal(self):
+        return self.current is None or self.current['state'] in TERMINAL
+
+    def _read_mount(self):
+        mount = selected_mount(self.application)
+        if mount is None:
+            return {'selected': False, 'identity': mount_identity(None), 'state': None}
+        identity = mount_identity(mount)
+        return {'selected': True, 'identity': identity, 'state': _mount_state(mount, identity)}
+
+    def _public(self):
+        jog = self._jog_public(include_mount=False)
+        if self.current is None:
+            return {'state': 'idle', 'mount': self.invoke(self._read_mount),
+                    'jog': jog}
+        job = self.current
+        return {
+            'job_id': job['id'], 'state': job['state'], 'target': job['target'],
+            'timeout_seconds': job['timeout_seconds'],
+            'elapsed_seconds': round((job.get('finished') or time.monotonic()) - job['started'], 3),
+            'error': job.get('error'), 'before': job.get('before'), 'after': job.get('after'),
+            'mount': self.invoke(self._read_mount),
+            'stop_requested': bool(job.get('stop_requested')),
+            'task_state': job.get('task_state'), 'task_error': job.get('task_error'),
+            'invalidated': job.get('invalidated'),
+            'watcher_done': bool(job['watcher_done'].is_set()) if job.get('watcher_done') else None,
+            'jog': jog,
+        }
+
+    def _refresh(self):
+        job = self.current
+        if job is None or job['state'] in TERMINAL:
+            return
+
+        def read():
+            # Once the task device was lost, the old task is dead even if the
+            # same driver reconnects later.  Do not let a later Stop touch the
+            # reconnected or replacement device.
+            if job.get('invalidated'):
+                return ('failed', job['invalidated'] + ': task device is no longer valid')
+            mount = selected_mount(self.application)
+            identity = mount_identity(mount)
+            if mount is None or _device_key(identity) != job['device_key']:
+                job['invalidated'] = 'mount_changed'
+                return ('failed', 'mount_changed: selected mount is no longer the task device')
+            if not identity['connected'] and not identity['sharpcap_connected']:
+                job['invalidated'] = 'mount_disconnected'
+                return ('failed', 'mount_disconnected: task mount is not connected')
+            task = job['task']
+            if not job.get('task_done'):
+                if not task.IsCompleted:
+                    if getattr(job['source'], 'IsCancellationRequested', False):
+                        job['state'] = 'cancelling'
+                    return None
+                try:
+                    if task.IsCanceled:
+                        task_state, task_error = 'cancelled', None
+                    elif task.IsFaulted:
+                        task_state, task_error = 'failed', _error_text(task.Exception)
+                    else:
+                        task_state, task_error = 'succeeded', None
+                except Exception as error:
+                    task_state, task_error = 'failed', str(error)
+                job['task_done'] = True
+                job['task_state'] = task_state
+                job['task_error'] = task_error
+            if job['task_state'] != 'succeeded':
+                return (job['task_state'], job['task_error'])
+            # StartSlewToAsync can complete at command hand-off on some
+            # drivers.  Do not call the task complete until the mount reports
+            # that it has actually stopped slewing.
+            if _flag(mount, 'Slewing'):
+                if time.monotonic() > job['deadline']:
+                    return ('failed', 'Slew task completed but mount still slewing at deadline')
+                return ('settling', None)
+            return ('succeeded', None)
+        outcome = self.invoke(read)
+        if outcome is not None:
+            job['state'], job['error'] = outcome
+            if job['state'] in TERMINAL:
+                job['finished'] = time.monotonic()
+                job['after'] = self.invoke(self._read_mount)
+                try:
+                    job['source'].Dispose()
+                except Exception:
+                    pass
+
+    def status(self, params):
+        self._validate(params, ('job_id',))
+        job_id = params.get('job_id')
+        with self.lock:
+            self._refresh()
+            if job_id is not None and (self.current is None or self.current['id'] != job_id):
+                raise BridgeError('job_not_found', 'Mount job not found')
+            return self._public()
+
+    def start(self, params):
+        self._validate(params, ('ra_hours', 'dec_deg', 'epoch', 'timeout_seconds'))
+        if 'ra_hours' not in params or 'dec_deg' not in params:
+            raise BridgeError('invalid_params', 'ra_hours and dec_deg are required')
+        timeout = params.get('timeout_seconds', 120)
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not 1 <= timeout <= 600:
+            raise BridgeError('invalid_params', 'timeout_seconds must be 1..600')
+        if not self.lock.acquire(False):
+            raise BridgeError('busy', 'A mount task is already active')
+        try:
+            # Fast refusal before any status refresh.  This is the overlap
+            # path and must be a protocol busy, not a backend exception.
+            if self.jog is not None:
+                raise BridgeError('busy', 'A jog is active; stop it before a GoTo')
+            if not self._idle_or_terminal():
+                raise BridgeError('busy', 'A mount task is already active')
+            self._refresh()
+            if not self._idle_or_terminal():
+                raise BridgeError('busy', 'A mount task is already active')
+
+            def begin():
+                mount, identity = guarded_mount(self.application)
+                ascom = getattr(mount, 'AscomMount', None)
+                if not bool(getattr(ascom, 'CanSlewAsync', False)):
+                    raise BridgeError('capability_unavailable', 'ASCOM driver does not support asynchronous slew')
+                _validate_coordinates(params['ra_hours'], params['dec_deg'])
+                _parse_epoch(params.get('epoch', 'J2000'))
+                position, target = _position_for_mount(
+                    mount, params['ra_hours'], params['dec_deg'], params.get('epoch', 'J2000'))
+                if not _flag(mount, 'Tracking'):
+                    raise BridgeError('tracking_required',
+                                      'Mount tracking is False; GoTo was refused before the driver call and tracking was not changed')
+                from System.Threading import CancellationTokenSource
+                source = CancellationTokenSource()
+                source.CancelAfter(int(timeout * 1000))
+                try:
+                    task = mount.StartSlewToAsync(position, source.Token)
+                except Exception as error:
+                    raise BridgeError('mount_start_failed', _error_text(error))
+                if task is None:
+                    raise BridgeError('mount_start_failed', 'Driver returned no slew task')
+                return {'identity': identity, 'target': target, 'before': _mount_state(mount, identity),
+                        'task': task, 'source': source}
+
+            started = self.invoke(begin)
+            # Observe the native task even if no status poll arrives.  Without
+            # Wait/Exception access, a faulted Task becomes an unobserved .NET
+            # exception and can surface as a SharpCap finalizer popup.
+            watcher_done = threading.Event()
+
+            def watch_task(task):
+                try:
+                    task.Wait()
+                except Exception:
+                    pass
+                finally:
+                    watcher_done.set()
+            threading.Thread(target=watch_task, args=(started['task'],),
+                             name='mount-task-observer', daemon=True).start()
+            started_at = time.monotonic()
+            self.current = {'id': str(uuid.uuid4()), 'state': 'running', 'started': started_at,
+                            'deadline': started_at + float(timeout),
+                            'timeout_seconds': float(timeout), 'target': started['target'],
+                            'before': started['before'], 'task': started['task'],
+                            'source': started['source'], 'identity': started['identity'],
+                            'device_key': _device_key(started['identity']),
+                            'task_done': False, 'task_state': None, 'task_error': None,
+                            'stop_requested': False, 'error': None,
+                            'watcher_done': watcher_done}
+            return self._public()
+        finally:
+            self.lock.release()
+
+    def stop(self, params):
+        self._validate(params, ('job_id',))
+        job_id = params.get('job_id')
+        current = self.current
+        if job_id is not None and (current is None or current['id'] != job_id):
+            raise BridgeError('job_not_found', 'Mount job not found')
+        # Observe a disconnect before deciding whether Stop is allowed.  This
+        # is deliberately not under the task lock, so Stop remains schedulable
+        # during long StartSlewToAsync work.
+        if current is not None and not current.get('invalidated') and current['state'] not in TERMINAL:
+            self._refresh()
+        if current is not None and current.get('invalidated'):
+            raise BridgeError(current['invalidated'],
+                              'Task device was lost; refusing to operate a reconnected or replacement device')
+        # Deliberately no task lock: Stop must be schedulable while a long
+        # StartSlewToAsync task is in progress.
+        def do_stop():
+            mount, identity = guarded_mount(self.application)
+            if current is not None and current.get('invalidated'):
+                raise BridgeError(current['invalidated'],
+                                  'Task device was lost; refusing to operate a reconnected or replacement device')
+            if current is not None and _device_key(identity) != current['device_key']:
+                raise BridgeError('mount_changed', 'Selected mount changed; refusing to stop another device')
+            jog = self.jog
+            jog_stop = None
+            if jog is not None:
+                try:
+                    self._stop_jog_native(jog, allow_reconnect=True)
+                except BridgeError as error:
+                    self._mark_jog_stop_pending(jog, error)
+                    raise BridgeError(
+                        'jog_stop_pending',
+                        'Jog stop is pending; the mount did not confirm the axis cancel (%s)'
+                        % error.code)
+                jog_stop = {'reconnected': bool(jog.get('stop_on_reconnected_device')),
+                            'attempts': int(jog.get('stop_attempts', 0)) + 1}
+                self._clear_jog()
+            try:
+                _stop_preserving_tracking(mount)
+            except Exception as error:
+                raise BridgeError('mount_stop_failed', _error_text(error))
+            if current is not None:
+                current['stop_requested'] = True
+                try:
+                    current['source'].Cancel()
+                except Exception:
+                    pass
+            return identity, mount, jog_stop
+        stop_started = time.monotonic()
+        identity, _, jog_stop = self.invoke(do_stop)
+        stop_call_ms = round((time.monotonic() - stop_started) * 1000, 1)
+        stopped = False
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            def observed():
+                selected = selected_mount(self.application)
+                if selected is None:
+                    raise BridgeError('mount_changed', 'Mount disappeared while observing Stop')
+                if current is not None and _device_key(mount_identity(selected)) != current['device_key']:
+                    raise BridgeError('mount_changed', 'Selected mount changed while observing Stop')
+                return _flag(selected, 'Slewing')
+            slewing = self.invoke(observed)
+            if not slewing:
+                stopped = True
+                break
+            time.sleep(0.1)
+        if current is not None and current['state'] not in TERMINAL:
+            if stopped:
+                current['state'] = 'cancelled'
+                current['task_state'] = 'cancelled'
+                current['finished'] = time.monotonic()
+                current['after'] = self.invoke(self._read_mount)
+                try:
+                    current['source'].Dispose()
+                except Exception:
+                    pass
+            else:
+                current['state'] = 'cancelling'
+        return {'state': 'cancelled' if stopped else 'stopping', 'stopped': stopped,
+                'stop_call_ms': stop_call_ms,
+                'observe_ms': round((time.monotonic() - stop_started) * 1000 - stop_call_ms, 1),
+                'jog_stop': jog_stop,
+                'mount': self.invoke(self._read_mount), 'identity': identity}
+
+    def _clear_jog(self):
+        with self.jog_lock:
+            self.jog = None
+
+    def _record_jog_stop(self, jog, identity, attempts=None):
+        with self.jog_lock:
+            self._last_jog_stop = {
+                'completed_utc': _utc(),
+                'axis': jog['axis'], 'direction': jog['direction'],
+                'lease_id': jog['lease_id'],
+                'attempts': int(attempts if attempts is not None
+                                else jog.get('stop_attempts', 0)),
+                'reconnected': bool(jog.get('stop_on_reconnected_device')),
+                'device_key': _device_key(identity),
+            }
+            if self.jog is jog:
+                self.jog = None
+
+    def _mark_jog_stop_pending(self, jog, error):
+        with self.jog_lock:
+            if self.jog is not jog:
+                return
+            jog['state'] = 'stop_pending'
+            jog.setdefault('stop_started_utc', _utc())
+            jog['stop_attempts'] = int(jog.get('stop_attempts', 0)) + 1
+            jog['last_stop_attempt_utc'] = _utc()
+            jog['next_stop_attempt'] = time.monotonic() + PENDING_STOP_RETRY_SECONDS
+            jog['last_stop_error'] = {'code': getattr(error, 'code', 'backend_error'),
+                                      'message': str(error)}
+
+    def _stop_jog_native(self, jog, allow_reconnect=False):
+        mount, identity = guarded_mount(self.application)
+        exact = _device_key(identity) == jog['device_key']
+        same_simulator = (_logical_device_key(identity) ==
+                          jog.get('logical_device_key'))
+        if not exact:
+            if not (allow_reconnect and same_simulator):
+                raise BridgeError('mount_changed',
+                                  'Selected mount changed; refusing to stop another device')
+            # The same verified simulator was reconnected behind new proxy
+            # objects.  Cancelling its axis is a stop, not a new motion task;
+            # record it so the evidence shows a reconnected-device stop.
+            jog['stop_on_reconnected_device'] = True
+        if not _flag(mount, 'CanMoveAxis'):
+            raise BridgeError(
+                'capability_unavailable',
+                'Mount does not support MoveAxis; cannot cancel the jog axis')
+        try:
+            # Stop() alone did not cancel a residual MoveAxis on the linked
+            # Sky Simulator (Round 14).  Zero-rate MoveAxis is the required
+            # axis cancel; Stop follows for drivers that also use Slewing.
+            mount.MoveAxis(jog['axis_number'], 0.0)
+        except Exception as error:
+            try:
+                _stop_preserving_tracking(mount)
+            except Exception:
+                pass
+            raise BridgeError('mount_jog_stop_failed',
+                              'Zero-rate MoveAxis failed: %s' % _error_text(error))
+        try:
+            _stop_preserving_tracking(mount)
+        except Exception as error:
+            raise BridgeError('mount_jog_stop_failed', _error_text(error))
+        return identity
+
+    def _jog_device_problem(self, jog):
+        """Return a reason when the jog's device is gone or replaced."""
+        def read():
+            mount = selected_mount(self.application)
+            if mount is None:
+                return 'mount_not_selected'
+            identity = mount_identity(mount)
+            if not identity['allowed']:
+                return identity.get('reason') or 'mount_not_allowed'
+            if _device_key(identity) != jog['device_key']:
+                return 'mount_changed'
+            return None
+        try:
+            return self.invoke(read)
+        except Exception as error:
+            return getattr(error, 'code', 'backend_error')
+
+    def _retry_pending_stop(self, jog):
+        with self.jog_lock:
+            if self.jog is not jog or jog.get('state') != 'stop_pending':
+                return
+            now = time.monotonic()
+            if now < jog.get('next_stop_attempt', 0.0):
+                return
+            jog['stop_attempts'] = int(jog.get('stop_attempts', 0)) + 1
+            jog['last_stop_attempt_utc'] = _utc()
+            jog['next_stop_attempt'] = now + PENDING_STOP_RETRY_SECONDS
+        try:
+            identity = self.invoke(
+                lambda: self._stop_jog_native(jog, allow_reconnect=True))
+        except Exception as error:
+            with self.jog_lock:
+                if self.jog is jog:
+                    jog['last_stop_error'] = {
+                        'code': getattr(error, 'code', 'backend_error'),
+                        'message': str(error)}
+            return
+        self._record_jog_stop(jog, identity)
+
+    def _watch_jog(self):
+        while not self._jog_watchdog_stop.wait(0.1):
+            with self.jog_lock:
+                jog = self.jog
+                if jog is None:
+                    continue
+                check = False
+                if jog['state'] == 'stop_pending':
+                    attempt = True
+                elif _jog_expired(jog):
+                    # The lease expired.  Keep the stop obligation even when
+                    # the device has disappeared: a disconnect must never
+                    # silently clear an axis cancel that has not happened.
+                    jog['state'] = 'stop_pending'
+                    jog['stop_started_utc'] = _utc()
+                    jog['stop_attempts'] = 0
+                    jog['next_stop_attempt'] = 0.0
+                    attempt = True
+                else:
+                    # A client that keeps heartbeating must not hold a lease
+                    # on a device that SharpCap has lost.  Check the read-only
+                    # connection/identity independently of the lease so the
+                    # stop obligation starts within about one second.
+                    now = time.monotonic()
+                    attempt = False
+                    if now >= jog.get('next_health_check', 0.0):
+                        jog['next_health_check'] = now + PENDING_STOP_RETRY_SECONDS
+                        check = True
+            if check:
+                reason = self._jog_device_problem(jog)
+                if reason is not None:
+                    with self.jog_lock:
+                        if self.jog is jog and jog['state'] == 'moving':
+                            jog['state'] = 'stop_pending'
+                            jog['stop_started_utc'] = _utc()
+                            jog['stop_attempts'] = 0
+                            jog['next_stop_attempt'] = 0.0
+                            jog['last_stop_error'] = {
+                                'code': reason,
+                                'message': 'Jog device lost; stop obligation retained'}
+                    attempt = True
+            if attempt:
+                self._retry_pending_stop(jog)
+
+    def _jog_public(self, include_mount=True):
+        # Do not take the lease lock here: an explicit stop can hold it while
+        # the SharpCap dispatcher is busy, and status reads must stay usable.
+        jog = self.jog
+        jog = dict(jog) if jog is not None else None
+        last_stop = self._last_jog_stop
+        if jog is None:
+            result = {'state': 'idle'}
+            if last_stop is not None:
+                result['last_stop'] = dict(last_stop)
+            return result
+        result = {'state': jog['state'], 'lease_id': jog['lease_id'],
+                'axis': jog['axis'], 'direction': jog['direction'],
+                'rate_deg_s': jog['rate_deg_s'], 'rate_multiplier': jog['rate_multiplier'],
+                'command_rate': jog.get('command_rate'), 'rate_index': jog['rate_index'],
+                'rate_source': jog.get('rate_source'),
+                'driver_rates_available': jog.get('driver_rates_available'),
+                'lease_seconds': jog['lease_seconds'],
+                'remaining_seconds': max(0.0, round(jog['deadline'] - time.monotonic(), 3)),
+                'last_heartbeat_utc': jog['last_heartbeat_utc'],
+                'stop_pending': jog['state'] == 'stop_pending',
+                'stop_attempts': int(jog.get('stop_attempts', 0)),
+                'stop_on_reconnected_device': bool(jog.get('stop_on_reconnected_device')),
+                'stop_started_utc': jog.get('stop_started_utc'),
+                'last_stop_attempt_utc': jog.get('last_stop_attempt_utc'),
+                'last_stop_error': jog.get('last_stop_error')}
+        if include_mount:
+            result['mount'] = self.invoke(self._read_mount)
+        return result
+
+    def _jog_rate_entries(self, mount, identity):
+        """Read driver rates, or return an explicitly labelled safe fallback.
+
+        The Sky Simulator Alpaca driver advertises CanMoveAxis and accepts
+        MoveAxis in deg/s, but its AxisRates endpoint errors and SharpCap's
+        GetSlewRates returns an empty array.  A single conservative rate is
+        exposed for that case; it is never presented as a driver-advertised
+        rate.
+        """
+        entries = []
+        for index, rate in enumerate(list(mount.GetSlewRates())):
+            entry = {'index': index, 'rate_deg_s': _rate_value(rate),
+                     'label': _rate_label(rate, index), 'source': 'driver'}
+            try:
+                entry['rate_type'] = str(rate.GetType())
+                entry['rate_members'] = sorted(name for name in dir(rate) if not name.startswith('_'))
+            except Exception:
+                pass
+            try:
+                entry['multiple_of_sidereal'] = float(rate.MultipleOfSidereal)
+            except Exception:
+                entry['multiple_of_sidereal'] = None
+            entry['degrees_per_second'] = _rate_value(rate)
+            entries.append(entry)
+        if entries:
+            return entries, True, None
+        if identity.get('jog_rate_mode') != 'degrees_per_second':
+            return entries, False, 'Driver advertises no slew rates'
+        # Validated in Round 12 with a 0.9 s direct Alpaca MoveAxis probe:
+        # 0.05 deg/s changed Dec by 0.05 deg and RA by 0.05 deg, then stopped.
+        fallback = (0.05, 0.2)
+        return ([{'index': index, 'rate_deg_s': value,
+                  'label': '%.3f °/s（回退）' % value,
+                  'source': 'fallback', 'degrees_per_second': value,
+                  'multiple_of_sidereal': None}
+                 for index, value in enumerate(fallback)], False,
+                'Driver reports no slew rates; bounded 0.05/0.2 deg/s fallbacks are used')
+
+    def jog_rates(self, params):
+        if params:
+            raise BridgeError('invalid_params', 'mount.jog.rates takes no parameters')
+
+        def read():
+            mount, identity = guarded_mount(self.application)
+            if not _flag(mount, 'CanMoveAxis'):
+                raise BridgeError('capability_unavailable', 'Mount does not support MoveAxis')
+            rates, driver_rates_available, reason = self._jog_rate_entries(mount, identity)
+            return {'available': bool(rates), 'rates': rates,
+                    'driver_rates_available': driver_rates_available,
+                    'rate_source': 'driver' if driver_rates_available else 'fallback',
+                    'rate_note': reason,
+                    'rate_mode': identity.get('jog_rate_mode'), 'identity': identity}
+        return self.invoke(read)
+
+    def jog_status(self, params):
+        self._validate(params, ())
+        return self._jog_public()
+
+    def jog_start(self, params):
+        self._validate(params, ('axis', 'direction', 'rate_index', 'lease_seconds'))
+        if not self.jog_lock.acquire(False):
+            raise BridgeError('busy', 'A jog request is already active')
+        try:
+            if self.jog is not None:
+                raise BridgeError('busy', 'A jog is already active')
+            if not self._idle_or_terminal():
+                raise BridgeError('busy', 'A mount task is already active')
+            axis = params.get('axis')
+            axis_number = _axis_number(axis)
+            direction = params.get('direction')
+            if isinstance(direction, bool) or direction not in (-1, 1):
+                raise BridgeError('invalid_params', 'direction must be -1 or 1')
+            rate_index = params.get('rate_index', 1)
+            if (isinstance(rate_index, bool) or not isinstance(rate_index, int) or
+                    not 0 <= rate_index <= 31):
+                raise BridgeError('invalid_params', 'rate_index must be an integer 0..31')
+            lease = params.get('lease_seconds', 2.0)
+            if (isinstance(lease, bool) or not isinstance(lease, (int, float)) or
+                    not 0.5 <= float(lease) <= 5.0):
+                raise BridgeError('invalid_params', 'lease_seconds must be 0.5..5.0')
+
+            def begin():
+                mount, identity = guarded_mount(self.application)
+                if not _flag(mount, 'CanMoveAxis'):
+                    raise BridgeError('capability_unavailable', 'Mount does not support MoveAxis')
+                if _flag(mount, 'Slewing'):
+                    raise BridgeError('busy', 'Mount is already slewing')
+                rate_entries, driver_rates_available, rate_note = self._jog_rate_entries(mount, identity)
+                if not 0 <= rate_index < len(rate_entries):
+                    raise BridgeError('invalid_params', 'rate_index is not available from the driver or fallback')
+                entry = rate_entries[rate_index]
+                rate = float(entry['rate_deg_s'])
+                multiplier = entry.get('multiple_of_sidereal')
+                if multiplier is None:
+                    multiplier = _rate_multiplier(list(mount.GetSlewRates())[0], 0) if list(mount.GetSlewRates()) else rate
+                command_rate = _jog_command_rate(identity, rate, multiplier)
+                axis_sign = float(identity.get('jog_axis_sign') or 1.0)
+                try:
+                    mount.MoveAxis(axis_number, float(direction) * axis_sign * command_rate)
+                except Exception as error:
+                    raise BridgeError('mount_jog_failed', _error_text(error))
+                return (identity, _mount_state(mount, identity), rate, multiplier,
+                        command_rate, entry.get('source'), driver_rates_available)
+
+            (identity, state, rate, multiplier, command_rate,
+             rate_source, driver_rates_available) = self.invoke(begin)
+            now = time.monotonic()
+            self.jog = {
+                'state': 'moving', 'lease_id': str(uuid.uuid4()), 'axis': str(axis).lower(),
+                'axis_number': axis_number, 'direction': int(direction),
+                'rate_deg_s': rate, 'rate_multiplier': multiplier,
+                'command_rate': command_rate, 'rate_index': rate_index,
+                'rate_source': rate_source,
+                'driver_rates_available': driver_rates_available,
+                'lease_seconds': float(lease), 'deadline': now + float(lease),
+                'last_heartbeat': now,
+                'last_heartbeat_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+                'device_key': _device_key(identity),
+                'logical_device_key': _logical_device_key(identity),
+                'next_health_check': 0.0,
+            }
+            return dict(self._jog_public(), mount={'selected': True, 'identity': identity,
+                                                    'state': state})
+        finally:
+            self.jog_lock.release()
+
+    def jog_heartbeat(self, params):
+        self._validate(params, ('lease_id', 'lease_seconds'))
+        lease_id = params.get('lease_id')
+        if not isinstance(lease_id, str):
+            raise BridgeError('invalid_params', 'lease_id is required')
+        if not self.jog_lock.acquire(False):
+            raise BridgeError('busy', 'A jog request is already active')
+        try:
+            jog = self.jog
+            if jog is None or jog['lease_id'] != lease_id:
+                raise BridgeError('jog_not_found', 'Jog lease not found')
+            if jog['state'] == 'stop_pending':
+                raise BridgeError('jog_stop_pending',
+                                  'Jog stop is pending; the lease cannot be renewed')
+            if _jog_expired(jog):
+                raise BridgeError('jog_expired', 'Jog lease has expired')
+            lease = params.get('lease_seconds', jog['lease_seconds'])
+            if (isinstance(lease, bool) or not isinstance(lease, (int, float)) or
+                    not 0.5 <= float(lease) <= 5.0):
+                raise BridgeError('invalid_params', 'lease_seconds must be 0.5..5.0')
+            jog['lease_seconds'] = float(lease)
+            jog['last_heartbeat'] = time.monotonic()
+            jog['last_heartbeat_utc'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
+            jog['deadline'] = jog['last_heartbeat'] + float(lease)
+            # A heartbeat is a lease ack, not a status refresh.  Reading the
+            # mount here would hold the jog lock for a dispatcher round-trip
+            # and could let the lease expire between heartbeats.
+            return {'state': jog['state'], 'lease_id': jog['lease_id'],
+                    'axis': jog['axis'], 'direction': jog['direction'],
+                    'lease_seconds': jog['lease_seconds'],
+                    'remaining_seconds': max(0.0, round(jog['deadline'] - time.monotonic(), 3)),
+                    'last_heartbeat_utc': jog['last_heartbeat_utc']}
+        finally:
+            self.jog_lock.release()
+
+    def jog_stop(self, params):
+        self._validate(params, ('lease_id',))
+        lease_id = params.get('lease_id')
+        # A heartbeat can briefly hold the state lock when the finger is
+        # released.  Stop is a priority command: wait for that short critical
+        # section instead of returning busy and leaving motion to the lease.
+        if not self.jog_lock.acquire(timeout=1.0):
+            raise BridgeError('busy', 'A jog request is already active')
+        try:
+            jog = self.jog
+            if jog is None:
+                return {'state': 'idle', 'stopped': True}
+            if lease_id is not None and lease_id != jog['lease_id']:
+                raise BridgeError('jog_not_found', 'Jog lease not found')
+            try:
+                identity = self.invoke(
+                    lambda: self._stop_jog_native(jog, allow_reconnect=True))
+            except BridgeError as error:
+                self._mark_jog_stop_pending(jog, error)
+                raise BridgeError(
+                    'jog_stop_pending',
+                    'Jog stop is pending; the mount did not confirm the axis cancel (%s)'
+                    % error.code)
+            except Exception as error:
+                wrapped = BridgeError('mount_jog_stop_failed', _error_text(error))
+                self._mark_jog_stop_pending(jog, wrapped)
+                raise BridgeError(
+                    'jog_stop_pending',
+                    'Jog stop is pending; the mount did not confirm the axis cancel')
+            reconnected = bool(jog.get('stop_on_reconnected_device'))
+            attempts = int(jog.get('stop_attempts', 0)) + 1
+            self._record_jog_stop(jog, identity, attempts=attempts)
+            return {'state': 'idle', 'stopped': True, 'identity': identity,
+                    'reconnected': reconnected, 'attempts': attempts}
+        finally:
+            self.jog_lock.release()
+
+    def sync(self, params):
+        self._validate(params, ('ra_hours', 'dec_deg', 'epoch'))
+        if 'ra_hours' not in params or 'dec_deg' not in params:
+            raise BridgeError('invalid_params', 'ra_hours and dec_deg are required')
+        if not self.lock.acquire(False):
+            raise BridgeError('busy', 'A mount task is already active')
+        try:
+            if not self._idle_or_terminal():
+                raise BridgeError('busy', 'A mount task is already active')
+            self._refresh()
+            if not self._idle_or_terminal():
+                raise BridgeError('busy', 'A mount task is already active')
+
+            def do_sync():
+                mount, identity = guarded_mount(self.application)
+                if not bool(getattr(mount, 'CanSync', False)):
+                    raise BridgeError('capability_unavailable', 'Mount does not support Sync')
+                _validate_coordinates(params['ra_hours'], params['dec_deg'])
+                _parse_epoch(params.get('epoch', 'J2000'))
+                position, target = _position_for_mount(
+                    mount, params['ra_hours'], params['dec_deg'], params.get('epoch', 'J2000'))
+                if not _flag(mount, 'Tracking'):
+                    raise BridgeError('tracking_required',
+                                      'Mount tracking is False; Sync was refused before the driver call and tracking was not changed')
+                before = _mount_state(mount, identity)
+                try:
+                    mount.SyncTo(position)
+                except Exception as error:
+                    raise BridgeError('mount_sync_failed', _error_text(error))
+                return {'identity': identity, 'target': target, 'before': before,
+                        'after': _mount_state(mount, identity)}
+            return self.invoke(do_sync)
+        finally:
+            self.lock.release()
