@@ -17,7 +17,6 @@ id_rsa*
 # Internal records (kept out of the published repository)
 docs/
 PROJECT_TIMELINE.md
-CHANGELOG.md
 Sharpcap Bridge-MVP开发任务书.md
 experiments/
 
