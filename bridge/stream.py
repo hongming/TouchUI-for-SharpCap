@@ -3,6 +3,7 @@ import datetime
 import threading
 import time
 import uuid
+from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -56,6 +57,11 @@ class LatestFrames:
         self.last_publish_delay_ms = None
         self._last_source_at = None
         self._last_source_quality = None
+        # Recent measured intervals between new source identities.  A slow
+        # simulator or a networked camera can deliver frames well after its
+        # exposure completes; the stall window follows what was observed
+        # instead of trusting the exposure alone.  Per session only.
+        self._source_intervals = deque(maxlen=5)
         self._current_exposure_ms = None
         self._exposure_high_water_ms = None
         self.error = None
@@ -78,6 +84,7 @@ class LatestFrames:
         self._last_source_quality = None
         self._current_exposure_ms = None
         self._exposure_high_water_ms = None
+        self._source_intervals.clear()
 
     @contextmanager
     def subscribe(self):
@@ -133,8 +140,11 @@ class LatestFrames:
     def _source_snapshot_locked(self, now=None):
         now = time.monotonic() if now is None else now
         age = None if self._last_source_at is None else max(0.0, now - self._last_source_at)
+        observed = max(self._source_intervals) if self._source_intervals else None
         info = classify_source(self._last_source_quality, age,
-                               self._exposure_high_water_ms, self.interval)
+                               self._exposure_high_water_ms, self.interval,
+                               observed_interval=observed,
+                               startup_grace=not self._source_intervals)
         state = 'error' if self.error is not None else info['state']
         return {'state': state,
                 'quality': self._last_source_quality,
@@ -142,7 +152,8 @@ class LatestFrames:
                 'exposure_ms': self._current_exposure_ms,
                 'exposure_known': bool(self._current_exposure_ms is not None),
                 'expected_interval_ms': info['expected_interval_ms'],
-                'stale_after_ms': info['stale_after_ms']}
+                'stale_after_ms': info['stale_after_ms'],
+                'observed_interval_ms': info['observed_interval_ms']}
 
     def status(self):
         with self.condition:
@@ -164,6 +175,7 @@ class LatestFrames:
                     'source_exposure_known': source['exposure_known'],
                     'source_expected_interval_ms': source['expected_interval_ms'],
                     'source_stale_after_ms': source['stale_after_ms'],
+                    'source_observed_interval_ms': source['observed_interval_ms'],
                     'last_publish_frame_age_ms': self.last_publish_frame_age_ms,
                     'last_publish_delay_ms': self.last_publish_delay_ms,
                     'error': self.error, 'errors': self.errors, 'target_poll_fps': 1 / self.interval,
@@ -260,7 +272,16 @@ class LatestFrames:
                         # threshold.  Re-baseline the age at the announced
                         # change so the new window, not the old one, decides.
                         self._last_source_at = now
+                    if exposure_changed:
+                        # The previous cadence belongs to the old exposure.
+                        # Learn it again rather than widening the next window
+                        # with the exposure-change gap.
+                        self._source_intervals.clear()
                     if new_source:
+                        if not exposure_changed and self._last_source_at is not None:
+                            measured = now - self._last_source_at
+                            if 0.001 <= measured <= 120.0:
+                                self._source_intervals.append(measured)
                         self.source_sequence += 1
                         self.source_frames += 1
                         self._last_source_at = now

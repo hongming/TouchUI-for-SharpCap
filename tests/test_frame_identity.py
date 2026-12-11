@@ -97,6 +97,31 @@ class SourceStateExpectedValueTests(unittest.TestCase):
         still_live = classify_source('duplicate', 0.4, 1000, 1 / 12)
         self.assertEqual(still_live['state'], 'live')
 
+    def test_measured_slow_cadence_widens_the_stall_window(self):
+        timing = source_timing(125, 1 / 12, observed_interval=4.5)
+        self.assertTrue(timing['known'])
+        self.assertEqual(timing['expected_interval_ms'], 4500.0)
+        self.assertEqual(timing['stale_after_ms'], 13500.0)
+        self.assertEqual(timing['observed_interval_ms'], 4500.0)
+        waiting = classify_source('duplicate', 3.0, 125, 1 / 12,
+                                  observed_interval=4.5)
+        self.assertEqual(waiting['state'], 'waiting')
+        self.assertEqual(classify_source('duplicate', 13.6, 125, 1 / 12,
+                                         observed_interval=4.5)['state'], 'stalled')
+
+    def test_startup_grace_until_cadence_is_measured(self):
+        timing = source_timing(50, 1 / 12, startup_grace=True)
+        self.assertEqual(timing['stale_after_ms'], 15000.0)
+        self.assertNotEqual(classify_source('duplicate', 3.0, 50, 1 / 12,
+                                            startup_grace=True)['state'], 'stalled')
+        measured = source_timing(50, 1 / 12, observed_interval=0.1)
+        self.assertEqual(measured['stale_after_ms'], 2500.0)
+
+    def test_observed_interval_sample_is_capped(self):
+        timing = source_timing(125, 1 / 12, observed_interval=60)
+        self.assertEqual(timing['observed_interval_ms'], 10000.0)
+        self.assertEqual(timing['stale_after_ms'], 30000.0)
+
     def test_a_missing_or_old_identity_never_becomes_a_new_frame(self):
         self.assertEqual(classify_source('missing', None, 1000, 1 / 12)['state'],
                          'identity_unavailable')

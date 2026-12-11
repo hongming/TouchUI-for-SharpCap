@@ -332,15 +332,19 @@ class LiveViewTimingTests(unittest.TestCase):
 
 class SourceStateIntegrationTests(unittest.TestCase):
     def test_stream_reports_waiting_and_stalled_with_bounded_thresholds(self):
-        state = {'quality': 'timestamp'}
+        state = {'quality': 'timestamp', 'frame': '2026-12-10T00:00:00Z'}
         frames = LatestFrames(lambda: (JPEG, {
-            'source_identity': {'camera': 'ASI585', 'frame_end_utc': '2026-12-10T00:00:00Z'},
+            'source_identity': {'camera': 'ASI585', 'frame_end_utc': state['frame']},
             'source_identity_quality': state['quality'],
             'presentation_identity': {'display_levels': {}},
             'exposure_ms': 1000}), fps=20)
         try:
             with frames.subscribe():
                 self.assertIsNotNone(frames.wait(timeout=2))
+                # One real acquisition interval teaches the fast cadence;
+                # before that the conservative startup window applies.
+                state['frame'] = '2026-12-10T00:00:01Z'
+                self.assertIsNotNone(frames.wait(after=1, timeout=2))
                 state['quality'] = 'duplicate'
                 time.sleep(0.15)
                 with frames.condition:
@@ -355,10 +359,36 @@ class SourceStateIntegrationTests(unittest.TestCase):
             frames.stop()
 
 
-    def test_new_viewer_does_not_inherit_old_stall_or_threshold(self):
-        state = {'quality': 'timestamp', 'exposure': 30000}
+    def test_slow_measured_cadence_prevents_false_stall(self):
         frames = LatestFrames(lambda: (JPEG, {
-            'source_identity': {'camera': 'ASI585', 'frame_end_utc': '2026-12-10T00:00:00Z'},
+            'source_identity': {'camera': 'SkySim', 'frame_end_utc': '2026-12-11T00:00:00Z'},
+            'source_identity_quality': 'duplicate',
+            'presentation_identity': {'display_levels': {}},
+            'exposure_ms': 125}), fps=12)
+        try:
+            with frames.subscribe():
+                self.assertIsNotNone(frames.wait(timeout=2))
+                with frames.condition:
+                    # A Sky Simulator style source: 125 ms exposure but a new
+                    # acquisition only every ~4.5 s.
+                    frames._source_intervals.clear()
+                    frames._source_intervals.append(4.5)
+                    frames._last_source_at = time.monotonic() - 3.2
+                status = frames.status()
+                self.assertNotEqual(status['source_state'], 'stalled')
+                self.assertEqual(status['source_stale_after_ms'], 13500.0)
+                self.assertEqual(status['source_observed_interval_ms'], 4500.0)
+                with frames.condition:
+                    frames._last_source_at = time.monotonic() - 14.0
+                self.assertEqual(frames.status()['source_state'], 'stalled')
+        finally:
+            frames.stop()
+
+    def test_new_viewer_does_not_inherit_old_stall_or_threshold(self):
+        state = {'quality': 'timestamp', 'exposure': 30000,
+                 'frame': '2026-12-10T00:00:00Z'}
+        frames = LatestFrames(lambda: (JPEG, {
+            'source_identity': {'camera': 'ASI585', 'frame_end_utc': state['frame']},
             'source_identity_quality': state['quality'],
             'presentation_identity': {'display_levels': {}},
             'exposure_ms': state['exposure']}), fps=20)
@@ -370,11 +400,18 @@ class SourceStateIntegrationTests(unittest.TestCase):
                 frames._exposure_high_water_ms = 30000.0
                 frames._last_source_quality = 'duplicate'
             state['exposure'] = 50
+            state['frame'] = '2026-12-10T00:00:01Z'
             with frames.subscribe():
                 self.assertIsNotNone(frames.wait(timeout=2))
+                # A new session seeds a conservative startup window; it must
+                # not inherit the old stall or the 30 s exposure window.
                 status = frames.status()
                 self.assertNotEqual(status['source_state'], 'stalled')
-                self.assertEqual(status['source_stale_after_ms'], 2500.0)
+                self.assertEqual(status['source_stale_after_ms'], 15000.0)
+                sequence = frames.status()['sequence']
+                state['frame'] = '2026-12-10T00:00:02Z'
+                self.assertIsNotNone(frames.wait(after=sequence, timeout=2))
+                self.assertEqual(frames.status()['source_stale_after_ms'], 2500.0)
         finally:
             frames.stop()
 
@@ -399,6 +436,11 @@ class SourceStateIntegrationTests(unittest.TestCase):
                 state['source'] = {'camera': 'ASI585', 'frame_end_utc': '2026-12-10T00:00:01Z'}
                 self.assertIsNotNone(frames.wait(after=1, timeout=2))
                 with frames.condition:
+                    # The test backdated the age above; replace that
+                    # artificial 6 s gap with a real fast acquisition cadence
+                    # so the 50 ms exposure window applies.
+                    frames._source_intervals.clear()
+                    frames._source_intervals.append(0.05)
                     frames._last_source_at = time.monotonic() - 3.0
                 self.assertEqual(frames.status()['source_state'], 'stalled')
         finally:
