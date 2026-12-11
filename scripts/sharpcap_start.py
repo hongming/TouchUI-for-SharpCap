@@ -17,10 +17,12 @@ if previous_server is not None:
 import bridge.config
 import bridge.core
 import bridge.controls
+import bridge.frame_identity
 import bridge.preview
 import bridge.solve
 import bridge.sharpcap
-for module in (bridge.config, bridge.core, bridge.controls, bridge.preview, bridge.solve, bridge.sharpcap):
+for module in (bridge.config, bridge.core, bridge.controls, bridge.frame_identity,
+               bridge.preview, bridge.solve, bridge.sharpcap):
     importlib.reload(module)
 
 try:
@@ -34,6 +36,7 @@ if not os.path.isdir(artifact_directory):
     os.makedirs(artifact_directory)
 router = bridge.core.Router(bridge.config.load_token(),
                            bridge.sharpcap.SharpCapAdapter(SharpCap, artifact_directory))
+print('Bridge adapter build: %s' % bridge.sharpcap.ADAPTER_BUILD)
 try:
     import bridge.diagnostics
     importlib.reload(bridge.diagnostics)

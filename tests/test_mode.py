@@ -79,7 +79,10 @@ class ModeTests(unittest.TestCase):
         result = mounted.controller().start({'request_id': 'switch-0001', 'mode': 'smooth'})
         self.assertEqual(result['state'], 'written')
         self.assertEqual(mounted.camera.Binning.Value, '2')
-        self.assertEqual(mounted.camera.Resolution.Value, '1920x1080')
+        # The ASI-style fake reports FullArea in binned coordinates at
+        # Binning 2; the Resolution control still needs the unbinned full-area
+        # spelling 3840x2160 to deliver the full 1920x1080 binned frame.
+        self.assertEqual(mounted.camera.Resolution.Value, '3840x2160')
         self.assertEqual(result['expected']['binning'], 2)
         self.assertEqual(result['expected']['width'], 1920)
         self.assertEqual(result['expected']['height'], 1080)

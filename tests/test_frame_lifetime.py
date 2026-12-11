@@ -32,11 +32,17 @@ class FrameLifetimeTests(unittest.TestCase):
             def Dispose(self):
                 owner.events.append('bitmap disposed')
 
+        class Stamp:
+            text = 'timestamp'
+            def ToUniversalTime(self):
+                return self
+            def ToString(self, _format):
+                return self.text
+        self.stamp = Stamp()
         class Reference:
             Frame = types.SimpleNamespace(
                 Info=types.SimpleNamespace(Width=1280, Height=960, BitDepth=8, EffectiveBitDepth=8, ExposureMs=8000,
-                    ColourSpaceName='RGB24', EndTimeStamp=types.SimpleNamespace(
-                        ToUniversalTime=lambda: types.SimpleNamespace(ToString=lambda _: 'timestamp'))),
+                    ColourSpaceName='RGB24', EndTimeStamp=self.stamp),
                 Index=1, Flags='FromCamera', GetFrameBitmap=lambda: Bitmap())
             def Dispose(self):
                 owner.events.append('reference disposed')
@@ -72,6 +78,12 @@ class FrameLifetimeTests(unittest.TestCase):
 
     def test_unchanged_frame_reuses_cache_without_allocating_a_bitmap(self):
         copied, metadata = self.adapter.copy_displayed_frame()
+        self.assertIsNotNone(metadata['source_identity'])
+        self.assertEqual(metadata['source_identity_quality'], 'timestamp')
+        # SharpCap may re-issue the displayed-frame wrapper with a new call
+        # index while the underlying exposure is unchanged.  That must not
+        # defeat the cache or publish a new source frame.
+        self.reference.Frame.Index = 2
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'preview.jpg'
             path.write_bytes(b'cached image placeholder')
@@ -79,7 +91,42 @@ class FrameLifetimeTests(unittest.TestCase):
             copied, repeated = self.adapter.copy_displayed_frame()
             self.assertIsNone(copied)
             self.assertEqual(repeated['frame_identity'], metadata['frame_identity'])
+            self.assertEqual(repeated['source_identity'], metadata['source_identity'])
         self.assertEqual(self.events, ['clone', 'bitmap disposed', 'reference disposed', 'reference disposed'])
+
+
+    def test_duplicate_timestamp_is_marked_duplicate(self):
+        copied, metadata = self.adapter.copy_displayed_frame()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'preview.jpg'
+            path.write_bytes(b'cached image placeholder')
+            self.adapter.preview_cache = {'path': str(path),
+                                          'frame_identity': metadata['frame_identity']}
+            self.reference.Frame.Index = 2
+            copied, repeated = self.adapter.copy_displayed_frame()
+            self.assertIsNone(copied)
+            self.assertEqual(repeated['source_identity_quality'], 'duplicate')
+
+    def test_timestamp_rollback_is_a_new_source(self):
+        self.stamp.text = '2026-12-09T00:00:02Z'
+        copied, metadata = self.adapter.copy_displayed_frame()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'preview.jpg'
+            path.write_bytes(b'cached image placeholder')
+            self.adapter.preview_cache = {'path': str(path),
+                                          'frame_identity': metadata['frame_identity']}
+            self.stamp.text = '2026-12-09T00:00:01Z'
+            copied, repeated = self.adapter.copy_displayed_frame()
+            self.assertIs(copied, self.copied)
+            self.assertEqual(repeated['source_identity_quality'], 'rollback')
+            self.assertNotEqual(repeated['source_identity'], metadata['source_identity'])
+
+    def test_session_boundary_clears_cache_and_source_timestamp(self):
+        self.adapter.preview_cache = {'path': 'old.jpg'}
+        self.adapter._last_source_end_utc = '2026-12-09T00:00:00Z'
+        self.adapter._clear_preview_identity()
+        self.assertIsNone(self.adapter.preview_cache)
+        self.assertIsNone(self.adapter._last_source_end_utc)
 
     def test_trial_rejects_real_camera_or_capture_before_acquiring_a_frame(self):
         camera = self.adapter.application.SelectedCamera

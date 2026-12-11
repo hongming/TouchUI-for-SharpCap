@@ -58,6 +58,74 @@ class StreamTests(unittest.TestCase):
         finally:
             frames.stop()
 
+
+    def test_publish_sequence_is_not_source_sequence(self):
+        state = {'source': {'frame': 'a'}, 'presentation': {'levels': 'p'},
+                 'count': 0}
+
+        def capture():
+            state['count'] += 1
+            return JPEG, {'source_identity': state['source'],
+                          'presentation_identity': state['presentation'],
+                          'reused': state['count'] > 1}
+        frames = LatestFrames(capture, fps=100)
+        try:
+            with frames.subscribe():
+                first = frames.wait(timeout=2)
+                self.assertIsNotNone(first)
+                deadline = time.monotonic() + 2
+                while time.monotonic() < deadline and frames.status()['duplicate_captures'] == 0:
+                    time.sleep(0.01)
+                status = frames.status()
+                self.assertEqual(status['source_sequence'], 1)
+                self.assertEqual(status['presentation_sequence'], 1)
+                self.assertGreaterEqual(status['duplicate_captures'], 1)
+                self.assertGreaterEqual(status['cache_hits'], 1)
+                self.assertIsNone(frames.wait(after=first[0], timeout=0.1))
+
+                state['presentation'] = {'levels': 'q'}
+                second = frames.wait(after=first[0], timeout=2)
+                self.assertIsNotNone(second)
+                self.assertGreater(second[0], first[0])
+                status = frames.status()
+                self.assertEqual(status['source_sequence'], 1)
+                self.assertEqual(status['presentation_sequence'], 2)
+                self.assertTrue(second[1][1]['presentation_changed'])
+                self.assertFalse(second[1][1]['new_source'])
+
+                state['source'] = {'frame': 'b'}
+                third = frames.wait(after=second[0], timeout=2)
+                self.assertIsNotNone(third)
+                status = frames.status()
+                self.assertEqual(status['source_sequence'], 2)
+                self.assertEqual(status['presentation_sequence'], 2)
+                self.assertTrue(third[1][1]['new_source'])
+        finally:
+            frames.stop()
+
+
+    def test_missing_source_identity_does_not_make_presentation_a_new_capture(self):
+        state = {'presentation': {'levels': 'p'}}
+        frames = LatestFrames(lambda: (JPEG, {'source_identity': None,
+                                              'presentation_identity': state['presentation']}),
+                              fps=100)
+        try:
+            with frames.subscribe():
+                first = frames.wait(timeout=2)
+                self.assertIsNotNone(first)
+                self.assertFalse(first[1][1]['new_source'])
+                self.assertEqual(frames.status()['source_sequence'], 0)
+                self.assertEqual(frames.status()['source_state'], 'identity_unavailable')
+                state['presentation'] = {'levels': 'q'}
+                second = frames.wait(after=first[0], timeout=2)
+                self.assertIsNotNone(second)
+                self.assertFalse(second[1][1]['new_source'])
+                self.assertTrue(second[1][1]['presentation_changed'])
+                self.assertEqual(frames.status()['source_sequence'], 0)
+                self.assertEqual(frames.status()['presentation_sequence'], 2)
+        finally:
+            frames.stop()
+
     def test_viewer_limit_and_error_status(self):
         def fail():
             raise ValueError('camera disconnected')
@@ -262,10 +330,118 @@ class LiveViewTimingTests(unittest.TestCase):
             self.assertGreater(metadata['gateway_frame_age_ms'], 0)
 
 
+class SourceStateIntegrationTests(unittest.TestCase):
+    def test_stream_reports_waiting_and_stalled_with_bounded_thresholds(self):
+        state = {'quality': 'timestamp'}
+        frames = LatestFrames(lambda: (JPEG, {
+            'source_identity': {'camera': 'ASI585', 'frame_end_utc': '2026-12-10T00:00:00Z'},
+            'source_identity_quality': state['quality'],
+            'presentation_identity': {'display_levels': {}},
+            'exposure_ms': 1000}), fps=20)
+        try:
+            with frames.subscribe():
+                self.assertIsNotNone(frames.wait(timeout=2))
+                state['quality'] = 'duplicate'
+                time.sleep(0.15)
+                with frames.condition:
+                    frames._last_source_at = time.monotonic() - 0.60
+                status = frames.status()
+                self.assertEqual(status['source_state'], 'waiting')
+                self.assertEqual(status['source_stale_after_ms'], 3000.0)
+                with frames.condition:
+                    frames._last_source_at = time.monotonic() - 3.10
+                self.assertEqual(frames.status()['source_state'], 'stalled')
+        finally:
+            frames.stop()
+
+
+    def test_new_viewer_does_not_inherit_old_stall_or_threshold(self):
+        state = {'quality': 'timestamp', 'exposure': 30000}
+        frames = LatestFrames(lambda: (JPEG, {
+            'source_identity': {'camera': 'ASI585', 'frame_end_utc': '2026-12-10T00:00:00Z'},
+            'source_identity_quality': state['quality'],
+            'presentation_identity': {'display_levels': {}},
+            'exposure_ms': state['exposure']}), fps=20)
+        try:
+            with frames.subscribe():
+                self.assertIsNotNone(frames.wait(timeout=2))
+            with frames.condition:
+                frames._last_source_at = time.monotonic() - 100.0
+                frames._exposure_high_water_ms = 30000.0
+                frames._last_source_quality = 'duplicate'
+            state['exposure'] = 50
+            with frames.subscribe():
+                self.assertIsNotNone(frames.wait(timeout=2))
+                status = frames.status()
+                self.assertNotEqual(status['source_state'], 'stalled')
+                self.assertEqual(status['source_stale_after_ms'], 2500.0)
+        finally:
+            frames.stop()
+
+    def test_exposure_change_uses_high_water_until_a_new_source(self):
+        state = {'quality': 'timestamp', 'exposure': 30000,
+                 'source': {'camera': 'ASI585', 'frame_end_utc': '2026-12-10T00:00:00Z'}}
+        frames = LatestFrames(lambda: (JPEG, {
+            'source_identity': state['source'],
+            'source_identity_quality': state['quality'],
+            'presentation_identity': {'display_levels': {}},
+            'exposure_ms': state['exposure']}), fps=20)
+        try:
+            with frames.subscribe():
+                self.assertIsNotNone(frames.wait(timeout=2))
+                state['quality'] = 'duplicate'
+                state['exposure'] = 50
+                time.sleep(0.15)
+                with frames.condition:
+                    frames._last_source_at = time.monotonic() - 6.0
+                # 30 s high-water still protects the wait from a 50 ms change.
+                self.assertNotEqual(frames.status()['source_state'], 'stalled')
+                state['source'] = {'camera': 'ASI585', 'frame_end_utc': '2026-12-10T00:00:01Z'}
+                self.assertIsNotNone(frames.wait(after=1, timeout=2))
+                with frames.condition:
+                    frames._last_source_at = time.monotonic() - 3.0
+                self.assertEqual(frames.status()['source_state'], 'stalled')
+        finally:
+            frames.stop()
+
+    def test_configured_exposure_drives_threshold_over_stale_frame_info(self):
+        frames = LatestFrames(lambda: (JPEG, {
+            'source_identity': {'camera': 'ASI585', 'frame_end_utc': '2026-12-10T00:00:00Z'},
+            'source_identity_quality': 'duplicate',
+            'presentation_identity': {'display_levels': {}},
+            'exposure_ms': 2434.3, 'exposure_ms_configured': 10000.0}), fps=20)
+        try:
+            with frames.subscribe():
+                self.assertIsNotNone(frames.wait(timeout=2))
+                status = frames.status()
+                self.assertEqual(status['source_exposure_ms'], 10000.0)
+                self.assertEqual(status['source_stale_after_ms'], 30000.0)
+        finally:
+            frames.stop()
+
+    def test_unknown_exposure_is_explicit_then_bounded(self):
+        frames = LatestFrames(lambda: (JPEG, {
+            'source_identity': {'camera': 'ASI585', 'frame_end_utc': '2026-12-10T00:00:00Z'},
+            'source_identity_quality': 'duplicate',
+            'presentation_identity': {'display_levels': {}}}), fps=20)
+        try:
+            with frames.subscribe():
+                self.assertIsNotNone(frames.wait(timeout=2))
+                self.assertEqual(frames.status()['source_state'], 'exposure_unknown')
+                with frames.condition:
+                    frames._last_source_at = time.monotonic() - 31.0
+                self.assertEqual(frames.status()['source_state'], 'stalled')
+        finally:
+            frames.stop()
+
+
 class PreviewHTTPTests(unittest.TestCase):
     def setUp(self):
         self.frames = LatestFrames(lambda: (JPEG, {
-            'frame_identity': [1], 'camera_frame_size': [3840, 2160],
+            'frame_identity': [1], 'source_identity': {'camera': 'ASI585',
+                                                       'frame_end_utc': '2026-12-09T00:00:00Z'},
+            'presentation_identity': {'display_levels': {}},
+            'camera_frame_size': [3840, 2160],
             'output_size': [1280, 720], 'binning': '1'}))
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), handler_for(TOKEN, 0, self.frames))
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -280,6 +456,37 @@ class PreviewHTTPTests(unittest.TestCase):
 
     def request(self, path):
         return urllib.request.Request(self.url + path, headers={'Authorization': 'Bearer ' + TOKEN})
+
+    def read_part(self, response):
+        line = response.readline()
+        while line == b'\r\n':
+            line = response.readline()
+        self.assertEqual(line, b'--frame\r\n')
+        headers = {}
+        while True:
+            line = response.readline()
+            if line == b'\r\n':
+                break
+            key, value = line.decode().strip().split(': ', 1)
+            headers[key] = value
+        jpeg = response.read(int(headers['Content-Length']))
+        return headers, jpeg
+
+    def test_heartbeat_is_not_a_new_frame_or_presentation_change(self):
+        with urllib.request.urlopen(self.request('/api/preview.mjpeg'), timeout=5) as response:
+            first, jpeg = self.read_part(response)
+            self.assertEqual(first['X-Heartbeat'], '0')
+            self.assertEqual(first['X-New-Frame'], '1')
+            self.assertEqual(first['X-Source-State'], 'exposure_unknown')
+            heartbeat, same_jpeg = self.read_part(response)
+            self.assertEqual(same_jpeg, jpeg)
+            self.assertEqual(heartbeat['X-Heartbeat'], '1')
+            self.assertEqual(heartbeat['X-New-Frame'], '0')
+            self.assertEqual(heartbeat['X-Presentation-Changed'], '0')
+            self.assertEqual(heartbeat['X-Reused'], '1')
+            self.assertEqual(heartbeat['X-Publish-Sequence'], first['X-Publish-Sequence'])
+            self.assertEqual(heartbeat['X-Source-Sequence'], first['X-Source-Sequence'])
+            self.assertEqual(heartbeat['X-Presentation-Sequence'], first['X-Presentation-Sequence'])
 
     def test_health_reports_gateway_build(self):
         with urllib.request.urlopen(self.url + '/health') as response:
@@ -316,6 +523,11 @@ class PreviewHTTPTests(unittest.TestCase):
             self.assertEqual(headers['X-Preview-Width'], '1280')
             self.assertEqual(headers['X-Preview-Height'], '720')
             self.assertEqual(headers['X-Camera-Binning'], '1')
+            self.assertEqual(headers['X-Publish-Sequence'], headers['X-Sequence'])
+            self.assertEqual(headers['X-Source-Sequence'], '1')
+            self.assertEqual(headers['X-Presentation-Sequence'], '1')
+            self.assertIn(headers['X-New-Frame'], ('0', '1'))
+            self.assertEqual(headers['X-Reused'], '0')
             self.assertEqual(response.read(int(headers['Content-Length'])), JPEG)
         with urllib.request.urlopen(self.request('/api/preview/status')) as response:
             self.assertGreaterEqual(json.load(response)['sequence'], 1)

@@ -107,6 +107,17 @@ def geometry_binding(frame, orientation_deg=None, mirror=None):
 
 
 def geometry_calibration_digest(geometry, wcs):
+    """Digest of the stable image-to-sky mapping, not of the pointing.
+
+    SharpCap's provider WCS follows the mount (CRVAL1/CRVAL2) as it tracks,
+    so hashing the exact centre would stale the calibration one frame after
+    it was taken even though the mapping is unchanged.  Mount pointing is
+    guarded separately (0.02 deg in annotation.overlay_calibrated); here only
+    the plate scale/orientation/CRPIX part of the WCS is bound.
+    """
+    if wcs is not None:
+        wcs = {key: value for key, value in wcs.items()
+               if key not in ('CRVAL1', 'CRVAL2')}
     payload = json.dumps({'geometry': geometry, 'wcs': wcs}, sort_keys=True,
                          separators=(',', ':'), default=str)
     return 'cal-' + hashlib.sha256(payload.encode('utf-8')).hexdigest()[:24]

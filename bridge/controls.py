@@ -62,6 +62,50 @@ def write_control(name, control, value):
         control.Value = value
 
 
+
+def _binning_value(camera):
+    control = getattr(getattr(camera, 'Controls', None), 'Binning', None)
+    if control is None:
+        return 1
+    try:
+        value = int(float(control.Value))
+    except (TypeError, ValueError):
+        return 1
+    return value if value > 0 else 1
+
+
+def _advertised_sizes(resolution):
+    try:
+        values = [str(value) for value in resolution.AvailableValues]
+    except Exception:
+        return []
+    sizes = []
+    for value in values:
+        match = re.fullmatch(r'\s*(\d+)\s*[x×]\s*(\d+)\s*', value)
+        if match:
+            sizes.append((int(match.group(1)), int(match.group(2))))
+    return sizes
+
+
+def _full_size_for_binning(camera, resolution, width, height):
+    """SharpCap may report FullArea in binned output coordinates.
+
+    The Resolution.Value control on the linked ASI585 stays in unbinned
+    coordinates: at Binning 2 it accepts 3840x2160 and delivers a 1920x1080
+    frame, while Resolution.FullArea reports 1920x1080.  When the binned
+    FullArea multiplied by the binning factor is an advertised resolution,
+    prefer that advertised full-sensor size.  If it is not advertised, keep
+    the original FullArea (cameras whose FullArea is already unbinned).
+    """
+    factor = _binning_value(camera)
+    if factor <= 1:
+        return width, height
+    scaled = (width * factor, height * factor)
+    sizes = _advertised_sizes(resolution)
+    if scaled in sizes:
+        return scaled
+    return width, height
+
 def read_capture_area(camera):
     """Read the current capture area and advertised full area; never writes."""
     controls = getattr(camera, 'Controls', None)
@@ -76,6 +120,8 @@ def read_capture_area(camera):
         result['error'] = 'cannot read capture area: %s' % error
     try:
         full = resolution.FullArea
+        # FullArea is the camera's output (binned) full size; mode confirmation
+        # compares the first live frame against this, not the unbinned target.
         result['full_width'] = int(full.Width)
         result['full_height'] = int(full.Height)
         result['full'] = '%dx%d' % (result['full_width'], result['full_height'])
@@ -103,12 +149,14 @@ def reset_capture_area(camera):
         return {'ok': True, 'available': False}
     try:
         full = resolution.FullArea
-        width, height = int(full.Width), int(full.Height)
+        output_width, output_height = int(full.Width), int(full.Height)
+        width, height = _full_size_for_binning(camera, resolution,
+                                               output_width, output_height)
     except Exception as error:
         return {'ok': False, 'error': 'full area unavailable: %s' % error}
     if width <= 0 or height <= 0:
         return {'ok': False, 'error': 'full area is empty',
-                'full_width': width, 'full_height': height}
+                'full_width': output_width, 'full_height': output_height}
     target = '%dx%d' % (width, height)
     try:
         available = [str(value) for value in resolution.AvailableValues]
@@ -131,29 +179,29 @@ def reset_capture_area(camera):
                 return {'ok': True, 'available': True, 'changed': False,
                         'skipped': 'full area not in an advertised WxH form',
                         'target': target, 'available': available[:20],
-                        'full_width': width, 'full_height': height}
+                        'full_width': output_width, 'full_height': output_height}
             chosen = equivalent
     try:
         current = str(resolution.Value)
     except Exception as error:
         return {'ok': False, 'error': 'cannot read capture area: %s' % error,
-                'full_width': width, 'full_height': height}
+                'full_width': output_width, 'full_height': output_height}
     if current == chosen or _same_resolution(current, width, height):
         return {'ok': True, 'available': True, 'changed': False, 'value': current,
-                'full_width': width, 'full_height': height, 'target': target}
+                'full_width': output_width, 'full_height': output_height, 'target': target}
     try:
         resolution.Value = chosen
     except Exception as error:
         return {'ok': False, 'error': 'cannot write capture area: %s' % error,
                 'target': chosen, 'previous': current,
-                'full_width': width, 'full_height': height}
+                'full_width': output_width, 'full_height': output_height}
     try:
         readback = str(resolution.Value)
     except Exception:
         readback = None
     return {'ok': _same_resolution(readback, width, height), 'available': True, 'changed': True,
             'previous': current, 'value': readback, 'target': chosen,
-            'full_width': width, 'full_height': height}
+            'full_width': output_width, 'full_height': output_height}
 
 
 def _same_resolution(text, width, height):

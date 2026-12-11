@@ -1,7 +1,32 @@
+# Local / generated
 __pycache__/
 *.py[cod]
-.pytest_cache/
 .venv/
 .env
 artifacts/
+.pytest_cache/
 .DS_Store
+
+# Credentials and local state
+token
+*.pem
+*.key
+id_rsa*
+*.ppk
+
+# Internal records (kept out of the published repository)
+docs/
+PROJECT_TIMELINE.md
+CHANGELOG.md
+Sharpcap Bridge-MVP开发任务书.md
+experiments/
+
+# Internal probe scripts; only the runtime and launcher scripts are published
+scripts/*
+!scripts/sharpcap_start.py
+!scripts/start_gateway.ps1
+!scripts/windows_launcher.cmd
+!scripts/windows_launcher.py
+!scripts/windows_launcher_debug.cmd
+!scripts/windows_launcher_requirements.txt
+!scripts/windows_prepare.py

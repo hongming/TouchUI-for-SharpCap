@@ -250,7 +250,7 @@
         <h2>画面</h2>
         <div class="mode-grid" role="group" aria-label="查看模式">
           <button id="modeSmooth" class="btn mode-btn">流畅预览<small>Binning 2 · 优先</small></button>
-          <button id="modeHd" class="btn mode-btn">高清查看<small>Binning 1 · 约 6 fps</small></button>
+          <button id="modeHd" class="btn mode-btn">高清查看<small>Binning 1 · 高分辨率</small></button>
         </div>
         <p id="modeNote" class="notice">实际采集与预览尺寸会分别显示；切换会同时恢复该 Binning 的全幅采集区域并失效旧标定。</p>
         <div class="btn-row">
@@ -392,13 +392,19 @@
     toastTimer: null, lastFrameAt: null, busy: {},
     clientId: (crypto.randomUUID ? crypto.randomUUID() : 'page-' + Date.now() + '-' + Math.random().toString(16).slice(2)),
     previewOwner: false, previewShared: false, polling: false, streamWatchdog: null,
-    overlayLastAt: 0, frameStamps: [], decodeSamples: [], serverAgeMs: null,
+    overlayLastAt: 0, frameStamps: [], sourceStamps: [], presentationStamps: [],
+    decodeSamples: [], serverAgeMs: null, lastSourceSequence: null,
+    lastPresentationSequence: null, lastReused: null,
+    lastImageAt: null, sourceState: null, sourceAgeMs: null,
+    sourceQuality: null, sourceStaleAfterMs: null, lastHeartbeat: null,
+    sourceExposureMs: null, sourceExposureKnown: null,
     cameraBinning: null, cameraFrameSize: null, previewOutputSize: null, lastJpegBytes: 0,
     viewMode: null, still: null, stillObjectUrl: null, stillBusy: false, switching: false, calibrating: false,
     switchSeq: 0, stillAbort: null, previewStreamGeneration: 0,
     stillGen: 0, stillBinding: null, jogStarting: false,
     startPending: false, previewFirstFrameAt: null, startError: null, sessionGen: 0,
-    modeTaskRequest: null
+    modeTaskRequest: null, sourceLostAt: null, sourceStopPending: false, connectionLost: false,
+    stallGraceUntil: 0
   };
 
   function esc(v) {
@@ -548,15 +554,32 @@
     el.className = 'pill' + (kind ? ' ' + kind : '');
   }
 
+  function renderConnectionPill(opened) {
+    // SharpCap keeps the selected camera object across a USB replug, so
+    // ``connected`` alone would keep claiming "已连接" while no frame arrives.
+    // The pill must show the observed evidence, not the retained object.
+    if (!opened) {
+      setPill('connPill', '相机未打开', 'bad');
+    } else if (state.connectionLost) {
+      setPill('connPill', '相机无新帧 · 需重新开始', 'bad');
+    } else {
+      setPill('connPill', '相机已连接', 'ok');
+    }
+  }
+
   function renderCamera(camera) {
     state.camera = camera;
-    setPill('connPill', camera.connected ? '相机已连接' : '相机未打开', camera.connected ? 'ok' : 'bad');
+    // `connected` is the camera object (SharpCap keeps it across a replug);
+    // `device_open` is the honest open state.  Never show a closed device as
+    // ready for preview.
+    const opened = Boolean(camera.connected) && camera.device_open !== false;
+    renderConnectionPill(opened);
     $('stageMeta').textContent = camera.camera || '未选择相机';
     for (const id of ['exposureInput', 'applyExposure', 'gainInput', 'applyGain',
                       'binningSelect', 'applyBinning']) {
-      if ($(id)) $(id).disabled = !camera.connected;
+      if ($(id)) $(id).disabled = !opened;
     }
-    if (!camera.connected) {
+    if (!opened) {
       state.overlaySeq += 1;
       state.overlayInFlight = false;
       clearLabels();
@@ -776,7 +799,7 @@
     // this step before any restart or label change.
     if (!state.previewRunning && !state.still) {
       checkpoint();
-      await startPreview().catch(() => {});
+      await startPreview('mode_failure').catch(() => {});
     }
   }
 
@@ -844,7 +867,7 @@
         return;
       }
       const expected = task.expected || {};
-      await startPreview();
+      await startPreview('mode_switch');
       checkpoint();
       let actual = null;
       if (task.state === 'written') {
@@ -949,7 +972,7 @@
     if (!state.still) return;
     leaveStill();
     $('previewNote').textContent = '正在返回实时预览…';
-    await startPreview();
+    await startPreview('back_to_live');
   }
 
   async function captureStill() {
@@ -1064,7 +1087,9 @@
     $('frameNotice').textContent = `高清静帧 · ${size} · 拍摄 ${shotAt || '—'} · 非实时`;
     $('frameNotice').hidden = false;
     $('staleBanner').hidden = true;
-    state.frameStamps = []; state.lastSequence = null;
+    state.frameStamps = []; state.sourceStamps = []; state.presentationStamps = [];
+    state.lastSequence = null; state.lastSourceSequence = null;
+    state.lastPresentationSequence = null; state.lastReused = null;
     state.overlay = null;
     clearLabels();
     fitView();
@@ -1353,7 +1378,7 @@
       });
     });
 
-    $('startPreview').addEventListener('click', startPreview);
+    $('startPreview').addEventListener('click', () => startPreview('button'));
     $('stopPreview').addEventListener('click', () => stopPreview(true));
     $('modeSmooth').addEventListener('click', () => switchViewingMode('smooth'));
     $('modeHd').addEventListener('click', () => switchViewingMode('hd'));
@@ -1512,7 +1537,7 @@
     }
   }
 
-  async function startPreview() {
+  async function startPreview(trigger = 'button') {
     if (state.previewRunning) return;
     if (state.still) { toast('当前为高清静帧；请先点“返回实时”。', 'warn'); return; }
     if (state.modeTaskRequest) {
@@ -1530,11 +1555,11 @@
     state.previewFirstFrameAt = null;
     state.startError = null;
     $('previewNote').textContent = '正在启动预览会话…';
-    previewEvent('start_request');
+    previewEvent('start_request', {trigger});
     try {
       const session = await cmdRetry('preview.session.start', {
         max_frames: 1500, max_seconds: 300, client_id: state.clientId,
-        max_edge: 1280, jpeg_quality: 75
+        max_edge: 1280, jpeg_quality: 75, trigger
       }, 4, 22000);
       state.previewOwner = session.owner !== false;
       state.previewShared = !state.previewOwner;
@@ -1547,7 +1572,14 @@
       $('stopPreview').disabled = false;
       state.previewAbort = new AbortController();
       state.lastFrameAt = Date.now();
-      state.lastSequence = null;
+      state.frameStamps = []; state.sourceStamps = []; state.presentationStamps = [];
+      state.lastSequence = null; state.lastSourceSequence = null;
+      state.lastPresentationSequence = null; state.lastReused = null;
+      state.lastHeartbeat = null; state.sourceState = null; state.sourceAgeMs = null;
+      state.sourceLostAt = null; state.sourceStopPending = false; state.connectionLost = false;
+      state.stallGraceUntil = 0;
+      state.sourceQuality = null; state.sourceExposureMs = null;
+      state.sourceExposureKnown = null; state.lastImageAt = null;
       clearInterval(state.streamWatchdog);
       state.streamWatchdog = setInterval(() => {
         if (!state.previewRunning) return;
@@ -1557,8 +1589,8 @@
         if (state.identifyJob || state.switching || state.stillBusy || state.calibrating) return;
         if (Date.now() - (state.lastFrameAt || Date.now()) <= 30000) return;
         stopPreview(false, state.previewFirstFrameAt
-          ? '预览中断：30 秒没有新帧；最后一帧非实时。'
-          : '预览启动失败：30 秒内没有首帧；请点“开始预览”重试。').catch(() => {});
+          ? '预览中断：30 秒没有收到预览数据；最后一帧非实时。'
+          : '预览启动失败：30 秒内没有收到首帧数据；请点“开始预览”重试。').catch(() => {});
       }, 5000);
       $('placeholder').hidden = true;
       $('frameNotice').hidden = true;
@@ -1607,6 +1639,9 @@
       const waited = error.waitedMs != null ? (error.waitedMs / 1000).toFixed(1) : '?';
       const producer = error.producerError ? `（相机：${error.producerError}）` : '';
       detail = `预览启动失败：${waited} 秒内没有首帧${producer}；请点“开始预览”重试。`;
+    } else if (['camera_reconnected', 'camera_disconnected', 'camera_changed'].includes(error.code) ||
+               /camera_(reconnected|disconnected|changed)/.test(String(error.message || ''))) {
+      detail = '相机已断开或重新连接：预览已停止；当前为最后一帧，非实时。请确认相机连接后点“开始预览”。';
     } else if (firstFrame) {
       detail = '预览启动失败：没有收到首帧（' + error.message + '）；请点“开始预览”重试。';
     } else {
@@ -1664,6 +1699,19 @@
         const match = /Content-Length:\s*(\d+)/i.exec(headers);
         if (!match) { buffer = buffer.slice(headerEnd + 4); continue; }
         const sequenceMatch = /X-Sequence:\s*(\d+)/i.exec(headers);
+        const sourceSequenceMatch = /X-Source-Sequence:\s*(\d+)/i.exec(headers);
+        const presentationSequenceMatch = /X-Presentation-Sequence:\s*(\d+)/i.exec(headers);
+        const newFrameMatch = /X-New-Frame:\s*([01])/i.exec(headers);
+        const presentationChangedMatch = /X-Presentation-Changed:\s*([01])/i.exec(headers);
+        const reusedMatch = /X-Reused:\s*([01])/i.exec(headers);
+        const heartbeatMatch = /X-Heartbeat:\s*([01])/i.exec(headers);
+        const sourceStateMatch = /X-Source-State:\s*([a-z_]+)/i.exec(headers);
+        const sourceAgeMatch = /X-Source-Age:\s*(\d+)/i.exec(headers);
+        const sourceQualityMatch = /X-Source-Quality:\s*([a-z_]+)/i.exec(headers);
+        const staleAfterMatch = /X-Stale-After:\s*(\d+)/i.exec(headers);
+        const exposureMatch = /X-Exposure-Ms:\s*(\d+)/i.exec(headers);
+        const exposureKnownMatch = /X-Exposure-Known:\s*([01])/i.exec(headers);
+        const publishDelayMatch = /X-Publish-Delay:\s*(\d+)/i.exec(headers);
         const ageMatch = /X-Frame-Age:\s*(\d+)/i.exec(headers);
         const cameraWidth = /X-Camera-Width:\s*(\d+)/i.exec(headers);
         const cameraHeight = /X-Camera-Height:\s*(\d+)/i.exec(headers);
@@ -1676,19 +1724,43 @@
         if (buffer.length < dataStart + length) break;
         const jpeg = buffer.slice(dataStart, dataStart + length);
         buffer = buffer.slice(dataStart + length);
-        // Heartbeats repeat the same sequence; do not decode or count them,
-        // but they prove the stream is alive: the watchdog measures silence,
-        // not new-frame rate.
-        if (sequence !== null && sequence === state.lastSequence) {
-          state.lastFrameAt = Date.now();
-          continue;
-        }
         if (ageMatch) state.serverAgeMs = Number(ageMatch[1]);
+        if (sourceStateMatch) state.sourceState = sourceStateMatch[1].toLowerCase();
+        if (sourceAgeMatch) state.sourceAgeMs = Number(sourceAgeMatch[1]);
+        if (sourceQualityMatch) state.sourceQuality = sourceQualityMatch[1].toLowerCase();
+        if (staleAfterMatch) state.sourceStaleAfterMs = Number(staleAfterMatch[1]);
+        if (exposureMatch) state.sourceExposureMs = Number(exposureMatch[1]);
+        if (exposureKnownMatch) state.sourceExposureKnown = exposureKnownMatch[1] === '1';
         const meta = {
           cameraSize: cameraWidth && cameraHeight ? [Number(cameraWidth[1]), Number(cameraHeight[1])] : null,
           binning: binningMatch ? binningMatch[1].trim() : null,
-          outputSize: previewWidth && previewHeight ? [Number(previewWidth[1]), Number(previewHeight[1])] : null
+          outputSize: previewWidth && previewHeight ? [Number(previewWidth[1]), Number(previewHeight[1])] : null,
+          sourceSequence: sourceSequenceMatch ? Number(sourceSequenceMatch[1]) : null,
+          presentationSequence: presentationSequenceMatch ? Number(presentationSequenceMatch[1]) : null,
+          newSource: newFrameMatch ? newFrameMatch[1] === '1' : null,
+          presentationChanged: presentationChangedMatch ? presentationChangedMatch[1] === '1' : null,
+          reused: reusedMatch ? reusedMatch[1] === '1' : null,
+          heartbeat: heartbeatMatch ? heartbeatMatch[1] === '1' : null,
+          sourceState: sourceStateMatch ? sourceStateMatch[1].toLowerCase() : null,
+          sourceAgeMs: sourceAgeMatch ? Number(sourceAgeMatch[1]) : null,
+          sourceQuality: sourceQualityMatch ? sourceQualityMatch[1].toLowerCase() : null,
+          staleAfterMs: staleAfterMatch ? Number(staleAfterMatch[1]) : null,
+          exposureMs: exposureMatch ? Number(exposureMatch[1]) : null,
+          exposureKnown: exposureKnownMatch ? exposureKnownMatch[1] === '1' : null,
+          publishDelayMs: publishDelayMatch ? Number(publishDelayMatch[1]) : null,
+          serverAgeMs: ageMatch ? Number(ageMatch[1]) : null
         };
+        // A heartbeat repeats the same publish sequence and carries
+        // X-Heartbeat: 1.  Update liveness/age, never decode or count it as a
+        // new frame.  The explicit header also protects clients if a proxy
+        // reorders or a sequence is absent.
+        if (meta.heartbeat === true ||
+            (sequence !== null && sequence === state.lastSequence)) {
+          state.lastHeartbeat = meta.heartbeat;
+          state.lastFrameAt = Date.now();
+          updateSourceNotice(meta);
+          continue;
+        }
         await showJpeg(jpeg, sequence, meta);
         if (counted++ === 0) previewEvent('stream_first_frame', {sequence});
       }
@@ -1732,17 +1804,41 @@
     image.style.display = 'block';
     $('placeholder').hidden = true;
     $('frameNotice').hidden = true;
+    const stamp = Date.now();
     if (sequence === null || sequence !== state.lastSequence) {
       state.lastSequence = sequence;
-      state.lastFrameAt = Date.now();
-      state.frameStamps.push(state.lastFrameAt);
+      state.lastFrameAt = stamp;
+      state.frameStamps.push(stamp);
       if (state.frameStamps.length > 120) state.frameStamps.shift();
     }
+    if (meta.sourceSequence != null && meta.sourceSequence !== state.lastSourceSequence) {
+      const firstSource = state.lastSourceSequence === null;
+      state.lastSourceSequence = meta.sourceSequence;
+      // A new viewer can attach to an already-current source frame; that is a
+      // publish, not a new acquisition.  Do not seed the acquisition rate
+      // from it.
+      if (!firstSource || meta.newSource !== false) {
+        state.sourceStamps.push(stamp);
+        if (state.sourceStamps.length > 120) state.sourceStamps.shift();
+      }
+    }
+    if (meta.presentationSequence != null &&
+        meta.presentationSequence !== state.lastPresentationSequence) {
+      const firstPresentation = state.lastPresentationSequence === null;
+      state.lastPresentationSequence = meta.presentationSequence;
+      if (!firstPresentation || meta.presentationChanged !== false) {
+        state.presentationStamps.push(stamp);
+        if (state.presentationStamps.length > 120) state.presentationStamps.shift();
+      }
+    }
+    if (meta.reused != null) state.lastReused = meta.reused;
+    if (meta.heartbeat != null) state.lastHeartbeat = meta.heartbeat;
     if (first) fitView(); else render();
     if (meta.cameraSize) state.cameraFrameSize = meta.cameraSize;
     if (meta.binning != null) state.cameraBinning = meta.binning;
     if (meta.outputSize) state.previewOutputSize = meta.outputSize;
     state.lastJpegBytes = bytes.length;
+    state.lastImageAt = stamp;
     if (state.startPending) {
       state.startPending = false;
       state.previewFirstFrameAt = Date.now();
@@ -1755,7 +1851,75 @@
     }
     updateStageMeta();
     updateModeControls();
+    updateSourceNotice(meta);
     requestOverlay();
+  }
+
+  function sourceStateNotice(meta) {
+    const source = (meta && meta.sourceState) || state.sourceState;
+    const age = (meta && meta.sourceAgeMs != null) ? meta.sourceAgeMs : state.sourceAgeMs;
+    if (source === 'identity_unavailable') {
+      return '新帧身份不可确认；当前显示为最后一帧，非实时。';
+    }
+    if (source === 'exposure_unknown') {
+      return '曝光参数未知，无法确认当前是正常等待还是停滞；当前显示为最后一帧。';
+    }
+    if (source === 'stalled') {
+      return `相机新帧已停滞 ${Math.round((age || 0) / 1000)} s；当前显示为最后一帧，非实时。`;
+    }
+    // A normal long-exposure wait is shown in the stats line as
+    // "源状态 waiting"; it is not a failure notice.
+    return '';
+  }
+
+  function updateSourceNotice(meta) {
+    if (!state.previewRunning || state.still) return;
+    const source = (meta && meta.sourceState) || state.sourceState;
+    if (source === 'stalled') {
+      // A retained frame is not live: labels are anchored to an acquisition
+      // identity that is no longer being refreshed, so hide them at once.
+      clearLabels();
+      if (!state.sourceLostAt) {
+        state.sourceLostAt = Date.now();
+        previewEvent('source_lost', {ageMs: meta && meta.sourceAgeMs});
+      }
+      // A declared stall already means "no new frame beyond three expected
+      // intervals", so live view ends here instead of waiting for an alert
+      // cap.  The session is released and never restarted automatically; a
+      // replugged camera must be followed by an explicit user start.  An
+      // operation that legitimately owns the camera keeps its session.
+      const busy = state.identifyJob || state.switching || state.stillBusy || state.calibrating;
+      const grace = state.stallGraceUntil && Date.now() < state.stallGraceUntil;
+      const ageMs = (meta && meta.sourceAgeMs != null) ? meta.sourceAgeMs : (state.sourceAgeMs || 0);
+      const staleAfter = (meta && meta.staleAfterMs) || state.sourceStaleAfterMs || 0;
+      if (!state.connectionLost && !busy && !grace) {
+        state.connectionLost = true;
+        renderConnectionPill(Boolean(state.camera && state.camera.connected) &&
+                             (!state.camera || state.camera.device_open !== false));
+      }
+      // A declared stall alone can be a transient (exposure write, driver
+      // pause).  End live view only when the source is a full two seconds
+      // past its own declared window; that keeps a short hiccup alive while a
+      // real disconnect cannot resume by itself.
+      const overdue = ageMs - staleAfter;
+      if (!busy && !grace && !state.sourceStopPending && overdue >= 2000) {
+        state.sourceStopPending = true;
+        previewEvent('source_lost_stop', {ageMs: meta && meta.sourceAgeMs});
+        stopPreview(true, '相机新帧中断：预览已停止；当前为最后一帧，非实时。请检查相机/USB 连接后点“开始预览”。')
+          .catch(() => {}).then(() => { state.sourceStopPending = false; });
+        return;
+      }
+    } else if (state.sourceLostAt) {
+      state.sourceLostAt = null;
+      previewEvent('source_back', {source});
+    }
+    const text = sourceStateNotice(meta);
+    if (text) {
+      $('frameNotice').textContent = text;
+      $('frameNotice').hidden = false;
+    } else {
+      $('frameNotice').hidden = true;
+    }
   }
 
   function markFrameStopped(text) {
@@ -2148,6 +2312,12 @@
     } finally {
       state.calibrating = false;
       state.lastFrameAt = Date.now();
+      // Solve/calibrate legitimately hold the camera and can leave the
+      // displayed frame stale for a few seconds after they finish.  That is
+      // not a camera loss: give the producer a bounded window to resume
+      // before the stall rule may end the session.
+      state.stallGraceUntil = Date.now() + 15000;
+      state.sourceLostAt = null;
     }
   }
 
@@ -2497,15 +2667,36 @@
 
   setInterval(() => {
     const now = Date.now();
-    const stamps = state.frameStamps.filter(t => now - t <= 5000);
-    const gaps = [];
-    for (let i = 1; i < stamps.length; i++) gaps.push(stamps[i] - stamps[i - 1]);
-    const fps = stamps.length > 1 ? (stamps.length - 1) * 1000 / (stamps[stamps.length - 1] - stamps[0]) : 0;
+    const rate = (values) => {
+      const stamps = values.filter(t => now - t <= 5000);
+      const gaps = [];
+      for (let i = 1; i < stamps.length; i++) gaps.push(stamps[i] - stamps[i - 1]);
+      return {fps: stamps.length > 1 ? (stamps.length - 1) * 1000 /
+        (stamps[stamps.length - 1] - stamps[0]) : 0, gaps};
+    };
+    const publish = rate(state.frameStamps);
+    const source = rate(state.sourceStamps);
+    const presentation = rate(state.presentationStamps);
     const decode = state.decodeSamples.slice(-30);
-    const stats = {uniqueFps: Math.round(fps * 10) / 10,
-                   gapP50: percentile(gaps, 0.5), gapP95: percentile(gaps, 0.95),
+    // This is the rate of source identities observed by the Bridge poll,
+    // not the camera's full acquisition-event rate.
+    const stats = {observedSourceFps: Math.round(source.fps * 10) / 10,
+                   publishFps: Math.round(publish.fps * 10) / 10,
+                   presentationFps: Math.round(presentation.fps * 10) / 10,
+                   gapP50: percentile(publish.gaps, 0.5),
+                   gapP95: percentile(publish.gaps, 0.95),
                    decodeP50: percentile(decode, 0.5), decodeP95: percentile(decode, 0.95),
-                   serverAgeMs: state.serverAgeMs, sequence: state.lastSequence};
+                   serverAgeMs: state.serverAgeMs,
+                   clientImageAgeMs: state.lastImageAt ? now - state.lastImageAt : null,
+                   sourceState: state.sourceState, sourceAgeMs: state.sourceAgeMs,
+                   sourceQuality: state.sourceQuality,
+                   sourceExposureMs: state.sourceExposureMs,
+                   staleAfterMs: state.sourceStaleAfterMs,
+                   lastHeartbeat: state.lastHeartbeat,
+                   sequence: state.lastSequence,
+                   sourceSequence: state.lastSourceSequence,
+                   presentationSequence: state.lastPresentationSequence,
+                   reused: state.lastReused};
     window.__liveStats = stats;
     const el = $('liveStats');
     if (state.still) {
@@ -2514,10 +2705,29 @@
         `拍摄 ${still.captured_utc || '—'} · 非实时`;
       return;
     }
-    if (el) el.textContent = stats.uniqueFps ? (
-      `新帧 ${stats.uniqueFps.toFixed(1)} fps · 间隔 P50 ${Math.round(stats.gapP50 || 0)} / P95 ${Math.round(stats.gapP95 || 0)} ms` +
+    if (el) el.textContent = stats.publishFps ? (
+      `观察源帧 ${stats.observedSourceFps.toFixed(1)} fps · 发布 ${stats.publishFps.toFixed(1)} fps` +
+      ` · 源状态 ${stats.sourceState || '—'}` +
+      (stats.sourceExposureMs == null ? ' · 曝光未知' : '') +
+      (stats.sourceState === 'waiting' ? `（${Math.round((stats.sourceAgeMs || 0) / 1000)} s）` : '') +
+      ` · 发布间隔 P50 ${Math.round(stats.gapP50 || 0)} / P95 ${Math.round(stats.gapP95 || 0)} ms` +
       ` · 解码 P50 ${Math.round(stats.decodeP50 || 0)} / P95 ${Math.round(stats.decodeP95 || 0)} ms` +
-      ` · 服务端帧龄≈${stats.serverAgeMs == null ? '—' : Math.round(stats.serverAgeMs)} ms`) : '—';
+      ` · 发送帧龄≈${stats.serverAgeMs == null ? '—' : Math.round(stats.serverAgeMs)} ms` +
+      ` · 本地画面年龄≈${stats.clientImageAgeMs == null ? '—' : Math.round(stats.clientImageAgeMs)} ms`) : '—';
+    // The 1 s UI tick reconciles a source notice that arrived just before a
+    // new frame/heartbeat race.  Only source-state notices are cleared here;
+    // still/stop/session notices are left alone.
+    if (state.previewRunning && !state.still) {
+      const sourceText = sourceStateNotice({sourceState: stats.sourceState,
+                                            sourceAgeMs: stats.sourceAgeMs});
+      const current = $('frameNotice').textContent || '';
+      if (sourceText) {
+        $('frameNotice').textContent = sourceText;
+        $('frameNotice').hidden = false;
+      } else if (/^(相机新帧已停滞|新帧身份不可确认|曝光参数未知)/.test(current)) {
+        $('frameNotice').hidden = true;
+      }
+    }
   }, 1000);
 
   bindUi();

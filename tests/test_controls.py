@@ -1,5 +1,8 @@
 import unittest
-from bridge.controls import control_metadata, reset_capture_area, write_control
+import types
+
+from bridge.controls import (control_metadata, read_capture_area,
+                            reset_capture_area, write_control)
 from bridge.core import BridgeError
 
 
@@ -108,6 +111,22 @@ class CaptureAreaTests(unittest.TestCase):
         self.assertTrue(report['changed'])
         self.assertEqual(report['previous'], '1920x1080')
         self.assertEqual(resolution.Value, '3840x2160')
+
+    def test_binned_full_area_uses_unbinned_advertised_size(self):
+        # The ASI585 reports FullArea 1920x1080 at Binning 2 while the
+        # Resolution control still accepts 3840x2160 for the full binned frame.
+        resolution = Resolution('1920x1080', Area(1920, 1080),
+                                ['3840x2160', '1920x1080'])
+        camera = Camera(resolution)
+        camera.Controls.Binning = types.SimpleNamespace(Value='2')
+        report = reset_capture_area(camera)
+        self.assertTrue(report['ok'])
+        self.assertEqual(resolution.Value, '3840x2160')
+        self.assertEqual(report['target'], '3840x2160')
+        self.assertEqual(report['full_width'], 1920)
+        area = read_capture_area(camera)
+        self.assertEqual(area['full'], '1920x1080')
+        self.assertEqual(area['full_width'], 1920)
 
     def test_full_area_is_not_rewritten_when_already_full(self):
         resolution = Resolution('3840x2160', Area(3840, 2160))

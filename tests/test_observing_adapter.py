@@ -182,3 +182,67 @@ assert not watchdog.is_alive()
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReconnectSemanticsTests(unittest.TestCase):
+    def test_session_ends_when_camera_reopens_and_never_resumes(self):
+        code = r'''
+import sys, types, tempfile
+system = types.ModuleType('System')
+system.Action = lambda callback: callback
+class Environment:
+    ProcessId = 4242
+system.Environment = Environment
+sys.modules['System'] = system
+
+from bridge.sharpcap import SharpCapAdapter
+from bridge.core import BridgeError
+
+class Camera:
+    def __init__(self):
+        self.IsOpen = True
+        self.Capturing = False
+        self.IsTestCamera = True
+        self.Controls = type('Controls', (), {})()
+    def __str__(self):
+        return 'Test Cameras::Test Camera 1 (Deep Sky)'
+
+class Dispatcher:
+    def Invoke(self, callback):
+        return callback()
+
+class Application:
+    def __init__(self, camera):
+        self.SelectedCamera = camera
+        self.Dispatcher = Dispatcher()
+
+camera = Camera()
+adapter = SharpCapAdapter(Application(camera), tempfile.mkdtemp(), preview_budget=0)
+adapter._export_preview = lambda backend, **kwargs: {'backend': backend}
+started = adapter.preview_session_start({'max_frames': 20, 'max_seconds': 30,
+                                        'trigger': 'button'})
+assert started['state'] == 'active', started
+assert started['trigger'] == 'button', started
+assert adapter.snapshot()['device_open'] is True
+camera.IsOpen = False
+assert adapter.snapshot()['device_open'] is False
+camera.IsOpen = True
+assert adapter.snapshot()['device_open'] is True
+try:
+    adapter.preview_snapshot()
+except BridgeError as error:
+    assert error.code == 'camera_reconnected', error.code
+else:
+    raise AssertionError('a session must not survive a device close/reopen')
+assert adapter.preview_session_status({})['state'] == 'idle'
+# Snapshot path proves the camera is open again but the session is gone: the
+# next live view can only come from an explicit start.
+assert adapter.snapshot()['device_open'] is True
+assert adapter.snapshot()['preview_session']['state'] == 'idle'
+restarted = adapter.preview_session_start({'max_frames': 2, 'max_seconds': 10})
+assert restarted['state'] == 'active' and restarted['session_id'] != started['session_id']
+assert restarted['trigger'] == 'unspecified', restarted
+print('reconnect semantics ok')
+'''
+        result = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)

@@ -58,7 +58,7 @@ module.load_drawing = lambda: (FakeBitmap, FakeGraphics, FakeImageFormat, FakePi
 with tempfile.TemporaryDirectory() as directory:
     adapter = module.SharpCapAdapter(object(), directory)
     adapter.invoke = lambda callback: callback()
-    adapter.copy_displayed_frame = lambda: (
+    adapter.copy_displayed_frame = lambda **kwargs: (
         FakeBitmap('source'), {'camera_frame_size': [4, 3], 'frame_identity': ['fake']})
     result = adapter._export_preview('displayed_frame')
     assert FakeFile.replaced == []

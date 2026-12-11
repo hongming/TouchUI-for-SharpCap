@@ -14,11 +14,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from bridge.annotation import normalise_targets
 from bridge.core import MAX_REQUEST, BridgeError
 from bridge.config import load_token
-from bridge.stream import LatestFrames, bridge_capture
+from bridge.stream import LatestFrames, bridge_capture, frame_age_ms
 
 # Report a build marker from the running process: disk hashes alone do not
 # prove which handler code an already-started Gateway loaded.
-GATEWAY_BUILD = 'round13-candidate-20261208'
+GATEWAY_BUILD = 'unified-candidate-20261210'
 GATEWAY_FEATURES = ['shared-producer', 'nonblocking-admission', 'unique-preview-path',
                     'stale-frame-invalidation', 'same-frame-annotation-frame',
                     'annotation-browser-page', 'observing-panel', 'preview-session',
@@ -26,7 +26,9 @@ GATEWAY_FEATURES = ['shared-producer', 'nonblocking-admission', 'unique-preview-
                     'mini-catalog-query', 'session-ownership', 'targeted-idle-stop',
                     'configurable-preview-schema', 'preview-stage-timings',
                     'explicit-viewing-modes', 'full-resolution-still', 'linked-sky-simulator',
-                    'full-frame-binning-area']
+                    'full-frame-binning-area', 'source-presentation-identity',
+                    'publish-gating', 'cache-metrics', 'source-state',
+                    'heartbeat-semantics', 'publish-latency']
 
 
 class AnnotationHTTPError(Exception):
@@ -312,6 +314,7 @@ def handler_for(token, bridge_port, frames=None, artifact_directory=None, events
                     self.send_header('Content-Type', 'application/octet-stream')
                     self.send_header('Cache-Control', 'no-store')
                     self.end_headers()
+                    heartbeat = False
                     while not frames.closed:
                         # A failed capture invalidates the cached frame.  Close
                         # the stream instead of replaying a stale image as if
@@ -321,10 +324,46 @@ def handler_for(token, bridge_port, frames=None, artifact_directory=None, events
                                        error=frames.failure())
                             return
                         # Repeat the latest image as a heartbeat for static or
-                        # long exposures; this is not counted as a new frame.
-                        age = metadata.get('gateway_frame_age_ms')
+                        # long exposures.  A heartbeat is not a new frame and
+                        # must not replay the last part's X-New-Frame=1 or
+                        # X-Presentation-Changed=1 flags.  The current image
+                        # age/state are recomputed for every part.
+                        status = frames.status()
+                        age = frame_age_ms(metadata.get('frame_end_utc'))
                         age_header = b'' if age is None else (
                             b'X-Frame-Age: ' + str(int(age)).encode() + b'\r\n')
+                        source_state = status.get('source_state')
+                        if source_state is not None:
+                            age_header += (b'X-Source-State: ' + str(source_state).encode() +
+                                           b'\r\n')
+                        source_age = status.get('source_age_ms')
+                        if source_age is not None:
+                            age_header += (b'X-Source-Age: ' + str(int(source_age)).encode() +
+                                           b'\r\n')
+                        source_quality = status.get('source_quality')
+                        if source_quality is not None:
+                            age_header += (b'X-Source-Quality: ' +
+                                           str(source_quality).encode() + b'\r\n')
+                        stale_after = status.get('source_stale_after_ms')
+                        if stale_after is not None:
+                            age_header += (b'X-Stale-After: ' + str(int(stale_after)).encode() +
+                                           b'\r\n')
+                        expected_interval = status.get('source_expected_interval_ms')
+                        if expected_interval is not None:
+                            age_header += (b'X-Expected-Interval: ' +
+                                           str(int(expected_interval)).encode() + b'\r\n')
+                        exposure = status.get('source_exposure_ms')
+                        if exposure is not None:
+                            age_header += (b'X-Exposure-Ms: ' +
+                                           str(int(exposure)).encode() + b'\r\n')
+                        exposure_known = status.get('source_exposure_known')
+                        if exposure_known is not None:
+                            age_header += (b'X-Exposure-Known: ' +
+                                           (b'1' if exposure_known else b'0') + b'\r\n')
+                        publish_delay = status.get('last_publish_delay_ms')
+                        if publish_delay is not None:
+                            age_header += (b'X-Publish-Delay: ' + str(int(publish_delay)).encode() +
+                                           b'\r\n')
                         camera_size = metadata.get('camera_frame_size') or []
                         output_size = metadata.get('output_size') or []
                         camera_header = b''
@@ -337,13 +376,45 @@ def handler_for(token, bridge_port, frames=None, artifact_directory=None, events
                         binning = metadata.get('binning')
                         if binning is not None:
                             camera_header += (b'X-Camera-Binning: ' + str(binning).encode() + b'\r\n')
+                        # X-Sequence is the publish/transport sequence: it
+                        # advances for a new source frame OR a presentation
+                        # refresh.  X-Source-Sequence advances only for a new
+                        # acquisition; the browser must use that for camera
+                        # FPS.  Heartbeats repeat all of these headers.
+                        sequence_header = (b'X-Sequence: ' + str(sequence).encode() +
+                                           b'\r\nX-Publish-Sequence: ' +
+                                           str(sequence).encode() + b'\r\n')
+                        source_sequence = metadata.get('source_sequence')
+                        if source_sequence is not None:
+                            sequence_header += (b'X-Source-Sequence: ' +
+                                                str(source_sequence).encode() + b'\r\n')
+                        presentation_sequence = metadata.get('presentation_sequence')
+                        if presentation_sequence is not None:
+                            sequence_header += (b'X-Presentation-Sequence: ' +
+                                                str(presentation_sequence).encode() + b'\r\n')
+                        if heartbeat:
+                            # Same image, same sequences: this part only proves
+                            # the stream is alive.  It is deliberately marked
+                            # so a client cannot count it as a new frame.
+                            flags = (b'X-New-Frame: 0\r\nX-Presentation-Changed: 0\r\n'
+                                     b'X-Reused: 1\r\nX-Heartbeat: 1\r\n')
+                        else:
+                            flags = (b'X-New-Frame: ' +
+                                     (b'1' if metadata.get('new_source') else b'0') +
+                                     b'\r\nX-Presentation-Changed: ' +
+                                     (b'1' if metadata.get('presentation_changed') else b'0') +
+                                     b'\r\nX-Reused: ' +
+                                     (b'1' if metadata.get('reused') else b'0') +
+                                     b'\r\nX-Heartbeat: 0\r\n')
+                        sequence_header += flags
                         self.wfile.write(b'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: ' +
-                                         str(len(jpeg)).encode() + b'\r\nX-Sequence: ' +
-                                         str(sequence).encode() + b'\r\n' + age_header + camera_header +
-                                         b'\r\n' + jpeg + b'\r\n')
+                                         str(len(jpeg)).encode() + b'\r\n' + sequence_header +
+                                         age_header + camera_header + b'\r\n' + jpeg + b'\r\n')
                         self.wfile.flush()
+                        heartbeat = True
                         item = frames.wait(after=sequence, timeout=2)
                         if item is not None:
+                            heartbeat = False
                             sequence, (jpeg, metadata, published) = item
             except RuntimeError:
                 self.reply(429, {'error': 'Preview viewer limit reached'})
@@ -496,6 +567,10 @@ def handler_for(token, bridge_port, frames=None, artifact_directory=None, events
                     events.log('session_start',
                                session=result.get('session_id'),
                                client=(request.get('params') or {}).get('client_id'),
+                               trigger=result.get('trigger') or
+                               (request.get('params') or {}).get('trigger'),
+                               user_agent=(self.headers.get('User-Agent') or '')[:160],
+                               referer=(self.headers.get('Referer') or '')[:160],
                                owner=result.get('owner'),
                                shared=result.get('shared'),
                                max_frames=result.get('max_frames'),

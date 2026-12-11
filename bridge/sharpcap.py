@@ -21,6 +21,9 @@ from bridge.solve import SolveController, native_identify_start
 # zero; a bounded trial build may allow at most three single-frame requests.
 PREVIEW_TRIAL_BUDGET = 0
 PREVIEW_TRIAL_CAMERA = None
+# Single delivery marker for this candidate build; exposed by camera.get so a
+# running adapter can be checked against the deployed sources.
+ADAPTER_BUILD = 'unified-candidate-20261210'
 # A full-resolution still is a single explicitly requested export.  Keep a
 # bounded response so a 4K JPEG cannot turn into an unbounded download.
 STILL_MAX_BYTES = 12 * 1024 * 1024
@@ -151,6 +154,7 @@ class SharpCapAdapter(object):
         # MoveAxis call does not queue behind a continuous 4K export loop.
         self.control_priority = threading.Event()
         self.preview_cache = None
+        self._last_source_end_utc = None
         self.trial_lock = threading.Lock()
         self.preview_budget = preview_budget
         self.solves = SolveController(application, self.invoke, self.read_snapshot, trace=self.trace_solve)
@@ -937,6 +941,16 @@ class SharpCapAdapter(object):
         except Exception as error:
             print('Could not write backend error log: %s' % error)
 
+    def _clear_preview_identity(self):
+        """Drop both the JPEG cache and the last source timestamp.
+
+        Used for session start/stop/expiry, still capture and adapter close.
+        Display-only changes clear the JPEG cache but must retain the source
+        timestamp so the same exposure can be re-presented.
+        """
+        self.preview_cache = None
+        self._last_source_end_utc = None
+
     def close(self):
         """Release adapter-owned references and background watchdog resources.
 
@@ -950,7 +964,7 @@ class SharpCapAdapter(object):
             mode.close()
         with self.session_lock:
             self.preview_session = None
-            self.preview_cache = None
+            self._clear_preview_identity()
         self.identify.clear_terminal()
         try:
             self.mount.close()
@@ -961,15 +975,37 @@ class SharpCapAdapter(object):
         camera = self.application.SelectedCamera
         if camera is None:
             raise BridgeError('no_camera', 'No camera selected')
+        self._note_device(camera)
         return camera
+
+    def _note_device(self, camera):
+        # Device liveness evidence for status only.  SharpCap keeps the
+        # selected-camera object across a USB replug, so ``IsOpen`` is the
+        # only honest signal here; it is never used to claim a new session.
+        try:
+            is_open = bool(getattr(camera, 'IsOpen', True))
+        except Exception:
+            is_open = False
+        name = str(camera)
+        previous = getattr(self, '_device_state', None)
+        if previous is None:
+            self._device_state = {'open': is_open, 'camera': name, 'generation': 0}
+            return
+        if previous['open'] != is_open or previous['camera'] != name:
+            if previous['open'] and not is_open:
+                self._device_state['generation'] = previous['generation'] + 1
+            self._device_state['open'] = is_open
+            self._device_state['camera'] = name
 
     def read_snapshot(self):
         from System import Environment
         process_id = int(Environment.ProcessId)
         camera = self.application.SelectedCamera
         if camera is None:
-            return {'process_id': process_id, 'connected': False, 'controls': {},
+            return {'process_id': process_id, 'connected': False, 'device_open': False,
+                    'device_state': 'missing', 'controls': {},
                     'preview_requests_remaining': self.preview_budget}
+        self._note_device(camera)
         controls = {}
         for name in ('Exposure', 'Gain', 'Binning', 'ColourSpace'):
             control = getattr(camera.Controls, name, None)
@@ -982,8 +1018,14 @@ class SharpCapAdapter(object):
             capture_area = read_capture_area(camera)
         except Exception:
             capture_area = None
+        device = dict(getattr(self, '_device_state', None) or
+                      {'open': bool(camera.IsOpen), 'camera': str(camera), 'generation': 0})
         return {'process_id': process_id, 'connected': bool(camera.IsOpen), 'camera': str(camera),
+                'build': ADAPTER_BUILD,
                 'is_test_camera': bool(camera.IsTestCamera), 'capturing': bool(camera.Capturing),
+                'device_open': bool(device.get('open')),
+                'device_generation': int(device.get('generation') or 0),
+                'device_state': 'open' if device.get('open') else 'not_open',
                 'preview_requests_remaining': self.preview_budget,
                 'preview_session': session, 'capture_area': capture_area,
                 'controls': controls}
@@ -1054,6 +1096,7 @@ class SharpCapAdapter(object):
         try:
             import importlib
             import bridge.controls
+            import bridge.frame_identity
             import bridge.annotation
             import bridge.catalog
             import bridge.preview
@@ -1065,6 +1108,7 @@ class SharpCapAdapter(object):
             import bridge.solve
             import bridge.sharpcap
             importlib.reload(bridge.controls)
+            importlib.reload(bridge.frame_identity)
             importlib.reload(bridge.annotation)
             importlib.reload(bridge.catalog)
             importlib.reload(bridge.preview)
@@ -1256,7 +1300,8 @@ class SharpCapAdapter(object):
                   'jpeg_quality': session.get('jpeg_quality', 75),
                   'interpolation': session.get('interpolation', 'bilinear'),
                   'started_utc': session['started_utc'],
-                  'expires_utc': session['expires_utc']}
+                  'expires_utc': session['expires_utc'],
+                  'trigger': session.get('trigger')}
         if client_id is not None:
             # The first page owns the finite session; another page may attach
             # to the same session but must not be shown as its owner.  The
@@ -1286,7 +1331,7 @@ class SharpCapAdapter(object):
                                   'Stop the live preview session before capturing a still')
             # A cached 1280 preview must never be mistaken for a full-resolution
             # still of the same frame.
-            self.preview_cache = None
+            self._clear_preview_identity()
         if self.solves.is_active() or self.identify.is_active():
             raise BridgeError('busy', 'Do not capture a still while a solve or identify is active')
         result = self._export_preview('displayed_frame', max_edge=0,
@@ -1305,8 +1350,12 @@ class SharpCapAdapter(object):
         this call.
         """
         if not isinstance(params, dict) or set(params) - {'max_frames', 'max_seconds', 'client_id',
-                                                           'max_edge', 'jpeg_quality', 'interpolation'}:
+                                                           'max_edge', 'jpeg_quality', 'interpolation',
+                                                           'trigger'}:
             raise BridgeError('invalid_params', 'Unsupported preview session parameters')
+        trigger = params.get('trigger')
+        if trigger is not None and (not isinstance(trigger, str) or not 1 <= len(trigger) <= 32):
+            raise BridgeError('invalid_params', 'trigger must be a 1..32 character string')
         client_id = params.get('client_id')
         if client_id is not None and (not isinstance(client_id, str) or
                                       not 8 <= len(client_id) <= 128):
@@ -1341,8 +1390,10 @@ class SharpCapAdapter(object):
                     raise BridgeError('camera_disconnected', 'Selected camera is not open')
                 if bool(getattr(camera, 'Capturing', False)):
                     raise BridgeError('busy', 'Camera is recording')
-                return str(camera), bool(getattr(camera, 'IsTestCamera', False))
-            camera_name, is_test = self.invoke(begin)
+                self._note_device(camera)
+                generation = int((getattr(self, '_device_state', None) or {}).get('generation') or 0)
+                return str(camera), bool(getattr(camera, 'IsTestCamera', False)), generation
+            camera_name, is_test, device_generation = self.invoke(begin)
             now = time.monotonic()
             with self.session_lock:
                 existing = self.preview_session
@@ -1363,7 +1414,7 @@ class SharpCapAdapter(object):
                     # A dead or camera-stale session must not block the next
                     # explicit start.
                     self.preview_session = None
-                    self.preview_cache = None
+                    self._clear_preview_identity()
                 self.preview_session = {
                     'id': str(uuid.uuid4()), 'camera': camera_name,
                     'owner_client_id': client_id,
@@ -1376,8 +1427,10 @@ class SharpCapAdapter(object):
                     'max_seconds': float(max_seconds),
                     'max_edge': int(max_edge), 'jpeg_quality': int(jpeg_quality),
                     'interpolation': interpolation,
+                    'trigger': trigger or 'unspecified',
+                    'device_generation': device_generation,
                 }
-                self.preview_cache = None
+                self._clear_preview_identity()
             try:
                 self._cleanup_published()
             except Exception:
@@ -1405,7 +1458,7 @@ class SharpCapAdapter(object):
             if session_id is not None and session_id != session['id']:
                 raise BridgeError('session_not_found', 'Preview session was not found')
             self.preview_session = None
-            self.preview_cache = None
+            self._clear_preview_identity()
             return {'state': 'stopped', 'stopped': True, 'session_id': session['id'],
                     'frames_remaining': session['frames_remaining']}
 
@@ -1425,14 +1478,22 @@ class SharpCapAdapter(object):
             now = time.monotonic()
             if now >= session['deadline']:
                 self.preview_session = None
-                self.preview_cache = None
+                self._clear_preview_identity()
                 raise BridgeError('preview_session_expired', 'Preview session expired; start preview again')
             if session['frames_remaining'] <= 0:
                 self.preview_session = None
-                self.preview_cache = None
+                self._clear_preview_identity()
                 raise BridgeError('preview_session_exhausted', 'Preview session frame limit reached')
             session['frames_remaining'] -= 1
             session_id = session['id']
+            session_generation = session.get('device_generation')
+        current_generation = int((getattr(self, '_device_state', None) or {}).get('generation') or 0)
+        if session_generation is not None and current_generation != session_generation:
+            with self.session_lock:
+                self.preview_session = None
+            self._clear_preview_identity()
+            raise BridgeError('camera_reconnected',
+                              'Camera was disconnected and reopened; start preview again')
         schema = self._session_schema()
         result = self._export_preview('displayed_frame', max_edge=schema[0], jpeg_quality=schema[1],
                                       interpolation=schema[2])
@@ -1459,7 +1520,7 @@ class SharpCapAdapter(object):
         # Retained only as the known-good visual reference / spike fallback.
         return self._export_preview('native')
 
-    def copy_displayed_frame(self, allow_real_camera=False):
+    def copy_displayed_frame(self, allow_real_camera=False, render_spec=None):
         camera = self.camera()
         camera_name = str(camera)
         is_open = getattr(camera, 'IsOpen', None)
@@ -1492,13 +1553,23 @@ class SharpCapAdapter(object):
                     binning = value if isinstance(value, (bool, int, float, str)) else str(value)
                 except Exception:
                     binning = None
+            exposure_ms = None if info.ExposureMs is None else float(info.ExposureMs)
+            configured_exposure_ms = None
+            exposure_control = getattr(camera.Controls, 'Exposure', None)
+            if exposure_control is not None:
+                try:
+                    value = exposure_control.ExposureMs
+                    configured_exposure_ms = None if value is None else float(value)
+                except Exception:
+                    configured_exposure_ms = None
             metadata = {'camera_frame_size': [int(info.Width), int(info.Height)],
                         'camera': camera_name,
                         'width': int(info.Width), 'height': int(info.Height),
                         'frame_index': int(frame.Index), 'frame_flags': str(frame.Flags),
                         'bit_depth': int(info.BitDepth), 'effective_bit_depth': int(info.EffectiveBitDepth),
                         'colour_space': str(info.ColourSpaceName),
-                        'exposure_ms': None if info.ExposureMs is None else float(info.ExposureMs),
+                        'exposure_ms': exposure_ms,
+                        'exposure_ms_configured': configured_exposure_ms,
                         'frame_end_utc': str(info.EndTimeStamp.ToUniversalTime().ToString('o')),
                         'binning': binning,
                         'crop': [0, 0, int(info.Width), int(info.Height)]}
@@ -1510,8 +1581,21 @@ class SharpCapAdapter(object):
                     levels[name] = (bool(value) if isinstance(value, bool) else
                                     float(value) if isinstance(value, (int, float)) else str(value))
             metadata['display_levels'] = levels
-            metadata['frame_identity'] = [str(camera), metadata['frame_index'],
-                                          metadata['frame_end_utc'], sorted(levels.items())]
+            from bridge.frame_identity import (source_identity, presentation_identity,
+                                               cache_identity)
+            source, source_quality = source_identity(metadata)
+            previous_end = self._last_source_end_utc
+            if source_quality == 'timestamp':
+                if previous_end is not None and metadata['frame_end_utc'] == previous_end:
+                    source_quality = 'duplicate'
+                elif previous_end is not None and metadata['frame_end_utc'] < previous_end:
+                    source_quality = 'rollback'
+                self._last_source_end_utc = metadata['frame_end_utc']
+            presentation = presentation_identity(metadata, render_spec)
+            metadata['source_identity'] = source
+            metadata['source_identity_quality'] = source_quality
+            metadata['presentation_identity'] = presentation
+            metadata['frame_identity'] = cache_identity(source, presentation)
             try:
                 from System import DateTime
                 age = (DateTime.UtcNow - info.EndTimeStamp.ToUniversalTime()).TotalMilliseconds
@@ -1610,19 +1694,33 @@ class SharpCapAdapter(object):
                 frame_metadata = {'native_filename': os.path.basename(raw_path)}
             else:
                 dispatch_started = time.monotonic()
+                render_spec = (int(max_edge), int(jpeg_quality), str(interpolation),
+                               bool(full_resolution))
                 if full_resolution:
                     source, frame_metadata = self.invoke(
-                        lambda: self.copy_displayed_frame(allow_real_camera=True))
+                        lambda: self.copy_displayed_frame(allow_real_camera=True,
+                                                          render_spec=render_spec))
                 else:
-                    source, frame_metadata = self.invoke(self.copy_displayed_frame)
+                    source, frame_metadata = self.invoke(
+                        lambda: self.copy_displayed_frame(render_spec=render_spec))
                 dispatch_ms = (time.monotonic() - dispatch_started) * 1000
                 frame_size = frame_metadata['camera_frame_size']
                 if source is None:
                     if full_resolution:
                         raise BridgeError('preview_reused',
                                           'Full-resolution still cannot reuse a scaled cache')
+                    if self.preview_cache is None:
+                        raise BridgeError('preview_cache_miss',
+                                          'Preview frame was reused without a cached JPEG')
                     result = dict(self.preview_cache)
+                    for key in ('frame_index', 'frame_end_utc', 'frame_age_ms',
+                                'frame_id', 'frame_binding', 'source_identity',
+                                'source_identity_quality', 'presentation_identity',
+                                'frame_identity'):
+                        if key in frame_metadata:
+                            result[key] = frame_metadata[key]
                     result['reused'] = True
+                    result['dispatch_ms'] = round(dispatch_ms, 1)
                     result['acquire_ms'] = round((time.monotonic() - started) * 1000, 1)
                     result['total_ms'] = result['acquire_ms']
                     return result
@@ -1684,7 +1782,8 @@ class SharpCapAdapter(object):
                       'scale_ms': round((scaled_at - saved_at) * 1000, 1),
                       'encode_ms': round((encoded_at - scaled_at) * 1000, 1),
                       'total_ms': round((time.monotonic() - started) * 1000, 1),
-                      'path': latest, 'stretch_match': 'pending visual verification'}
+                      'path': latest,
+                      'stretch_match': 'pending visual verification'}
             result.update(frame_metadata)
             result['reused'] = False
             if backend != 'native' and not full_resolution:

@@ -23,7 +23,21 @@ class ObservingPageContractTests(unittest.TestCase):
 
     def test_live_view_optimizations_present(self):
         self.assertIn('X-Frame-Age', self.text)
-        self.assertIn('Heartbeats repeat the same sequence', self.text)
+        self.assertIn('A heartbeat repeats the same publish sequence', self.text)
+        self.assertIn('X-Heartbeat', self.text)
+        for needle in ('X-Source-State', 'X-Source-Age', 'X-Source-Quality',
+                       'X-Stale-After', 'X-Publish-Delay', 'X-Exposure-Ms', 'X-Exposure-Known',
+                       'sourceStateNotice', '新帧身份不可确认', '相机新帧已停滞',
+                       '曝光参数未知', 'observedSourceFps',
+                       'clientImageAgeMs'):
+            self.assertIn(needle, self.text)
+        self.assertIn('X-Source-Sequence', self.text)
+        self.assertIn('X-Presentation-Sequence', self.text)
+        self.assertIn('X-New-Frame', self.text)
+        self.assertIn('state.sourceStamps', self.text)
+        self.assertIn('观察源帧 ${stats.observedSourceFps.toFixed(1)} fps', self.text)
+        self.assertIn('发布 ${stats.publishFps.toFixed(1)} fps', self.text)
+        self.assertNotIn('采集 ${stats.sourceFps.toFixed(1)} fps', self.text)
         self.assertIn('state.overlayLastAt', self.text)
         self.assertIn('max_edge: 1280', self.text)
         self.assertIn('window.__liveStats', self.text)
@@ -140,7 +154,7 @@ class ObservingPageContractTests(unittest.TestCase):
         self.assertIn('state.overlaySeq += 1', stop_block)
         self.assertIn('state.overlayInFlight = false', stop_block)
 
-        camera = self.text.index('if (!camera.connected) {')
+        camera = self.text.index('if (!opened) {')
         camera_end = self.text.index('const controls = camera.controls', camera)
         camera_block = self.text[camera:camera_end]
         self.assertLess(camera_block.index('state.overlaySeq += 1'),
@@ -166,3 +180,55 @@ class ObservingPageContractTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ReconnectPageContractTests(unittest.TestCase):
+    """The page must treat a lost source as non-live and never self-restart."""
+
+    def setUp(self):
+        self.text = PAGE.read_text(encoding='utf-8')
+
+    def test_every_live_start_carries_an_explicit_trigger(self):
+        self.assertIn("startPreview('button')", self.text)
+        self.assertIn("startPreview('mode_failure')", self.text)
+        self.assertIn("startPreview('mode_switch')", self.text)
+        self.assertIn("startPreview('back_to_live')", self.text)
+        self.assertIn('trigger', self.text)
+        self.assertIn("previewEvent('start_request', {trigger})", self.text)
+        # A raw event object must never reach the trigger field.
+        self.assertNotIn("addEventListener('click', startPreview)", self.text)
+        self.assertNotIn('startPreview()', self.text)
+
+    def test_sustained_stall_stops_and_requires_an_explicit_start(self):
+        start = self.text.index('  function updateSourceNotice(meta) {')
+        end = self.text.index('  function markFrameStopped(', start)
+        block = self.text[start:end]
+        self.assertIn("source === 'stalled'", block)
+        self.assertIn('clearLabels();', block)
+        self.assertIn('previewEvent(\'source_lost\'', block)
+        self.assertIn('state.identifyJob || state.switching || state.stillBusy || state.calibrating', block)
+        self.assertIn('if (!busy && !grace && !state.sourceStopPending && overdue >= 2000)', block)
+        self.assertIn('state.stallGraceUntil = Date.now() + 15000', self.text)
+        self.assertIn('const overdue = ageMs - staleAfter;', block)
+        self.assertIn("stopPreview(true, '相机新帧中断", block)
+        self.assertNotIn('startPreview(', block)
+
+    def test_header_pill_reports_observed_loss_not_retained_object(self):
+        self.assertIn('function renderConnectionPill(opened)', self.text)
+        self.assertIn("state.connectionLost", self.text)
+        self.assertIn("'相机无新帧 · 需重新开始'", self.text)
+        start = self.text.index('  function updateSourceNotice(meta) {')
+        end = self.text.index('  function markFrameStopped(', start)
+        block = self.text[start:end]
+        self.assertIn('state.connectionLost = true', block)
+        self.assertIn('renderConnectionPill(', block)
+        # Only an explicit start clears it.
+        self.assertIn('state.connectionLost = false', self.text)
+        reset = self.text.index('state.sourceLostAt = null; state.sourceStopPending = false; state.connectionLost = false;')
+        self.assertLess(self.text.index('async function startPreview('), reset)
+
+    def test_reconnect_errors_are_reported_as_non_live(self):
+        self.assertIn('camera_reconnected', self.text)
+        self.assertIn('camera_disconnected', self.text)
+        self.assertIn('相机已断开或重新连接', self.text)
+        self.assertIn('device_open', self.text)

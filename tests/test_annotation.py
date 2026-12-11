@@ -85,7 +85,14 @@ class AnnotationTests(unittest.TestCase):
         self.assertNotEqual(geometry_id, resized_id)
         rotated_id, _ = annotation.geometry_binding(base, 271.0, False)
         self.assertNotEqual(geometry_id, rotated_id)
-        other_wcs = dict(self.wcs, CRVAL1=self.wcs['CRVAL1'] + 0.01)
+        # Tracking moves the provider WCS centre (CRVAL) continuously; the
+        # calibration must survive that because pointing is guarded
+        # separately.  A changed plate scale/orientation must still stale it.
+        tracked_wcs = dict(self.wcs, CRVAL1=self.wcs['CRVAL1'] + 0.01,
+                           CRVAL2=self.wcs['CRVAL2'] + 0.01)
+        self.assertEqual(first_cal,
+                         annotation.geometry_calibration_digest(geometry, tracked_wcs))
+        other_wcs = dict(self.wcs, CD1_1=self.wcs['CD1_1'] * 1.001)
         self.assertNotEqual(first_cal, annotation.geometry_calibration_digest(geometry, other_wcs))
 
     def test_angular_separation_is_small_for_close_targets(self):
