@@ -24,6 +24,8 @@ ScopeSidecar started as a personal experiment to make this process simpler, fast
 - Manual telescope movement with press-and-hold controls
 - Plate solving and celestial object identification
 - Live celestial object annotations
+- Honest source status (live / waiting / stalled) instead of presenting a stale frame as current
+- Safe camera reconnects: a lost camera ends the preview session and never resumes automatically
 - Browser-based access from computers, tablets, and smartphones
 - Local operation without requiring an internet connection
 
@@ -31,9 +33,11 @@ ScopeSidecar started as a personal experiment to make this process simpler, fast
 
 ScopeSidecar is currently an experimental MVP.
 
-Desktop simulator and physical iPhone browser testing have been completed. Further validation under real observing conditions and with physical telescope mounts is in progress.
+It has been validated with a ZWO ASI585MC camera through SharpCap, a linked Sky Simulator mount, and a physical iPhone in Safari: Live View, exposure/gain/stretch control, 2×2 and full-resolution modes, high-resolution stills, manual mount movement with stop and lease safety, plate solving, and live object labels.
 
-The project prioritizes simplicity, responsiveness, and practical observing needs over feature completeness.
+Validation under real observing conditions is still in progress. Real star fields and real telescope mounts have not yet been accepted, and mount movement remains allowlisted to the specifically verified simulator.
+
+The project prioritizes simplicity, responsiveness, and practical observing needs over feature completeness. Development history is recorded in [CHANGELOG.md](CHANGELOG.md).
 
 ## Getting Started
 
