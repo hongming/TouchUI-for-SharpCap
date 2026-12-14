@@ -201,6 +201,7 @@
     box-shadow:var(--shadow); }
   .toast.bad { border-color:var(--bad-line); color:var(--danger); }
   .toast.ok { border-color:var(--ok-line); color:var(--ok); }
+  .toast.warn { border-color:var(--warn-line); color:var(--amber); }
   .diag { padding:13px; color:var(--muted); font-size:11px; line-height:1.55; }
   .diag summary { cursor:pointer; color:var(--muted); }
   .diag pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; font-size:10px; }
@@ -338,7 +339,7 @@
           </div>
           <div class="stretch-grid">
             <div class="control">
-              <div class="control-head"><span>黑场</span><strong id="blackRead">—</strong></div>
+              <div class="control-head"><span>黑点</span><strong id="blackRead">—</strong></div>
               <input id="blackRange" type="range" min="0" max="1" step="0.01">
             </div>
             <div class="control">
@@ -346,7 +347,7 @@
               <input id="midRange" type="range" min="0" max="1" step="0.01">
             </div>
             <div class="control">
-              <div class="control-head"><span>白场</span><strong id="whiteRead">—</strong></div>
+              <div class="control-head"><span>白点</span><strong id="whiteRead">—</strong></div>
               <input id="whiteRange" type="range" min="0" max="1" step="0.01">
             </div>
           </div>
@@ -397,12 +398,13 @@
 
         <div class="section">
           <div class="search-row">
-            <input id="catalogSearch" placeholder="搜索 M42、Vega、NGC…">
+            <input id="catalogSearch" placeholder="搜索 M42、NGC 7000、Vega、HIP…">
             <button id="catalogSearchBtn" class="btn">搜索</button>
             <select id="catalogKind">
               <option value="">全部类型</option>
-              <option value="deep-sky">深空天体</option>
-              <option value="star">恒星</option>
+              <option value="messier">梅西耶（M）</option>
+              <option value="deep-sky">深空（OpenNGC）</option>
+              <option value="star">恒星（Hipparcos）</option>
             </select>
             <button id="catalogFieldBtn" class="btn safe">本视野目标</button>
           </div>
@@ -1653,7 +1655,7 @@
       refreshMountUntilSettled();
     } catch (error) {
       const hint = error.code === 'tracking_required'
-        ? '请在 SharpCap 中先开启 Tracking；本页不会自动改 Tracking。' : error.message;
+        ? '请先开启 Tracking 再 GoTo；本页不会自动改 Tracking。' : error.message;
       $('sharpcapNote').textContent = '同步失败：' + hint;
       toast('同步失败：' + hint, 'bad');
     }
@@ -1736,8 +1738,11 @@
     }
     const label = (target.name || target.id) + ' · RA ' + fmt(raHours, 4) +
       'h · Dec ' + fmt(dec, 3) + '°';
-    if (!window.confirm('GoTo ' + label +
-                        '？\n\n底座必须在允许列表且 Tracking=true；本页不会自动改 Tracking。')) {
+    const mountState = state.mount && state.mount.selected && state.mount.state;
+    if (!mountState || !mountState.tracking) {
+      const message = '请先开启 Tracking 再 GoTo';
+      $('targetInfo').textContent = message;
+      toast(message, 'warn');
       return;
     }
     let job = null;
@@ -1763,7 +1768,7 @@
       pollGoto(job, label);
     } catch (error) {
       const hint = error.code === 'tracking_required'
-        ? '请在 SharpCap 中先开启 Tracking；本页不会自动改 Tracking。' : error.message;
+        ? '请先开启 Tracking 再 GoTo；本页不会自动改 Tracking。' : error.message;
       $('targetInfo').textContent = 'GoTo 失败：' + hint;
       toast('GoTo 失败：' + hint, 'bad');
     }
@@ -3063,7 +3068,7 @@
     $('targetInfo').innerHTML = `<strong>${esc(target.name || target.id)}</strong>` +
       `${esc(target.type || 'unknown')} · J2000 ${fmt(target.ra_deg, 4)}°, ${fmt(target.dec_deg, 4)}°<br>` +
       `像素 ${fmt(p.x, 1)}, ${fmt(p.y, 1)} · ${target.inside ? '在本帧内' : '在本帧外（不显示标签）'}<br>` +
-      `来源：${esc(target.source || 'local mini catalog')}`;
+      `来源：${esc(target.source || '本地星表')}`;
     render();
   }
 

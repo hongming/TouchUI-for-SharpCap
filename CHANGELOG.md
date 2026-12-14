@@ -83,3 +83,11 @@
 - **Tracking 控制**：两个页面的底座面板新增显式、带确认的 Tracking 按钮（开启/关闭）。新增 `mount.tracking.set`：仅允许白名单模拟器、驱动支持 `CanSetTracking` 且底座空闲（无 jog/任务、非 slewing）时执行；写入后校验回读。GoTo、Sync、Stop、jog 仍不会自动改变 Tracking。
 - **验证**：Mac 243 项、Windows 239 项测试通过；Test Camera + ASCOM OmniSim 现场验证解析并同步、目录 GoTo、深空标注开关、短码真实 Chromium 登录、两页面 Tracking 按钮关闭/开启与状态同步；Windows 桌面双击一键启动冷启动通过，Bridge ping 正常（protocol 0.2），Gateway build `control-panel-20261214b`，adapter build `sharpcap-features-20261214d`。
 - **边界**：真实 ASI585 本轮未重新验收；真实 iOptron、真实星场、真实星场人工签字、慢速真实底座上的 GoTo 中途取消仍待现场；SharpCap 菜单动作未加入。
+
+
+## 2026-12-15 — 静态星表、控制页整理与“拍摄一张”
+
+- **静态星表**：110 个梅西耶天体单独成表（M102 采用 NGC 5866 并注明争议）、13,262 个非梅西耶 OpenNGC 深空天体、118,218 个 Hipparcos 恒星（J1991.25 位置按自行推算到 J2000），并保留常用亮星名称映射。数据文件随仓库保存于 `bridge/catalog_data/`，含 OpenNGC CC BY-SA 4.0 许可与来源/重建说明；不调用 SharpCap 私有 API。`catalog.query` 新增 `messier` 类型，Gateway 在本地延迟加载并处理查询；搜索改为字段边界感知，数字查询按独立编号匹配（例如 Messier 输入 `42` 只返回 `M42`）。
+- **暗夜与控制页交互**：`/control` 与 `/observing` 移除 GoTo 二次确认框；Tracking 未开启时点击 GoTo 仅提示“请先开启 Tracking 再 GoTo”且不发送底座命令，Tracking 已开启时直接执行。控制页主题切换与状态胶囊改为随页面滚动，停止移动改为右上角固定圆形急停；目标查询前置、深空标注提升为主按钮，显示拉伸与 Binning 折叠；移除主视图重复说明文字，空提示自动隐藏，卡片标题与按钮精简；显示拉伸标签改为“黑点/中间调/白点”。
+- **一键拍摄**：`/control` 左下角新增固定圆形按钮“拍摄一张”，调用 SharpCap 公开 `DisplayStretch.SaveAsViewed()` 触发原生“Save image exactly as shown”；保存文件夹、日期/时间子目录与文件名完全沿用 SharpCap 自身捕获设置，不修改相机、曝光或底座状态。
+- **验证**：Mac 与 Windows 各 257 项测试通过；Windows Test Camera 现场验证静态星表、GoTo 交互、控制页布局及 SharpCap 原生拍摄文件生成。

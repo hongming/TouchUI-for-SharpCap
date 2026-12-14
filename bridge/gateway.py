@@ -15,16 +15,17 @@ from urllib.parse import urlsplit
 from bridge.annotation import normalise_targets
 from bridge.core import MAX_REQUEST, BridgeError
 from bridge.config import load_token, token_matches
+from bridge.catalog import query as catalog_query
 from bridge.stream import LatestFrames, bridge_capture, frame_age_ms
 
 # Report a build marker from the running process: disk hashes alone do not
 # prove which handler code an already-started Gateway loaded.
-GATEWAY_BUILD = 'control-panel-20261214b'
+GATEWAY_BUILD = 'control-panel-20261214c'
 GATEWAY_FEATURES = ['shared-producer', 'nonblocking-admission', 'unique-preview-path',
                     'stale-frame-invalidation', 'same-frame-annotation-frame',
                     'annotation-browser-page', 'observing-panel', 'preview-session',
                     'calibrated-stable-geometry-overlay', 'mount-jog-lease',
-                    'mini-catalog-query', 'session-ownership', 'targeted-idle-stop',
+                    'static-catalog', 'session-ownership', 'targeted-idle-stop',
                     'configurable-preview-schema', 'preview-stage-timings',
                     'explicit-viewing-modes', 'full-resolution-still', 'linked-sky-simulator',
                     'full-frame-binning-area', 'source-presentation-identity',
@@ -575,6 +576,25 @@ def handler_for(token, bridge_port, frames=None, artifact_directory=None, events
                     return self.reply(401, {'error': 'Unauthorized'})
             except (ValueError, UnicodeError):
                 return self.reply(400, {'error': 'Invalid JSON'})
+            if request.get('command') == 'catalog.query':
+                # The static catalog is local to the Gateway.  Serving it
+                # here keeps Hipparcos/OpenNGC loading and search out of the
+                # SharpCap adapter process.
+                request_id = request.get('id')
+                try:
+                    params = request.get('params', {})
+                    if not isinstance(params, dict):
+                        raise BridgeError('invalid_params', 'params must be an object')
+                    result = catalog_query(params)
+                    response = {'id': request_id, 'ok': True, 'result': result}
+                except BridgeError as error:
+                    response = {'id': request_id, 'ok': False,
+                                'error': {'code': error.code, 'message': str(error)}}
+                except Exception:
+                    response = {'id': request_id, 'ok': False,
+                                'error': {'code': 'backend_error',
+                                          'message': 'Backend operation failed; inspect local console'}}
+                return self.reply(200, response)
             try:
                 # A 4K preview frame can occupy the SharpCap dispatch queue
                 # briefly; control commands get a longer budget than snapshots.

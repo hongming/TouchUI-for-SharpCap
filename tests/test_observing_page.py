@@ -205,6 +205,14 @@ class ObservingPageContractTests(unittest.TestCase):
         self.assertLess(block.index('await runSharpcapSolve()'),
                         block.index("cmd('sharpcap.annotation.start'"))
         self.assertIn('window.confirm', self.text)
+        start = self.text.index('async function gotoSelectedTarget()')
+        end = self.text.index('function pollGoto(', start)
+        goto_block = self.text[start:end]
+        self.assertNotIn('window.confirm', goto_block)
+        self.assertIn('请先开启 Tracking 再 GoTo', goto_block)
+        self.assertIn('mountState.tracking', goto_block)
+        self.assertLess(goto_block.index('mountState.tracking'),
+                        goto_block.index("cmd('mount.goto'"))
         self.assertIn('Tracking=true', self.text)
         self.assertNotIn('SetTracking', self.text)
         self.assertEqual(self.text.count("cmd('mount.tracking.set'"), 1)
@@ -221,6 +229,12 @@ class ObservingPageContractTests(unittest.TestCase):
                            self.text.index('function renderMount(')]
         self.assertIn('m.can_set_tracking', render)
         self.assertIn('state.trackingBusy', render)
+
+    def test_stretch_labels_use_familiar_names(self):
+        for label in ('>黑点<', '>中间调<', '>白点<'):
+            self.assertIn(label, self.text)
+        for old in ('>黑场<', '>中场<', '>白场<'):
+            self.assertNotIn(old, self.text)
 
     def test_side_panel_scrolls_without_stretching_the_page(self):
         self.assertIn('position:sticky', self.text)

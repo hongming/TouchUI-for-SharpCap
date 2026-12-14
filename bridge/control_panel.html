@@ -39,6 +39,9 @@
     --warn-line: rgba(255,209,102,.42);
     --stop-soft: rgba(255,115,115,.14);
     --stop-line: rgba(255,115,115,.5);
+    --capture-bg: rgba(16,72,100,.94);
+    --capture-fg: #eaf8ff;
+    --capture-line: rgba(121,215,255,.7);
   }
   :root[data-theme="light"] {
     color-scheme: light;
@@ -74,6 +77,9 @@
     --warn-line: rgba(148,98,0,.35);
     --stop-soft: rgba(180,35,42,.1);
     --stop-line: rgba(180,35,42,.4);
+    --capture-bg: #0a6f9e;
+    --capture-fg: #fff;
+    --capture-line: #0a6f9e;
   }
   * { box-sizing: border-box; }
   html, body { min-height: 100%; }
@@ -83,7 +89,7 @@
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", sans-serif;
     -webkit-text-size-adjust: 100%;
-    padding-bottom: calc(8px + env(safe-area-inset-bottom));
+    padding-bottom: calc(84px + env(safe-area-inset-bottom));
   }
   [hidden] { display: none !important; }
   button, input, select { font: inherit; }
@@ -120,17 +126,13 @@
   .login-error { color: var(--danger); font-size: 13px; min-height: 18px; margin: 10px 0 0; }
 
   .top {
-    position: sticky;
-    top: 0;
-    z-index: 10;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    grid-template-columns: minmax(64px, 1fr) auto minmax(64px, 1fr);
     align-items: center;
     gap: 10px;
-    padding: 6px 14px;
-    background: var(--top-bg);
-    backdrop-filter: blur(10px);
-    border-bottom: 1px solid var(--line);
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 8px 10px 0;
   }
   .pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; min-width: 0; }
   .theme-btn {
@@ -157,17 +159,59 @@
   .pill.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
   .pill.warn::before { background: var(--warn); }
   .header-stop {
-    justify-self: end;
-    min-height: 44px;
-    padding: 9px 16px;
-    border-radius: 12px;
-    border: 1px solid var(--stop-line);
+    position: fixed;
+    top: calc(8px + env(safe-area-inset-top));
+    right: calc(10px + env(safe-area-inset-right));
+    z-index: 20;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    width: 64px;
+    height: 64px;
+    min-height: 64px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid var(--stop-line);
     background: var(--stop-bg);
     color: var(--stop-fg);
-    font-size: 14px;
-    font-weight: 700;
-    white-space: nowrap;
+    font-size: 12px;
+    line-height: 1.15;
+    font-weight: 800;
+    letter-spacing: .04em;
+    white-space: normal;
+    box-shadow: 0 6px 18px rgba(0,0,0,.38);
+    touch-action: manipulation;
   }
+  .header-stop:active { transform: scale(.96); }
+  .quick-capture {
+    position: fixed;
+    left: calc(10px + env(safe-area-inset-left));
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    z-index: 20;
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    width: 64px;
+    height: 64px;
+    min-height: 64px;
+    padding: 0;
+    border-radius: 50%;
+    border: 2px solid var(--capture-line);
+    background: var(--capture-bg);
+    color: var(--capture-fg);
+    font-size: 12px;
+    line-height: 1.15;
+    font-weight: 800;
+    letter-spacing: .04em;
+    white-space: normal;
+    box-shadow: 0 6px 18px rgba(0,0,0,.38);
+    touch-action: manipulation;
+  }
+  .quick-capture:active { transform: scale(.96); }
 
   .layout {
     display: grid;
@@ -335,6 +379,7 @@
     font-size: 13px;
   }
   .notice { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 10px 0 0; }
+  .notice:empty, .results:empty { display: none; }
   .warn-text { color: var(--warn); }
   .bad-text { color: var(--danger); }
 
@@ -352,6 +397,29 @@
   .result .meta { color: var(--muted); font-size: 11px; margin-top: 3px; }
   .empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
 
+  details.fold-card { padding: 0; }
+  details.fold-card > summary {
+    display: flex; align-items: baseline; gap: 8px; cursor: pointer;
+    padding: 12px; color: var(--muted); font-size: 12px; font-weight: 600;
+    letter-spacing: .12em; list-style: none;
+  }
+  details.fold-card > summary::-webkit-details-marker { display: none; }
+  details.fold-card > summary span { flex: 1; }
+  details.fold-card > summary strong { color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: 0; font-variant-numeric: tabular-nums; }
+  details.fold-card > summary::after,
+  details.subsection > summary::after { content: "▾"; color: var(--muted); font-size: 11px; }
+  details.fold-card[open] > summary::after,
+  details.subsection[open] > summary::after { content: "▴"; }
+  .fold-body { padding: 0 12px 12px; }
+  details.subsection { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
+  details.subsection > summary {
+    display: flex; align-items: baseline; gap: 8px; cursor: pointer;
+    color: var(--muted); font-size: 12px; font-weight: 600; list-style: none;
+  }
+  details.subsection > summary::-webkit-details-marker { display: none; }
+  details.subsection > summary span { flex: 1; }
+  details.subsection > summary strong { color: var(--text); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .subsection-body { padding-top: 10px; }
   details.diag { padding: 0; }
   details.diag summary { cursor: pointer; padding: 14px; color: var(--muted); font-size: 12px; }
   details.diag pre {
@@ -374,6 +442,7 @@
     color: var(--text);
     font-size: 13px;
     box-shadow: var(--shadow);
+    pointer-events: none;
   }
   .toast.ok { border-color: var(--ok-line); }
   .toast.bad { border-color: var(--bad-line); }
@@ -392,16 +461,15 @@
     .layout { display: flex; flex-direction: column; align-items: stretch; max-width: none; padding: 10px; gap: 10px; }
     .column { display: contents; }
     .area-mount { order: 1; }
-    .area-camera { order: 2; }
-    .area-display { order: 3; }
-    .area-features { order: 4; }
-    .area-catalog { order: 5; }
+    .area-catalog { order: 2; }
+    .area-features { order: 3; }
+    .area-camera { order: 4; }
+    .area-display { order: 5; }
     .area-diag { order: 6; }
     .card { padding: 12px; }
-    .top { grid-template-columns: auto 1fr auto; padding: 8px 10px; }
+    .top { grid-template-columns: minmax(64px, 1fr) auto minmax(64px, 1fr); padding: 8px 78px 0 10px; }
     .theme-btn { grid-column: 1; grid-row: 1; }
     .pills { grid-column: 1 / -1; grid-row: 2; justify-content: center; }
-    .header-stop { grid-column: 3; grid-row: 1; }
     .stretch-grid { grid-template-columns: 1fr; }
   }
 </style>
@@ -422,12 +490,11 @@
 <section id="login" class="login">
   <div class="login-card">
     <h1>控制台</h1>
-    <p>大按钮与滑块控制 SharpCap 当前相机和底座。此页不传输图像；实时画面在 SharpCap；解析、深空标注、解析并同步和 GoTo 按钮直接调用 SharpCap。</p>
+    <p>无图控制 · 实时画面在 SharpCap · 不传输图像</p>
     <input id="tokenInput" type="password" autocomplete="off" autocapitalize="off"
            spellcheck="false" placeholder="输入 6 位数字短码或完整 token" inputmode="numeric" aria-label="Bridge 短码或 token">
     <button id="connectBtn" class="btn primary big" type="button">连接</button>
     <p id="loginError" class="login-error" hidden></p>
-    <p class="notice">6 位短码由启动器显示；短码或完整 token 都只在当前页面内存中使用，不写入 URL、日志或浏览器存储。</p>
   </div>
 </section>
 
@@ -439,13 +506,13 @@
       <span id="cameraPill" class="pill">相机未知</span>
       <span id="mountPill" class="pill">底座未知</span>
     </div>
-    <button id="headerStop" class="header-stop" type="button">停止移动</button>
+    <button id="headerStop" class="header-stop" type="button" aria-label="停止移动和 GoTo" title="停止移动 / GoTo"><span>停止</span><span>移动</span></button>
   </header>
 
   <main class="layout">
     <div class="column col-mount">
       <section class="card area-mount">
-        <h2>底座控制</h2>
+        <h2>底座</h2>
         <div class="mount-head">
           <div>
             <div id="mountName" class="mount-name">未选择底座</div>
@@ -469,41 +536,41 @@
           <button class="jog blank" tabindex="-1" type="button"></button>
         </div>
         <div class="jog-state"><span>移动状态</span><strong id="jogState">未移动</strong></div>
-        <p class="notice">按住方向键移动，松开即停；失焦、后台或断网自动停止。不在允许列表时不能移动；Tracking 只通过上方按钮显式切换，不会被移动或停止操作自动改变。</p>
         <p id="mountNote" class="notice"></p>
       </section>
 
-      <section class="card area-display">
-        <h2>显示拉伸 <strong id="displayRead">—</strong></h2>
-        <div class="stretch-grid">
-          <div class="stretch-item">
-            <div class="control-head"><span>黑场</span><strong id="blackRead">—</strong></div>
-            <input id="blackRange" type="range" min="0" max="1" step="0.01" aria-label="显示黑场">
+      <details class="card area-display fold-card">
+        <summary><span>显示拉伸</span><strong id="displayRead">—</strong></summary>
+        <div class="fold-body">
+          <div class="stretch-grid">
+            <div class="stretch-item">
+              <div class="control-head"><span>黑点</span><strong id="blackRead">—</strong></div>
+              <input id="blackRange" type="range" min="0" max="1" step="0.01" aria-label="显示黑点">
+            </div>
+            <div class="stretch-item">
+              <div class="control-head"><span>中间调</span><strong id="midRead">—</strong></div>
+              <input id="midRange" type="range" min="0" max="1" step="0.01" aria-label="显示中间调">
+            </div>
+            <div class="stretch-item">
+              <div class="control-head"><span>白点</span><strong id="whiteRead">—</strong></div>
+              <input id="whiteRange" type="range" min="0" max="1" step="0.01" aria-label="显示白点">
+            </div>
           </div>
-          <div class="stretch-item">
-            <div class="control-head"><span>中场</span><strong id="midRead">—</strong></div>
-            <input id="midRange" type="range" min="0" max="1" step="0.01" aria-label="显示中场">
-          </div>
-          <div class="stretch-item">
-            <div class="control-head"><span>白场</span><strong id="whiteRead">—</strong></div>
-            <input id="whiteRange" type="range" min="0" max="1" step="0.01" aria-label="显示白场">
+          <label class="status-row" style="margin-top:10px">
+            <span class="readback">启用拉伸</span>
+            <input id="stretchEnabled" type="checkbox" style="width:40px;height:40px;accent-color:var(--accent)">
+          </label>
+          <div class="btn-row">
+            <button id="autoStretch" class="btn safe" type="button">自动拉伸</button>
+            <button id="resetStretch" class="btn" type="button">恢复默认</button>
           </div>
         </div>
-        <label class="status-row" style="margin-top:10px">
-          <span class="readback">启用拉伸</span>
-          <input id="stretchEnabled" type="checkbox" style="width:40px;height:40px;accent-color:var(--accent)">
-        </label>
-        <div class="btn-row">
-          <button id="autoStretch" class="btn safe" type="button">自动拉伸</button>
-          <button id="resetStretch" class="btn" type="button">恢复默认</button>
-        </div>
-        <p class="notice">拉伸只作用于 SharpCap 显示，不改采集参数。</p>
-      </section>
+      </details>
     </div>
 
     <div class="column col-camera">
       <section class="card area-camera">
-        <h2>相机参数</h2>
+        <h2>相机</h2>
         <div class="status-row">
           <span id="cameraName" class="value">—</span>
           <span id="cameraState" class="pill">—</span>
@@ -528,16 +595,15 @@
           <div id="gainPresets" class="presets" aria-label="增益预设"></div>
         </div>
 
-        <p class="notice">滑块松手即写入 SharpCap；数字框回车或离开即写入，无需再点确认。</p>
-
-        <div class="section">
-          <div class="control-head"><span>Binning</span><strong id="binningRead">—</strong></div>
-          <div class="slider-row">
-            <select id="binningSelect" aria-label="Binning"></select>
-            <button id="binningApply" class="btn" type="button">应用</button>
+        <details class="subsection">
+          <summary><span>Binning</span><strong id="binningRead">—</strong></summary>
+          <div class="subsection-body">
+            <div class="slider-row">
+              <select id="binningSelect" aria-label="Binning"></select>
+              <button id="binningApply" class="btn" type="button">应用</button>
+            </div>
           </div>
-          <p class="notice">Binning 可能保留 SharpCap 当前采集区域；如 SharpCap 画面被裁切，请在 SharpCap 中恢复全幅。</p>
-        </div>
+        </details>
 
         <p id="cameraNote" class="notice"></p>
       </section>
@@ -545,47 +611,51 @@
     </div>
 
     <div class="column col-feature">
-      <section class="card area-features">
-        <h2>SharpCap 功能</h2>
-        <p class="notice">解析、深空标注和同步直接调用 SharpCap；结果与标注显示在 SharpCap 画面。本页只发命令，不传图像。</p>
-        <div id="sharpcapStatus" class="readback">读取中…</div>
-        <div class="btn-row">
-          <button id="solveBtn" class="btn primary" type="button" disabled>解析</button>
-          <button id="annotateBtn" class="btn" type="button" disabled>深空标注</button>
-        </div>
-        <div class="btn-row">
-          <button id="solveSyncBtn" class="btn warn" type="button" disabled>解析并同步</button>
-        </div>
-        <p id="solveNote" class="notice">解析调用 SharpCap 当前画面；同步/GoTo 仅在已验证底座且 Tracking=true 时执行，不会自动改 Tracking。</p>
-      </section>
-
       <section class="card area-catalog">
-        <h2>目标查询</h2>
+        <h2>目标</h2>
         <div class="slider-row">
-          <input id="catalogSearch" type="search" placeholder="搜索 M42、Vega、NGC…" aria-label="星表搜索">
+          <input id="catalogSearch" type="search" placeholder="搜索 M42 / NGC 7000 / Vega" aria-label="星表搜索">
           <select id="catalogKind" aria-label="目标类型">
             <option value="">全部</option>
-            <option value="deep-sky">深空</option>
-            <option value="star">恒星</option>
+            <option value="messier">梅西耶（M）</option>
+            <option value="deep-sky">深空（OpenNGC）</option>
+            <option value="star">恒星（Hipparcos）</option>
           </select>
         </div>
         <div class="btn-row">
-          <button id="catalogSearchBtn" class="btn" type="button">搜索本地星表</button>
+          <button id="catalogSearchBtn" class="btn" type="button">搜索</button>
         </div>
-        <div id="catalogResults" class="results"><div class="empty">输入名称查询；本页不依赖画面。</div></div>
+        <div id="catalogResults" class="results"></div>
         <div class="btn-row">
           <button id="gotoSelected" class="btn warn" type="button" disabled>GoTo 选中目标</button>
         </div>
-        <p id="targetInfo" class="notice">先点击星表结果，再 GoTo；需要已验证底座且 Tracking=true，不会自动改 Tracking。</p>
+        <p id="targetInfo" class="notice"></p>
+      </section>
+
+      <section class="card area-features">
+        <h2>SharpCap</h2>
+        <div id="sharpcapStatus" class="readback">读取中…</div>
+        <div class="btn-row">
+          <button id="annotateBtn" class="btn primary" type="button" disabled>深空标注</button>
+          <button id="solveSyncBtn" class="btn warn" type="button" disabled>解析并同步</button>
+        </div>
+        <div class="btn-row">
+          <button id="solveBtn" class="btn" type="button" disabled>解析</button>
+        </div>
+        <p id="solveNote" class="notice"></p>
       </section>
 
       <details class="card diag area-diag">
-        <summary>诊断（默认折叠）</summary>
+        <summary>诊断</summary>
         <pre id="diagText">—</pre>
       </details>
     </div>
   </main>
 
+  <button id="captureBtn" class="quick-capture" type="button"
+          aria-label="拍摄一张并保存当前显示画面" title="保存当前显示画面（含显示拉伸）">
+    <span id="captureText1">拍摄</span><span id="captureText2">一张</span>
+  </button>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </section>
 
@@ -611,25 +681,6 @@
 
   applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
 
-  const mobileLayout = window.matchMedia('(max-width: 699px)');
-  function syncMobileOrder() {
-    const display = document.querySelector('.area-display');
-    const camera = document.querySelector('.area-camera');
-    const mountColumn = document.querySelector('.col-mount');
-    const cameraColumn = document.querySelector('.col-camera');
-    if (!display || !camera || !mountColumn || !cameraColumn) return;
-    if (mobileLayout.matches) {
-      if (display.parentElement !== cameraColumn) {
-        cameraColumn.insertBefore(display, camera.nextElementSibling);
-      }
-    } else if (display.parentElement !== mountColumn) {
-      mountColumn.appendChild(display);
-    }
-  }
-  syncMobileOrder();
-  if (mobileLayout.addEventListener) mobileLayout.addEventListener('change', syncMobileOrder);
-  else if (mobileLayout.addListener) mobileLayout.addListener(syncMobileOrder);
-
   const state = {
     token: '', connected: false,
     camera: null, mount: null, display: null, rates: [],
@@ -642,7 +693,7 @@
     binningKey: '', toastTimer: null,
     sharpcap: null, solveJob: null, solveResult: null,
     gotoJob: null, selectedTarget: null, annotationPoll: null,
-    trackingBusy: false
+    trackingBusy: false, captureBusy: false
   };
 
   const finite = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -722,6 +773,7 @@
   function authLost() {
     state.connected = false;
     state.token = '';
+    state.captureBusy = false;
     state.solveJob = null;
     state.gotoJob = null;
     stopMotion(false).catch(() => {});
@@ -753,16 +805,21 @@
     $('solveSyncBtn').disabled = !connected || !opened || !mountAllowed || busy;
     $('gotoSelected').disabled = !connected || !state.selectedTarget ||
       !mountAllowed || Boolean(state.gotoJob);
+    const mountBusy = Boolean(state.jog || state.jogStarting || state.gotoJob ||
+      (state.mount && state.mount.state && state.mount.state.slewing));
+    $('captureBtn').disabled = !connected || !opened ||
+      Boolean(state.camera && state.camera.capturing) ||
+      Boolean(state.captureBusy) || mountBusy;
   }
 
   function sharpcapFailureText(status) {
     const failure = String((status && status.failure) || '');
     const lower = failure.toLowerCase();
     if (lower.includes('too far from mount position')) {
-      return '解析成功，但底座指向与解析位置相差太远；请先“解析并同步”底座。';
+      return '指向偏差过大，请先解析并同步';
     }
     if (lower.includes('no plate solving information')) {
-      return 'SharpCap 尚无解析信息；请先点“解析”，待 SharpCap 完成解析后再点“深空标注”。';
+      return '尚无解析信息，请先解析';
     }
     return failure;
   }
@@ -771,13 +828,13 @@
     state.sharpcap = status || null;
     const el = $('sharpcapStatus');
     if (!status) {
-      el.textContent = 'SharpCap 功能状态未知';
+      el.textContent = '状态未知';
     } else if (!status.available) {
-      el.textContent = 'SharpCap 深空标注接口不可用';
+      el.textContent = '深空标注不可用';
     } else {
-      let text = status.has_plate_solve_info ? 'SharpCap 已解析' : 'SharpCap 待解析';
+      let text = status.has_plate_solve_info ? '已解析' : '待解析';
       if (typeof status.active === 'boolean') {
-        text += status.active ? ' · 标注窗口已打开' : ' · 标注窗口未打开';
+        text += status.active ? ' · 标注已打开' : ' · 标注未打开';
       }
       if (status.describe) text += ' · ' + status.describe;
       else if (status.failure) text += ' · ' + sharpcapFailureText(status);
@@ -831,13 +888,13 @@
     renderBinning(controls.Binning, opened);
 
     if (!opened) {
-      $('cameraNote').textContent = '相机未打开：曝光、增益和 Binning 不可写；底座控制不受影响。';
-      $('cameraNote').className = 'notice warn-text';
+      $('cameraNote').textContent = '';
+      $('cameraNote').className = 'notice';
     } else if (camera.capturing) {
-      $('cameraNote').textContent = 'SharpCap 正在采集；参数写入可能被拒绝，请先结束采集。';
+      $('cameraNote').textContent = '正在采集：参数可能被拒绝';
       $('cameraNote').className = 'notice warn-text';
     } else {
-      $('cameraNote').textContent = '参数直接写入 SharpCap 当前相机；写入后读回显示。';
+      $('cameraNote').textContent = '';
       $('cameraNote').className = 'notice';
     }
     updateFeatureButtons();
@@ -973,8 +1030,8 @@
     if (!selected) {
       setPill('mountPill', '未连接底座', 'bad');
       $('mountName').textContent = '未选择底座';
-      $('mountState').textContent = '底座状态不可用；相机参数仍可控制。';
-      $('mountNote').textContent = '未连接底座时不能手动移动。请在 SharpCap 中选择并连接底座。';
+      $('mountState').textContent = '—';
+      $('mountNote').textContent = '';
       document.querySelectorAll('.jog').forEach((button) => { button.disabled = true; });
       $('rateSelect').disabled = true;
       const owed = (serverJog && serverJog.state && serverJog.state !== 'idle') ? serverJog : null;
@@ -1006,7 +1063,7 @@
       (m.at_park ? ' · 已 Park' : '');
     $('mountNote').textContent = allowed
       ? ''
-      : (identity.reason || '底座不在允许列表，手动移动已禁用。');
+      : (identity.reason || '底座未允许');
 
     const hasRates = state.rates.length > 0;
     document.querySelectorAll('.jog').forEach((button) => {
@@ -1440,6 +1497,7 @@
       const mountFailed = values.mount && values.mount.error;
       if (cameraFailed && mountFailed) throw values.camera.error;
       state.connected = true;
+      updateFeatureButtons();
       input.value = '';
       $('login').hidden = true;
       $('app').hidden = false;
@@ -1447,7 +1505,7 @@
       if (cameraFailed) toast('相机状态读取失败：' + values.camera.error.message, 'warn');
       if (mountFailed) toast('底座状态读取失败：' + values.mount.error.message, 'warn');
       startPolling();
-      toast('已连接 Bridge；此页不传输图像', 'ok');
+      toast('已连接', 'ok');
     } catch (error) {
       state.token = '';
       $('loginError').hidden = false;
@@ -1457,10 +1515,41 @@
     }
   }
 
+  async function captureViewedImage() {
+    if (state.captureBusy) return;
+    if (!cameraOpened()) { toast('相机未打开', 'bad'); return; }
+    if (state.camera && state.camera.capturing) {
+      toast('正在采集，先结束采集', 'warn');
+      return;
+    }
+    if (state.jog || state.jogStarting || state.gotoJob ||
+        (state.mount && state.mount.state && state.mount.state.slewing)) {
+      toast('底座移动中，等停止后再拍', 'warn');
+      return;
+    }
+    state.captureBusy = true;
+    $('captureBtn').setAttribute('aria-busy', 'true');
+    $('captureText1').textContent = '保存';
+    $('captureText2').textContent = '中…';
+    updateFeatureButtons();
+    try {
+      await cmd('camera.save_viewed', {}, 20000);
+      toast('已拍摄', 'ok');
+    } catch (error) {
+      toast('拍摄失败：' + error.message, 'bad');
+    } finally {
+      state.captureBusy = false;
+      $('captureText1').textContent = '拍摄';
+      $('captureText2').textContent = '一张';
+      $('captureBtn').removeAttribute('aria-busy');
+      updateFeatureButtons();
+    }
+  }
+
   async function catalogSearch() {
     const q = $('catalogSearch').value.trim();
     if (!q) {
-      $('catalogResults').innerHTML = '<div class="empty">输入名称查询；本页不依赖画面。</div>';
+      $('catalogResults').innerHTML = '';
       return;
     }
     const params = {q, limit: 40};
@@ -1479,7 +1568,7 @@
     list.innerHTML = '';
     const targets = (result && result.targets) || [];
     if (!targets.length) {
-      list.innerHTML = '<div class="empty">没有匹配目标。</div>';
+      list.innerHTML = '<div class="empty">无匹配</div>';
       return;
     }
     for (const target of targets) {
@@ -1554,7 +1643,7 @@
     state.solveJob = {state: 'starting'};
     state.solveResult = null;
     updateFeatureButtons();
-    $('solveNote').textContent = '正在请求 SharpCap 解析…';
+    $('solveNote').textContent = '解析中…';
     try {
       const job = await cmd('annotation.identify.start', {}, 20000);
       state.solveJob = job;
@@ -1588,25 +1677,25 @@
             updateFeatureButtons();
             if (status.state === 'succeeded' && status.result && status.result.success) {
               state.solveResult = status.result;
-              $('solveNote').textContent = 'SharpCap 解析成功：' + describeSolve(status.result) + '。';
+              $('solveNote').textContent = '解析：' + describeSolve(status.result);
               toast('解析成功', 'ok');
               resolve(status.result);
             } else {
               const message = status.error ||
                 (status.result && status.result.error_message) || status.state;
-              $('solveNote').textContent = '解析未成功：' + message;
-              toast('解析未成功：' + message, 'bad');
+              $('solveNote').textContent = '未解析：' + message;
+              toast('未解析：' + message, 'bad');
               resolve(null);
             }
             return;
           }
-          $('solveNote').textContent = 'SharpCap 解析中… ' + fmt(status.elapsed_seconds, 1) + 's';
+          $('solveNote').textContent = '解析中… ' + fmt(status.elapsed_seconds, 1) + 's';
         } catch (error) {
           errors += 1;
           if (errors >= 3) {
             state.solveJob = null;
             updateFeatureButtons();
-            $('solveNote').textContent = '解析状态读取失败：' + error.message;
+            $('solveNote').textContent = '状态读取失败：' + error.message;
             resolve(null);
             return;
           }
@@ -1614,7 +1703,7 @@
         if (Date.now() - started > 90000) {
           state.solveJob = null;
           updateFeatureButtons();
-          $('solveNote').textContent = '解析超时；请查看 SharpCap 状态。';
+          $('solveNote').textContent = '解析超时';
           toast('解析超时', 'bad');
           resolve(null);
           return;
@@ -1637,19 +1726,18 @@
     }
     const epoch = String(pos.epoch || 'J2000').toUpperCase().includes('JNOW') ? 'JNOW' : 'J2000';
     const label = 'RA ' + fmt(raHours, 4) + 'h · Dec ' + fmt(dec, 3) + '° · ' + epoch;
-    if (!window.confirm('用本次解析中心同步底座？\n' + label +
-                        '\n\n底座必须在允许列表且 Tracking=true；本页不会自动改 Tracking。')) {
+    if (!window.confirm('用本次解析坐标同步底座？\n' + label + '\n\n需已开启 Tracking')) {
       return;
     }
     try {
-      $('solveNote').textContent = '正在同步底座…';
+      $('solveNote').textContent = '同步中…';
       await cmd('mount.sync', {ra_hours: raHours, dec_deg: dec, epoch}, 20000);
-      $('solveNote').textContent = '解析并同步完成：' + label;
+      $('solveNote').textContent = '已同步：' + label;
       toast('解析并同步完成', 'ok');
       refreshMountUntilSettled();
     } catch (error) {
       const hint = error.code === 'tracking_required'
-        ? '请在 SharpCap 中先开启 Tracking；本页不会自动改 Tracking。' : error.message;
+        ? '请先开启 Tracking 再同步' : error.message;
       $('solveNote').textContent = '同步失败：' + hint;
       toast('同步失败：' + hint, 'bad');
     }
@@ -1662,26 +1750,26 @@
     }
     clearTimeout(state.annotationPoll);
     if (state.sharpcap.active === true) {
-      $('solveNote').textContent = '正在关闭 SharpCap 深空标注窗口…';
+      $('solveNote').textContent = '关闭标注中…';
       try {
         const result = await cmd('sharpcap.annotation.stop', {}, 15000);
         const status = (result && result.status) ? result.status : result;
         if (status) renderSharpcap(status);
-        $('solveNote').textContent = '已关闭 SharpCap 深空标注窗口；再点按钮可重新打开。';
+        $('solveNote').textContent = '深空标注已关闭';
         toast('已关闭 SharpCap 深空标注', 'ok');
       } catch (error) {
-        $('solveNote').textContent = '关闭深空标注失败：' + error.message;
-        toast('关闭深空标注失败：' + error.message, 'bad');
+        $('solveNote').textContent = '关闭标注失败：' + error.message;
+        toast('关闭标注失败：' + error.message, 'bad');
       }
       return;
     }
     // The provider mapping is captured at solve time.  After a sync the old
     // mapping is still relative to the pre-sync mount position, so refresh
     // the solve first; then SharpCap's annotation overlay has current data.
-    $('solveNote').textContent = '深空标注：先刷新 SharpCap 解析…';
+    $('solveNote').textContent = '深空标注：刷新解析…';
     const solved = await runSolve();
     if (!solved) return;
-    $('solveNote').textContent = 'SharpCap 解析已刷新；请求深空标注…';
+    $('solveNote').textContent = '打开深空标注…';
     try {
       const result = await cmd('sharpcap.annotation.start', {mode: 'nearby'}, 45000);
       const status = (result && result.status) ? result.status : result;
@@ -1690,8 +1778,8 @@
         ? '已打开 SharpCap 深空标注窗口' : '已请求 SharpCap 深空标注', 'ok');
       pollAnnotation();
     } catch (error) {
-      $('solveNote').textContent = '深空标注请求失败：' + error.message;
-      toast('深空标注请求失败：' + error.message, 'bad');
+      $('solveNote').textContent = '深空标注失败：' + error.message;
+      toast('深空标注失败：' + error.message, 'bad');
     }
   }
 
@@ -1704,16 +1792,15 @@
         const status = await cmd('sharpcap.annotation.status', {}, 10000);
         renderSharpcap(status);
         if (status.has_plate_solve_info) {
-          const windowNote = status.active === true ? '，深空标注窗口已打开' : '';
-          $('solveNote').textContent = 'SharpCap 已解析' + windowNote +
-            '，标注画面在 SharpCap 更新' +
-            (status.describe ? '：' + status.describe : '。');
+          const windowNote = status.active === true ? ' · 标注已打开' : '';
+          $('solveNote').textContent = '已解析' + windowNote +
+            (status.describe ? ' · ' + status.describe : '');
           return;
         }
         const failure = String(status.failure || '').toLowerCase();
         if (failure.includes('too far from mount position') &&
             Date.now() - started > 10000) {
-          $('solveNote').textContent = 'SharpCap 深空标注：' + sharpcapFailureText(status);
+          $('solveNote').textContent = '深空标注：' + sharpcapFailureText(status);
           return;
         }
       } catch (error) {
@@ -1722,7 +1809,7 @@
       if (Date.now() - started < 30000) {
         state.annotationPoll = setTimeout(tick, 1000);
       } else {
-        $('solveNote').textContent = 'SharpCap 尚未返回解析结果；请查看 SharpCap 画面或日志。';
+        $('solveNote').textContent = '尚未返回解析结果';
       }
     };
     state.annotationPoll = setTimeout(tick, 700);
@@ -1731,7 +1818,7 @@
   function selectTarget(target) {
     state.selectedTarget = target || null;
     if (!target) {
-      $('targetInfo').textContent = '先点击星表结果，再 GoTo；需要已验证底座且 Tracking=true，不会自动改 Tracking。';
+      $('targetInfo').textContent = '';
     } else {
       $('targetInfo').textContent = (target.name || target.id) + ' · ' +
         (target.type || 'unknown') + ' · J2000 ' +
@@ -1751,8 +1838,11 @@
     }
     const label = (target.name || target.id) + ' · RA ' + fmt(raHours, 4) +
       'h · Dec ' + fmt(dec, 3) + '°';
-    if (!window.confirm('GoTo ' + label +
-                        '？\n\n底座必须在允许列表且 Tracking=true；本页不会自动改 Tracking。')) {
+    const mountState = state.mount && state.mount.selected && state.mount.state;
+    if (!mountState || !mountState.tracking) {
+      const message = '请先开启 Tracking 再 GoTo';
+      $('targetInfo').textContent = message;
+      toast(message, 'warn');
       return;
     }
     let job = null;
@@ -1778,7 +1868,7 @@
       pollGoto(job, label);
     } catch (error) {
       const hint = error.code === 'tracking_required'
-        ? '请在 SharpCap 中先开启 Tracking；本页不会自动改 Tracking。' : error.message;
+        ? '请先开启 Tracking 再 GoTo' : error.message;
       $('targetInfo').textContent = 'GoTo 失败：' + hint;
       toast('GoTo 失败：' + hint, 'bad');
     }
@@ -1935,6 +2025,7 @@
     $('trackingBtn').addEventListener('click', toggleTracking);
     $('jogStop').addEventListener('click', () => stopMotion(true));
     $('headerStop').addEventListener('click', () => stopMotion(true));
+    $('captureBtn').addEventListener('click', () => { captureViewedImage(); });
     $('themeBtn').addEventListener('click', () => {
       setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
     });

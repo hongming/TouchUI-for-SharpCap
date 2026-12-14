@@ -24,7 +24,7 @@ PREVIEW_TRIAL_BUDGET = 0
 PREVIEW_TRIAL_CAMERA = None
 # Single delivery marker for this candidate build; exposed by camera.get so a
 # running adapter can be checked against the deployed sources.
-ADAPTER_BUILD = 'sharpcap-features-20261214d'
+ADAPTER_BUILD = 'sharpcap-features-20261215b'
 # A full-resolution still is a single explicitly requested export.  Keep a
 # bounded response so a 4K JPEG cannot turn into an unbounded download.
 STILL_MAX_BYTES = 12 * 1024 * 1024
@@ -199,6 +199,7 @@ class SharpCapAdapter(object):
                                  'camera.mode.start': self.mode.start,
                                  'camera.mode.status': self.mode.status,
                                  'camera.mode.confirm': self.mode.confirm,
+                                 'camera.save_viewed': self.save_viewed,
                                  'preview.still': self.preview_still,
                                  'preview.session.start': self.preview_session_start,
                                  'preview.session.status': self.preview_session_status,
@@ -1283,6 +1284,73 @@ class SharpCapAdapter(object):
             return self.mount.jog_start(params)
         finally:
             self.control_priority.clear()
+
+    def save_viewed(self, params):
+        """Trigger SharpCap's native 'save image exactly as shown' action.
+
+        Calls the public DisplayStretch.SaveAsViewed() method without a path so
+        SharpCap chooses its configured capture folder and filename template.
+        The bridge must not invent or move files: SharpCap's own notification
+        points at the saved file and must remain valid.
+        """
+        if params:
+            raise BridgeError('invalid_params', 'camera.save_viewed takes no parameters')
+        if self.control_priority.is_set():
+            raise BridgeError('busy', 'A manual move is being admitted')
+        if not self.solves.lock.acquire(False):
+            raise BridgeError('busy', 'Preview, control or solve is already active')
+        try:
+            if self.solves.is_active():
+                raise BridgeError('busy', 'Wait for the active solve to finish')
+            if self.identify.is_active():
+                raise BridgeError('busy', 'Wait for the active identification to finish')
+            if not self.preview_lock.acquire(False):
+                raise BridgeError('busy', 'A snapshot export is already active')
+            try:
+                if self.mount.has_active_jog() or self.mount.has_active_task():
+                    raise BridgeError('busy', 'Wait for mount motion to finish before saving')
+                started = time.monotonic()
+
+                def save():
+                    try:
+                        camera = self.camera()
+                    except BridgeError as error:
+                        if error.code == 'no_camera':
+                            raise BridgeError('camera_disconnected', 'No camera selected')
+                        raise
+                    if not bool(getattr(camera, 'IsOpen', True)):
+                        raise BridgeError('camera_disconnected', 'Selected camera is not open')
+                    if bool(getattr(camera, 'Capturing', False)):
+                        raise BridgeError('busy', 'Stop capture before saving a viewed image')
+                    model = getattr(self.application, 'DisplayStretch', None)
+                    save_viewed = getattr(model, 'SaveAsViewed', None)
+                    if not callable(save_viewed):
+                        raise BridgeError('unsupported', 'SharpCap SaveAsViewed is unavailable')
+                    try:
+                        save_viewed()
+                    except Exception as error:
+                        raise BridgeError('save_viewed_failed', str(error))
+                    folder = ''
+                    try:
+                        folder = str(getattr(self.application, 'CaptureFolder', '') or '')
+                    except Exception:
+                        folder = ''
+                    return {'camera': str(camera), 'folder': folder}
+
+                try:
+                    details = self.invoke(save)
+                except BridgeError:
+                    raise
+                except Exception as error:
+                    raise BridgeError('save_viewed_failed', str(error))
+                elapsed_ms = round((time.monotonic() - started) * 1000.0, 1)
+                return {'backend': 'DisplayStretch.SaveAsViewed', 'triggered': True,
+                        'elapsed_ms': elapsed_ms, 'camera': details.get('camera'),
+                        'folder': details.get('folder')}
+            finally:
+                self.preview_lock.release()
+        finally:
+            self.solves.lock.release()
 
     def preview_snapshot(self):
         if self.control_priority.is_set():

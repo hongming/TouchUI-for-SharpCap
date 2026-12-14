@@ -100,6 +100,19 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(json.loads(connection.recv(4096))['error']['code'], 'invalid_json')
         self.assertTrue(self.command('ping')['ok'])
 
+    def test_static_catalog_is_served_locally_by_gateway(self):
+        with patch('bridge.gateway.exchange',
+                   side_effect=AssertionError('catalog query must stay local')):
+            response = self.command('catalog.query',
+                                    {'q': 'M42', 'kinds': ['messier'], 'limit': 5})
+            bad = self.command('catalog.query', {'q': 'M42', 'kinds': ['planet']})
+        self.assertTrue(response['ok'])
+        self.assertEqual([target['id'] for target in response['result']['targets']],
+                         ['M42'])
+        self.assertEqual(response['id'], 'test')
+        self.assertFalse(bad['ok'])
+        self.assertEqual(bad['error']['code'], 'invalid_params')
+
     def test_control_page_is_served_without_image_assets(self):
         url = 'http://127.0.0.1:%s/control' % self.http.server_port
         with urllib.request.urlopen(url) as response:

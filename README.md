@@ -33,12 +33,13 @@ Both pages share the same Light/Dark theme, centered status header, responsive l
 - Browser-based access from computers, tablets and smartphones. Default configuration is loopback-only (`127.0.0.1`); local operation does not require internet access.
 
 ### Control page (`/control`)
-- Large touch controls for exposure, gain, Binning and display stretch (black / mid / white with auto and reset).
+- Large touch controls for exposure, gain, Binning and display stretch (black point / midtone / white point with auto and reset).
+- Fixed bottom-left **拍摄一张** button triggers SharpCap's native **Save image exactly as shown** action (public `DisplayStretch.SaveAsViewed()` API, display stretch included). SharpCap chooses its own capture folder, date/time subfolder and filename (for example `Capture_00001_WithDisplayStretch.png`); the bridge does not create or rename files. It does not change camera or mount settings and is disabled while the camera is closed, capturing, or the mount is moving.
 - Exposure/gain sliders write on release; numeric fields write on Enter or when they lose focus.
 - Mount press-and-hold jog pad with speed selection, release-to-stop, 5 s lease, 750 ms heartbeat, and stop on blur, page hide or network loss. Independent Stop button.
 - Explicit, confirmed **Tracking** button (open/close). GoTo, Sync, Stop and jog never change Tracking on their own.
 - **Solve**, **Deep Sky Annotation** (open/close SharpCap's native annotation window), **Solve + Sync** and catalog **GoTo** selected target.
-- Local mini catalog search, Light/Dark theme, no image transfer.
+- Static local catalog search (110 Messier, OpenNGC deep-sky and 118,218 Hipparcos stars), Light/Dark theme, no image transfer.
 
 ### Observing page (`/observing`)
 - Full-field, low-latency Live View with smooth/high-resolution viewing modes and full-resolution stills.
@@ -48,11 +49,21 @@ Both pages share the same Light/Dark theme, centered status header, responsive l
 - Mount jog pad, catalog and explicit Tracking button; switching Tracking invalidates old calibration labels so they are not shown against a stale pointing state.
 - Four panels/tabs on desktop and mobile: Image, Mount, Target, SharpCap features.
 
+### Static catalog
+
+The local catalog is maintained by the project and queried by the Gateway
+locally, without using the network or private SharpCap APIs. It contains three
+separate catalogs: 110 Messier objects, 13,262 OpenNGC deep-sky objects, and
+118,218 Hipparcos stars (positions propagated from J1991.25 to J2000). Messier,
+deep-sky and star filters are available in both pages. Data sources, licenses
+(OpenNGC CC BY-SA 4.0; ESA Hipparcos via HEASARC) and rebuild steps are in
+[bridge/catalog_data/README.md](bridge/catalog_data/README.md).
+
 ### Safety and authentication
 - A random per-user token is the root secret. The launcher also displays a stable 6-digit short code derived from it with SHA-256. Either the short code or the full token can be entered in the login box.
 - The short code is accepted only from loopback clients and only when a browser `Origin` is loopback (or absent). A Gateway exposed directly to a LAN with `--allow-lan` still requires the full token from non-loopback clients.
 - Credentials stay in page memory; they are not written to the URL, browser storage or logs. Only the Light/Dark theme preference is stored locally.
-- Mount commands are allowlisted to explicitly verified simulator drivers. GoTo and Sync require an allowlisted mount with `Tracking=true` and a second confirmation. The pages never change Tracking automatically; only the explicit Tracking button does, with confirmation, capability and idle checks, and readback verification.
+- Mount commands are allowlisted to explicitly verified simulator drivers. GoTo and Sync require an allowlisted mount with `Tracking=true`. When Tracking is enabled, GoTo runs immediately without a dialog; when Tracking is off, the GoTo button only prompts to enable Tracking first without sending a mount command. Sync and Tracking changes keep their confirmation dialogs. The pages never change Tracking automatically; only the explicit Tracking button does, with confirmation, capability and idle checks, and readback verification.
 - The launcher never stops SharpCap. It stops only the Gateway child process it created itself.
 
 ## Project Status
@@ -141,10 +152,10 @@ python -m pytest -q
 or, without pytest:
 
 ```bat
-python -m unittest discover -s tests -q
+python -m unittest discover -s tests -t tests -q
 ```
 
-At this snapshot: 243 tests pass on macOS and 239 on Windows.
+At this snapshot: 257 tests pass on macOS. Windows tests are run after each deployment to the test host.
 
 ### Safety and current limitations
 

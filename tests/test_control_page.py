@@ -38,6 +38,70 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertNotIn('ScopeSidecar', self.text)
         self.assertNotIn('class="brand"', self.text)
 
+    def test_capture_button_is_fixed_bottom_left_and_saves_viewed_image(self):
+        start = self.text.index('  .quick-capture {')
+        end = self.text.index('  .layout {', start)
+        css = self.text[start:end]
+        for needle in ('position: fixed', 'left:', 'bottom:',
+                       'border-radius: 50%', 'width: 64px', 'height: 64px'):
+            self.assertIn(needle, css)
+        self.assertIn('id="captureBtn"', self.text)
+        self.assertIn('>拍摄<', self.text)
+        self.assertIn('>一张<', self.text)
+        start = self.text.index('async function captureViewedImage()')
+        end = self.text.index('async function catalogSearch()', start)
+        block = self.text[start:end]
+        self.assertIn("cmd('camera.save_viewed'", block)
+        self.assertIn('cameraOpened()', block)
+        self.assertIn('state.camera.capturing', block)
+        self.assertIn('state.captureBusy', block)
+        self.assertLess(block.index('state.captureBusy = true'),
+                        block.index("cmd('camera.save_viewed'"))
+        self.assertNotIn("cmd('mount.", block)
+        self.assertNotIn("cmd('camera.set'", block)
+
+    def test_stretch_labels_use_familiar_names(self):
+        for label in ('>黑点<', '>中间调<', '>白点<'):
+            self.assertIn(label, self.text)
+        for old in ('>黑场<', '>中场<', '>白场<'):
+            self.assertNotIn(old, self.text)
+
+    def test_low_frequency_controls_fold_and_annotation_is_primary(self):
+        display_start = self.text.index('<details class="card area-display fold-card">')
+        display_end = self.text.index('</details>', display_start)
+        display = self.text[display_start:display_end]
+        self.assertNotIn(' open', display[:200])
+        for needle in ('id="blackRange"', 'id="midRange"', 'id="whiteRange"',
+                       'id="autoStretch"', 'id="resetStretch"'):
+            self.assertIn(needle, display)
+        binning_start = self.text.index('<details class="subsection">')
+        binning_end = self.text.index('</details>', binning_start)
+        binning = self.text[binning_start:binning_end]
+        self.assertNotIn(' open', binning[:120])
+        self.assertIn('id="binningSelect"', binning)
+        self.assertIn('id="binningApply"', binning)
+        features = self.text[self.text.index('<section class="card area-features">'):
+                             self.text.index('<details class="card diag area-diag">')]
+        self.assertIn('<button id="annotateBtn" class="btn primary"', features)
+        self.assertLess(features.index('id="annotateBtn"'),
+                        features.index('id="solveBtn"'))
+        self.assertLess(self.text.index('class="card area-catalog"'),
+                        self.text.index('class="card area-features"'))
+
+    def test_status_scrolls_and_stop_is_fixed_circle(self):
+        top_start = self.text.index('  .top {')
+        top_end = self.text.index('  .pills {', top_start)
+        top_css = self.text[top_start:top_end]
+        self.assertNotIn('position: sticky', top_css)
+        stop_start = self.text.index('  .header-stop {')
+        stop_end = self.text.index('  .layout {', stop_start)
+        stop_css = self.text[stop_start:stop_end]
+        self.assertIn('position: fixed', stop_css)
+        self.assertIn('border-radius: 50%', stop_css)
+        self.assertIn('width: 64px', stop_css)
+        self.assertIn('height: 64px', stop_css)
+        self.assertIn('id="headerStop"', self.text)
+
     def test_commands_are_the_control_set(self):
         for needle in ("camera.get", "cmd('camera.set'", "cmd('display.get'",
                        "cmd('display.set'", "cmd('display.stretch'",
@@ -51,8 +115,12 @@ class ControlPageContractTests(unittest.TestCase):
                        "cmd('sharpcap.annotation.stop'",
                        "cmd('sharpcap.annotation.status'",
                        "cmd('mount.goto'", "cmd('mount.sync'",
-                       "cmd('mount.tracking.set'"):
+                       "cmd('mount.tracking.set'", "cmd('camera.save_viewed'"):
             self.assertIn(needle, self.text)
+
+    def test_catalog_kind_filter_covers_static_sources(self):
+        for kind in ('messier', 'deep-sky', 'star'):
+            self.assertIn('value="' + kind + '"', self.text)
 
     def test_mount_motion_has_lease_and_release_safety(self):
         self.assertIn('lease_seconds: 5.0', self.text)
@@ -122,11 +190,18 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn("$('exposureInput').addEventListener('keydown'", self.text)
         self.assertIn("$('gainInput').addEventListener('keydown'", self.text)
 
-    def test_mount_writes_require_explicit_confirmation(self):
-        for needle in ("cmd('mount.goto'", "cmd('mount.sync'"):
-            start = self.text.index(needle)
-            before = self.text[max(0, start - 1200):start]
-            self.assertIn('window.confirm', before, needle)
+    def test_sync_confirms_but_goto_requires_tracking_without_dialog(self):
+        start = self.text.index("cmd('mount.sync'")
+        before = self.text[max(0, start - 1200):start]
+        self.assertIn('window.confirm', before)
+        start = self.text.index('async function gotoSelectedTarget()')
+        end = self.text.index('function pollGoto(', start)
+        block = self.text[start:end]
+        self.assertNotIn('window.confirm', block)
+        self.assertIn("请先开启 Tracking 再 GoTo", block)
+        self.assertIn('mountState.tracking', block)
+        self.assertLess(block.index('mountState.tracking'),
+                        block.index("cmd('mount.goto'"))
 
     def test_tracking_control_is_explicit_and_confirmed(self):
         self.assertNotIn('SetTracking', self.text)
@@ -186,6 +261,22 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn('pos.right_ascension_raw', block)
         self.assertIn('pos.declination_raw', block)
         self.assertIn("cmd('mount.sync'", block)
+
+    def test_field_ui_keeps_explanatory_copy_out_of_primary_view(self):
+        for old_notice in ('大按钮与滑块控制', '按住移动，松开即停',
+                           '拉伸只作用于 SharpCap 显示',
+                           'Binning 可能保留 SharpCap',
+                           '先点击星表结果，再 GoTo',
+                           '深空标注会在 SharpCap 画面显示星表目标',
+                           '解析调用 SharpCap 当前画面',
+                           '诊断（默认折叠）', '输入名称查询'):
+            self.assertNotIn(old_notice, self.text)
+        self.assertIn('.notice:empty, .results:empty { display: none; }', self.text)
+        self.assertIn('无图控制 · 实时画面在 SharpCap · 不传输图像', self.text)
+        for dynamic_hint in ('请先开启 Tracking 再 GoTo',
+                             '指向偏差过大，请先解析并同步',
+                             '正在采集：参数可能被拒绝'):
+            self.assertIn(dynamic_hint, self.text)
 
     def test_page_states_it_transfers_no_images(self):
         self.assertIn('不传输图像', self.text)
