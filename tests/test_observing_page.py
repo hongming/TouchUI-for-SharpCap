@@ -177,6 +177,62 @@ class ObservingPageContractTests(unittest.TestCase):
         self.assertIn('previous.expires_utc', block)
         self.assertIn('Date.now()', block)
 
+    def test_page_has_centered_status_and_shared_theme_toggle(self):
+        self.assertIn('id="themeBtn"', self.text)
+        self.assertIn('data-theme="light"', self.text)
+        self.assertIn('grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)', self.text)
+        self.assertIn('justify-content:center', self.text)
+        self.assertNotIn('class="brand"', self.text)
+        self.assertNotIn('ScopeSidecar', self.text)
+        storage_lines = [line for line in self.text.splitlines() if 'localStorage.' in line]
+        self.assertTrue(storage_lines)
+        for line in storage_lines:
+            self.assertNotIn('token', line.lower())
+
+    def test_sharpcap_features_are_wired_with_mount_safety(self):
+        for needle in ("cmd('sharpcap.annotation.start'", "cmd('sharpcap.annotation.stop'",
+                       "cmd('sharpcap.annotation.status'", "cmd('mount.sync'",
+                       "cmd('mount.goto'", 'id="sharpcapSolveBtn"',
+                       'id="sharpcapAnnotateBtn"', 'id="sharpcapSyncBtn"',
+                       'id="sharpcapGotoBtn"'):
+            self.assertIn(needle, self.text)
+        annotate = self.text.index('async function annotateSharpcap()')
+        annotate_end = self.text.index('function pollSharpcapAnnotation()', annotate)
+        block = self.text[annotate:annotate_end]
+        self.assertIn('state.sharpcap.active === true', block)
+        self.assertIn("cmd('sharpcap.annotation.stop'", block)
+        self.assertIn('await runSharpcapSolve()', block)
+        self.assertLess(block.index('await runSharpcapSolve()'),
+                        block.index("cmd('sharpcap.annotation.start'"))
+        self.assertIn('window.confirm', self.text)
+        self.assertIn('Tracking=true', self.text)
+        self.assertNotIn('SetTracking', self.text)
+        self.assertEqual(self.text.count("cmd('mount.tracking.set'"), 1)
+        start = self.text.index('async function toggleTracking()')
+        end = self.text.index('async function stopJog()', start)
+        block = self.text[start:end]
+        self.assertIn('window.confirm', block)
+        self.assertLess(block.index('window.confirm'),
+                        block.index("cmd('mount.tracking.set'"))
+        self.assertIn('m.can_set_tracking', block)
+        self.assertIn('m.slewing', block)
+        self.assertIn('state.jog', block)
+        render = self.text[self.text.index('function renderTrackingButton('):
+                           self.text.index('function renderMount(')]
+        self.assertIn('m.can_set_tracking', render)
+        self.assertIn('state.trackingBusy', render)
+
+    def test_side_panel_scrolls_without_stretching_the_page(self):
+        self.assertIn('position:sticky', self.text)
+        self.assertIn('max-height:calc(100vh - 100px)', self.text)
+        self.assertIn('overflow-y:auto', self.text)
+        self.assertIn('class="stretch-grid"', self.text)
+
+    def test_accepts_six_digit_short_code_or_full_token(self):
+        self.assertIn('6 位数字短码或完整 token', self.text)
+        self.assertIn(r'/^\d{6}$/.test(value)', self.text)
+        self.assertIn('value.length < 16', self.text)
+
 
 if __name__ == '__main__':
     unittest.main()

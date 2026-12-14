@@ -16,6 +16,7 @@ from bridge.mount import MountController, device_key, read_mount_snapshot
 from bridge.preview import find_exported_png
 from bridge.recenter import RecenterController
 from bridge.solve import SolveController, native_identify_start
+from bridge.sharpcap_features import SharpCapFeatureController
 
 # Development-only request budget. Normal startup and deployment leave this at
 # zero; a bounded trial build may allow at most three single-frame requests.
@@ -23,7 +24,7 @@ PREVIEW_TRIAL_BUDGET = 0
 PREVIEW_TRIAL_CAMERA = None
 # Single delivery marker for this candidate build; exposed by camera.get so a
 # running adapter can be checked against the deployed sources.
-ADAPTER_BUILD = 'unified-candidate-20261210'
+ADAPTER_BUILD = 'sharpcap-features-20261214d'
 # A full-resolution still is a single explicitly requested export.  Keep a
 # bounded response so a 4K JPEG cannot turn into an unbounded download.
 STILL_MAX_BYTES = 12 * 1024 * 1024
@@ -162,6 +163,7 @@ class SharpCapAdapter(object):
                                         trace=self.trace_solve, starter=native_identify_start,
                                         require_test_camera=False, require_no_mount=False)
         self.mount = MountController(application, self.invoke, trace=self.trace_solve)
+        self.features = SharpCapFeatureController(application, self.invoke, trace=self.trace_solve)
         self.mode = ModeController(
             self.invoke, self.camera, self.read_snapshot, self._mode_frame_native,
             self.solves.lock, self.solves.is_active, self.identify.is_active)
@@ -177,7 +179,13 @@ class SharpCapAdapter(object):
                                  'solve.cancel': self.solves.cancel, 'camera.format.set': self.set_format,
                                  'mount.inspect': self.mount_inspect, 'mount.status': self.mount.status,
                                  'mount.goto': self.mount.start, 'mount.stop': self.mount.stop,
-                                 'mount.sync': self.mount.sync, 'annotation.inspect': self.annotation_inspect,
+                                 'mount.sync': self.mount.sync,
+                                 'mount.tracking.set': self.mount.set_tracking,
+                                 'annotation.inspect': self.annotation_inspect,
+                                 'sharpcap.annotation.start': self.sharpcap_annotation_start,
+                                 'sharpcap.annotation.status': self.sharpcap_annotation_status,
+                                 'sharpcap.annotation.stop': self.sharpcap_annotation_stop,
+                                 'sharpcap.annotation.inspect': self.sharpcap_annotation_inspect,
                                  'annotation.mapping': self.annotation_mapping,
                                  'annotation.frame': self.annotation_frame,
                                  'annotation.overlay': self.annotation_overlay,
@@ -441,6 +449,39 @@ class SharpCapAdapter(object):
                 'provider': provider, 'can_map': can_map,
                 'failure_message': failure_message,
                 'wcs': header_values, 'calibration_id': calibration_id}
+
+    def sharpcap_annotation_start(self, params):
+        """Start SharpCap's native Deep Sky Annotation plate solve.
+
+        The solve/overlay is owned by SharpCap; this only triggers it and
+        returns short status text.  It never moves the mount or changes
+        Tracking.
+        """
+        if not self.solves.lock.acquire(False):
+            raise BridgeError('busy', 'Preview, control or solve is already active')
+        try:
+            if self.solves.is_active() or self.identify.is_active():
+                raise BridgeError('busy',
+                                  'Cancel or finish the active solve before annotation')
+            return self.features.start(params)
+        finally:
+            self.solves.lock.release()
+
+    def sharpcap_annotation_inspect(self, params):
+        # Resolve at call time, not construction time: an adapter reload must
+        # not depend on the already-imported feature module exposing every
+        # diagnostic member of the deployed source.
+        inspect = getattr(self.features, 'inspect', None)
+        if inspect is None:
+            raise BridgeError('unsupported', 'Annotation inspection is unavailable')
+        return inspect(params)
+
+    def sharpcap_annotation_stop(self, params):
+        return self.features.stop(params)
+
+    def sharpcap_annotation_status(self, params):
+        """Read SharpCap's Deep Sky Annotation / plate-solve status."""
+        return self.features.status(params)
 
     def annotation_identify_start(self, params):
         """Start the annotation-purpose solve and return immediately."""
@@ -1106,6 +1147,7 @@ class SharpCapAdapter(object):
             import bridge.mount
             import bridge.recenter
             import bridge.solve
+            import bridge.sharpcap_features
             import bridge.sharpcap
             importlib.reload(bridge.controls)
             importlib.reload(bridge.frame_identity)
@@ -1118,6 +1160,7 @@ class SharpCapAdapter(object):
             importlib.reload(bridge.mount)
             importlib.reload(bridge.recenter)
             importlib.reload(bridge.solve)
+            importlib.reload(bridge.sharpcap_features)
             module = importlib.reload(bridge.sharpcap)
             replacement = module.SharpCapAdapter(self.application, self.artifact_directory,
                                                 preview_budget=module.PREVIEW_TRIAL_BUDGET)

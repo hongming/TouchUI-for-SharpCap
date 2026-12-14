@@ -6,10 +6,36 @@
 <title>SharpCap 观测台</title>
 <style>
   :root {
+    color-scheme:dark;
     --bg:#080b11; --panel:#101722; --panel2:#151f2d; --line:#26364d;
     --text:#e8eef8; --muted:#91a3bb; --accent:#79d7ff; --amber:#ffd166;
     --danger:#ff7373; --ok:#7ee2a8; --blue:#66b9ff; --field:#ffbe55;
     --shadow:0 10px 30px rgba(0,0,0,.38);
+    --input-bg:#0a111b; --btn-bg:#0e1724; --chip-bg:#0d1520;
+    --result-bg:#0c141f; --top-bg:rgba(10,15,23,.94); --toast-bg:rgba(14,23,36,.96);
+    --dot:#64748b; --label-bg:rgba(5,10,17,.92); --label-text:#e8eef8;
+    --primary-a:#1b6b96; --primary-b:#155578; --primary-line:#2d8bb9; --primary-fg:#eaf8ff;
+    --stop-bg:rgba(118,22,30,.94); --stop-active:#9b2530; --stop-fg:#fff;
+    --accent-soft:rgba(121,215,255,.08); --accent-line:rgba(121,215,255,.52);
+    --ok-soft:rgba(126,226,168,.06); --ok-line:rgba(126,226,168,.38);
+    --bad-soft:rgba(255,115,115,.07); --bad-line:rgba(255,115,115,.42);
+    --warn-soft:rgba(255,209,102,.06); --warn-line:rgba(255,209,102,.42);
+  }
+  :root[data-theme="light"] {
+    color-scheme:light;
+    --bg:#eef4fa; --panel:#ffffff; --panel2:#f4f8fc; --line:#c7d6e6;
+    --text:#122033; --muted:#5a6c80; --accent:#0a6f9e; --amber:#946200;
+    --danger:#b4232a; --ok:#137a4b; --blue:#1c6fb5; --field:#a66a00;
+    --shadow:0 10px 24px rgba(28,55,90,.12);
+    --input-bg:#f8fbfe; --btn-bg:#f1f6fb; --chip-bg:#f6f9fc;
+    --result-bg:#f8fbfe; --top-bg:rgba(255,255,255,.94); --toast-bg:#ffffff;
+    --dot:#8a9bad; --label-bg:rgba(5,10,17,.92); --label-text:#e8eef8;
+    --primary-a:#0a6f9e; --primary-b:#085a80; --primary-line:#0a6f9e; --primary-fg:#ffffff;
+    --stop-bg:#b4232a; --stop-active:#8f1c22; --stop-fg:#ffffff;
+    --accent-soft:rgba(10,111,158,.10); --accent-line:rgba(10,111,158,.5);
+    --ok-soft:rgba(19,122,75,.07); --ok-line:rgba(19,122,75,.35);
+    --bad-soft:rgba(180,35,42,.07); --bad-line:rgba(180,35,42,.35);
+    --warn-soft:rgba(148,98,0,.08); --warn-line:rgba(148,98,0,.35);
   }
   * { box-sizing:border-box; }
   html,body { margin:0; min-height:100%; background:var(--bg); color:var(--text); }
@@ -25,27 +51,27 @@
   .login-card h1 { margin:0 0 4px; font-size:23px; letter-spacing:.2px; }
   .login-card p { color:var(--muted); font-size:13px; line-height:1.6; }
   .token-row { display:flex; gap:9px; margin-top:18px; }
-  .token-row input { flex:1; min-width:0; background:#0a111b; color:var(--text);
+  .token-row input { flex:1; min-width:0; background:var(--input-bg); color:var(--text);
     border:1px solid var(--line); border-radius:12px; padding:13px 14px; font-size:16px; }
-  .primary { background:linear-gradient(180deg,#1b6b96,#155578); border:1px solid #2d8bb9;
-    color:#eaf8ff; border-radius:12px; padding:12px 18px; font-weight:650; }
+  .primary { background:linear-gradient(180deg,var(--primary-a),var(--primary-b)); border:1px solid var(--primary-line);
+    color:var(--primary-fg); border-radius:12px; padding:12px 18px; font-weight:650; }
   .login-error { color:var(--danger); font-size:12px; margin-top:12px; line-height:1.5; }
-  .app { min-height:100vh; padding-bottom:86px; }
-  header.top { position:sticky; top:0; z-index:20; display:flex; align-items:center;
-    justify-content:space-between; gap:12px; padding:11px 16px; border-bottom:1px solid var(--line);
-    background:rgba(10,15,23,.94); backdrop-filter:blur(10px); }
-  .brand { display:flex; align-items:baseline; gap:10px; min-width:0; }
-  .brand strong { font-size:16px; white-space:nowrap; }
-  .brand span { color:var(--muted); font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  .statuses { display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .app { min-height:100vh; padding-bottom:12px; }
+  header.top { position:sticky; top:0; z-index:20; display:grid;
+    grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:10px;
+    padding:7px 14px; border-bottom:1px solid var(--line);
+    background:var(--top-bg); backdrop-filter:blur(10px); }
+  .theme-btn { justify-self:start; min-height:42px; padding:8px 12px; border-radius:12px;
+    border:1px solid var(--line); background:var(--btn-bg); color:var(--text); font-size:13px; white-space:nowrap; }
+  .statuses { display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:center; min-width:0; }
   .pill { display:inline-flex; align-items:center; gap:6px; border:1px solid var(--line);
     border-radius:999px; padding:5px 9px; font-size:11px; color:var(--muted); white-space:nowrap; }
-  .pill::before { content:""; width:7px; height:7px; border-radius:50%; background:#64748b; }
-  .pill.ok { color:var(--ok); border-color:rgba(126,226,168,.38); background:rgba(126,226,168,.06); }
+  .pill::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--dot); }
+  .pill.ok { color:var(--ok); border-color:var(--ok-line); background:var(--ok-soft); }
   .pill.ok::before { background:var(--ok); }
-  .pill.bad { color:var(--danger); border-color:rgba(255,115,115,.42); background:rgba(255,115,115,.07); }
+  .pill.bad { color:var(--danger); border-color:var(--bad-line); background:var(--bad-soft); }
   .pill.bad::before { background:var(--danger); }
-  .pill.warn { color:var(--amber); border-color:rgba(255,209,102,.42); background:rgba(255,209,102,.06); }
+  .pill.warn { color:var(--amber); border-color:var(--warn-line); background:var(--warn-soft); }
   .pill.warn::before { background:var(--amber); }
   .layout { display:grid; grid-template-columns:minmax(0,1fr) 390px; gap:14px;
     max-width:1500px; margin:0 auto; padding:14px; align-items:start; }
@@ -57,9 +83,9 @@
   .stage-bar .meta { color:var(--muted); font-size:11px; min-width:0; overflow:hidden;
     white-space:nowrap; text-overflow:ellipsis; }
   .view-tools { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
-  .chip { border:1px solid var(--line); background:#0d1520; color:var(--muted); border-radius:9px;
+  .chip { border:1px solid var(--line); background:var(--chip-bg); color:var(--muted); border-radius:9px;
     padding:7px 9px; font-size:11px; }
-  .chip.on { color:var(--accent); border-color:rgba(121,215,255,.52); background:rgba(121,215,255,.08); }
+  .chip.on { color:var(--accent); border-color:var(--accent-line); background:var(--accent-soft); }
   .viewport { position:relative; width:100%; height:min(66vh,760px); min-height:330px;
     overflow:hidden; touch-action:none; cursor:grab;
     background:radial-gradient(circle at 50% 44%,#172233,#070b12 72%); }
@@ -78,7 +104,7 @@
   .marker.galaxy { border-color:var(--blue); color:var(--blue); }
   .marker.selected { box-shadow:0 0 0 4px rgba(121,215,255,.30),0 0 18px rgba(121,215,255,.7); }
   .label { position:absolute; max-width:190px; padding:4px 7px; border-radius:7px;
-    border:1px solid rgba(121,215,255,.52); background:rgba(5,10,17,.92); color:var(--text);
+    border:1px solid rgba(121,215,255,.52); background:var(--label-bg); color:var(--label-text);
     font-size:12px; line-height:1.15; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     pointer-events:auto; cursor:pointer; box-shadow:0 2px 8px rgba(0,0,0,.45); }
   .label.selected { border-color:var(--accent); box-shadow:0 0 0 1px rgba(121,215,255,.5); }
@@ -91,24 +117,25 @@
   .view-hint { padding:8px 11px; border-top:1px solid var(--line); color:var(--muted);
     font-size:11px; line-height:1.45; }
   .side { display:flex; flex-direction:column; gap:12px; min-width:0; }
-  .panel-tabs { display:none; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .panel-tabs { display:grid; grid-template-columns:repeat(4,1fr); gap:6px; }
   .panel-tabs button { border:1px solid var(--line); background:var(--panel); color:var(--muted);
     border-radius:10px; padding:11px 6px; font-weight:650; }
-  .panel-tabs button.active { color:var(--accent); border-color:rgba(121,215,255,.5);
-    background:rgba(121,215,255,.08); }
-  .panel-card { padding:13px; }
+  .panel-tabs button.active { color:var(--accent); border-color:var(--accent-line);
+    background:var(--accent-soft); }
+  .panel-card { display:none; padding:13px; }
+  .panel-card.active { display:block; }
   .panel-card h2 { margin:0 0 10px; font-size:12px; letter-spacing:.11em; color:var(--muted);
     text-transform:uppercase; }
   .section + .section { margin-top:11px; padding-top:11px; border-top:1px solid var(--line); }
   .row { display:flex; align-items:center; justify-content:space-between; gap:9px; margin:8px 0; }
   .row label { color:var(--muted); font-size:12px; }
   .row .value { color:var(--text); font-size:12px; font-variant-numeric:tabular-nums; }
-  .btn { border:1px solid var(--line); background:#0e1724; color:var(--text); border-radius:10px;
+  .btn { border:1px solid var(--line); background:var(--btn-bg); color:var(--text); border-radius:10px;
     padding:10px 12px; font-size:12px; }
-  .btn.primary { background:linear-gradient(180deg,#1b6b96,#155578); border-color:#2d8bb9; color:#effaff; }
-  .btn.safe { border-color:rgba(121,215,255,.5); color:var(--accent); }
-  .btn.warn { border-color:rgba(255,209,102,.45); color:var(--amber); }
-  .btn.danger { border-color:rgba(255,115,115,.55); color:#ffc0c0; background:rgba(255,115,115,.08); }
+  .btn.primary { background:linear-gradient(180deg,var(--primary-a),var(--primary-b)); border-color:var(--primary-line); color:var(--primary-fg); }
+  .btn.safe { border-color:var(--accent-line); color:var(--accent); }
+  .btn.warn { border-color:var(--warn-line); color:var(--amber); }
+  .btn.danger { border-color:var(--bad-line); color:var(--danger); background:var(--bad-soft); }
   .btn.big { min-height:48px; font-size:14px; font-weight:650; }
   .btn-row { display:flex; gap:7px; flex-wrap:wrap; }
   .btn-row > .btn { flex:1 1 90px; }
@@ -116,15 +143,16 @@
   .mode-btn { display:flex; flex-direction:column; align-items:flex-start; gap:2px;
     min-height:54px; padding:9px 10px; text-align:left; }
   .mode-btn small { color:var(--muted); font-size:10px; font-weight:400; }
-  .mode-btn.active { color:var(--accent); border-color:rgba(121,215,255,.55);
-    background:rgba(121,215,255,.09); }
-  .mode-btn.active small { color:#a9e8ff; }
-  .control { display:grid; gap:5px; margin:9px 0; }
+  .mode-btn.active { color:var(--accent); border-color:var(--accent-line);
+    background:var(--accent-soft); }
+  .mode-btn.active small { color:var(--accent); }
+  .control { display:grid; gap:5px; margin:9px 0; min-width:0; }
+  .stretch-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
   .control-head { display:flex; justify-content:space-between; gap:8px;
     color:var(--muted); font-size:12px; }
   .control-head strong { color:var(--text); font-variant-numeric:tabular-nums; font-weight:600; }
   .control input[type=number], .control select, .search-row input, .search-row select {
-    width:100%; background:#0a111b; color:var(--text); border:1px solid var(--line);
+    width:100%; background:var(--input-bg); color:var(--text); border:1px solid var(--line);
     border-radius:9px; padding:10px 11px; font-size:15px; }
   input[type=range] { width:100%; accent-color:var(--accent); min-height:28px; }
   .readback { font-size:11px; color:var(--muted); line-height:1.45; }
@@ -137,52 +165,60 @@
   .toggle-grid .chip { min-height:40px; }
   .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin:10px 0; }
   .pad .btn { min-height:64px; border-radius:14px; font-size:15px; font-weight:700; }
-  .pad .stop { color:#ffc2c2; border-color:rgba(255,115,115,.6); background:rgba(255,115,115,.10); }
+  .pad .stop { color:var(--danger); border-color:var(--bad-line); background:var(--bad-soft); }
   .pad .blank { visibility:hidden; }
   .jog-state { display:flex; align-items:center; justify-content:space-between; gap:8px;
     font-size:12px; color:var(--muted); margin:6px 0; }
   .jog-state strong { color:var(--text); }
   .mount-name { color:var(--text); font-size:13px; line-height:1.4; overflow-wrap:anywhere; }
   .mount-state { color:var(--muted); font-size:11px; line-height:1.5; margin-top:2px; }
+  .mount-tracking { margin-top:8px; }
+  .tracking-btn { font-weight:600; }
   .search-row { display:grid; grid-template-columns:1fr auto; gap:7px; margin:8px 0; }
   .search-row select { grid-column:1/-1; }
   .results { display:flex; flex-direction:column; gap:6px; max-height:250px; overflow:auto;
     margin-top:8px; padding-right:2px; }
-  .result { width:100%; text-align:left; border:1px solid var(--line); background:#0c141f;
+  .result { width:100%; text-align:left; border:1px solid var(--line); background:var(--result-bg);
     color:var(--text); border-radius:10px; padding:9px 10px; }
   .result .name { font-size:13px; font-weight:650; }
   .result .meta { color:var(--muted); font-size:11px; margin-top:3px; }
-  .result.selected { border-color:var(--accent); background:rgba(121,215,255,.07); }
+  .result.selected { border-color:var(--accent); background:var(--accent-soft); }
   .empty { color:var(--muted); font-size:12px; line-height:1.6; padding:8px 0; }
-  .target-info { border:1px solid var(--line); background:#0c141f; border-radius:10px;
+  .target-info { border:1px solid var(--line); background:var(--result-bg); border-radius:10px;
     padding:10px; font-size:12px; line-height:1.55; color:var(--muted); }
   .target-info strong { display:block; color:var(--text); font-size:14px; margin-bottom:3px; }
-  .header-stop { display:none; align-items:center; justify-content:center; min-height:40px;
-    padding:8px 16px; border-radius:12px; border:1px solid rgba(255,115,115,.75);
-    background:rgba(118,22,30,.94); color:#fff; font-size:14px; font-weight:750; letter-spacing:.06em; }
-  .master-stop { position:fixed; right:16px; bottom:16px; z-index:50; min-width:112px; min-height:58px;
-    border-radius:18px; border:1px solid rgba(255,115,115,.75); background:rgba(118,22,30,.94);
-    color:#fff; font-size:17px; font-weight:750; letter-spacing:.06em; box-shadow:0 8px 28px rgba(0,0,0,.5);
+  .header-stop { display:inline-flex; justify-self:end; align-items:center; justify-content:center; min-height:40px;
+    padding:8px 16px; border-radius:12px; border:1px solid var(--bad-line);
+    background:var(--stop-bg); color:var(--stop-fg); font-size:14px; font-weight:750; letter-spacing:.06em; }
+  .master-stop { display:none; position:fixed; right:16px; bottom:16px; z-index:50; min-width:112px; min-height:58px;
+    border-radius:18px; border:1px solid var(--bad-line); background:var(--stop-bg);
+    color:var(--stop-fg); font-size:17px; font-weight:750; letter-spacing:.06em; box-shadow:0 8px 28px rgba(0,0,0,.5);
     touch-action:none; }
-  .master-stop:active { transform:scale(.97); background:#9b2530; }
-  .toast { position:fixed; left:50%; bottom:86px; transform:translateX(-50%); z-index:60;
-    max-width:min(520px,90vw); padding:10px 14px; border-radius:11px; background:rgba(14,23,36,.96);
+  .master-stop:active { transform:scale(.97); background:var(--stop-active); }
+  .toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); z-index:60;
+    max-width:min(520px,90vw); padding:10px 14px; border-radius:11px; background:var(--toast-bg);
     border:1px solid var(--line); color:var(--text); font-size:12px; line-height:1.45;
     box-shadow:var(--shadow); }
-  .toast.bad { border-color:rgba(255,115,115,.6); color:#ffc4c4; }
-  .toast.ok { border-color:rgba(126,226,168,.55); color:#c9f7db; }
+  .toast.bad { border-color:var(--bad-line); color:var(--danger); }
+  .toast.ok { border-color:var(--ok-line); color:var(--ok); }
   .diag { padding:13px; color:var(--muted); font-size:11px; line-height:1.55; }
   .diag summary { cursor:pointer; color:var(--muted); }
   .diag pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:8px 0 0; font-size:10px; }
-  footer { max-width:1500px; margin:0 auto; padding:0 16px 10px; color:#61728a; font-size:10px;
+  footer { max-width:1500px; margin:0 auto; padding:0 16px 10px; color:var(--muted); font-size:10px;
     line-height:1.55; }
+  @media (min-width:901px) {
+    .side { position:sticky; top:72px; max-height:calc(100vh - 100px); overflow-y:auto;
+      padding-right:2px; padding-bottom:8px; scrollbar-width:thin; scrollbar-color:var(--line) transparent; }
+    .panel-tabs { position:sticky; top:0; z-index:4; background:var(--bg); padding:2px 0 6px; }
+  }
+
   @media (max-width:900px) {
+    header.top { grid-template-columns:auto 1fr auto; padding:7px 10px; }
+    .theme-btn { grid-column:1; grid-row:1; }
+    .statuses { grid-column:1 / -1; grid-row:2; }
+    .header-stop { grid-column:3; grid-row:1; justify-self:end; }
     .layout { grid-template-columns:1fr; padding:10px; gap:10px; }
-    .panel-tabs { display:grid; }
-    .panel-card { display:none; }
-    .panel-card.active { display:block; }
     .viewport { height:min(56vh,560px); min-height:300px; }
-    .brand span { display:none; }
     .statuses .pill { padding:4px 7px; }
     .master-stop { display:none; }
     .header-stop { display:inline-flex; }
@@ -191,14 +227,25 @@
     .stage-bar .view-tools { max-width:none; width:100%; justify-content:flex-end; }
   }
 </style>
+<script>
+(function () {
+  var theme = null;
+  try { theme = localStorage.getItem('sharpcap-control-theme'); } catch (error) {}
+  if (theme !== 'light' && theme !== 'dark') {
+    theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)
+      ? 'light' : 'dark';
+  }
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
 </head>
 <body>
 <section id="login" class="login">
   <div class="login-card">
     <h1>SharpCap 观测台</h1>
-    <p>电脑连接相机与望远镜底座，手机或桌面浏览器现场操作。输入 Bridge token 后进入；token 只保存在本页内存，不写入 URL、localStorage 或日志。</p>
+    <p>电脑连接相机与望远镜底座，手机或桌面浏览器现场操作。输入启动器显示的 6 位短码，或完整 token 后进入；两者都只保存在本页内存，不写入 URL、localStorage 或日志。</p>
     <div class="token-row">
-      <input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="粘贴 Bridge token">
+      <input id="tokenInput" type="password" autocomplete="off" spellcheck="false" placeholder="输入 6 位数字短码或完整 token" inputmode="numeric">
       <button id="connectBtn" class="primary">进入</button>
     </div>
     <p class="notice">默认只允许已验证的模拟器底座（OmniSim / Sky Simulator）。Live Stacking、摄影序列、自动对焦、导星和完整星图不在本页范围。</p>
@@ -208,13 +255,13 @@
 
 <div id="app" class="app" hidden>
   <header class="top">
-    <div class="brand"><strong>SharpCap 观测台</strong><span>看画面 · 调清楚 · 手动移动 · 识别天体</span></div>
+    <button id="themeBtn" class="theme-btn" type="button" aria-label="切换到浅色主题">浅色</button>
     <div class="statuses">
       <span id="connPill" class="pill">连接中</span>
       <span id="previewPill" class="pill">预览未启动</span>
       <span id="mountPill" class="pill">底座未知</span>
-      <button id="headerStop" class="header-stop" aria-label="停止全部运动和预览">停止</button>
     </div>
+    <button id="headerStop" class="header-stop" aria-label="停止全部运动和预览">停止</button>
   </header>
 
   <main class="layout">
@@ -244,6 +291,7 @@
         <button data-tab="image" class="active">画面</button>
         <button data-tab="mount">底座</button>
         <button data-tab="target">目标</button>
+        <button data-tab="sharpcap">功能</button>
       </div>
 
       <section id="panel-image" class="card panel-card active" data-panel="image">
@@ -288,17 +336,19 @@
             <button id="autoStretch" class="btn safe">自动拉伸</button>
             <button id="resetStretch" class="btn">恢复默认</button>
           </div>
-          <div class="control">
-            <div class="control-head"><span>黑场</span><strong id="blackRead">—</strong></div>
-            <input id="blackRange" type="range" min="0" max="1" step="0.01">
-          </div>
-          <div class="control">
-            <div class="control-head"><span>中间调</span><strong id="midRead">—</strong></div>
-            <input id="midRange" type="range" min="0" max="1" step="0.01">
-          </div>
-          <div class="control">
-            <div class="control-head"><span>白场</span><strong id="whiteRead">—</strong></div>
-            <input id="whiteRange" type="range" min="0" max="1" step="0.01">
+          <div class="stretch-grid">
+            <div class="control">
+              <div class="control-head"><span>黑场</span><strong id="blackRead">—</strong></div>
+              <input id="blackRange" type="range" min="0" max="1" step="0.01">
+            </div>
+            <div class="control">
+              <div class="control-head"><span>中间调</span><strong id="midRead">—</strong></div>
+              <input id="midRange" type="range" min="0" max="1" step="0.01">
+            </div>
+            <div class="control">
+              <div class="control-head"><span>白场</span><strong id="whiteRead">—</strong></div>
+              <input id="whiteRange" type="range" min="0" max="1" step="0.01">
+            </div>
           </div>
           <label class="row"><span>启用拉伸</span><input id="stretchEnabled" type="checkbox"></label>
         </div>
@@ -317,6 +367,9 @@
         <h2>底座</h2>
         <div class="mount-name" id="mountName">未选择底座</div>
         <div class="mount-state" id="mountState">—</div>
+        <div class="btn-row mount-tracking">
+          <button id="trackingBtn" class="btn tracking-btn" type="button" disabled>Tracking 不可用</button>
+        </div>
         <div class="jog-state"><span>速度</span><select id="rateSelect"></select></div>
         <div class="pad">
           <button class="btn blank" tabindex="-1"></button>
@@ -331,7 +384,7 @@
         </div>
         <p class="notice">按住方向键移动，松开即停。页面失焦、切到后台、触摸取消或断线时，客户端会停止；服务器还有独立租约看门狗。</p>
         <div class="jog-state"><span>移动状态</span><strong id="jogState">未移动</strong></div>
-        <p id="mountNote" class="notice">仅支持已验证的 OmniSim / Sky Simulator；不自动改变 Tracking 或 Unpark。</p>
+        <p id="mountNote" class="notice">仅支持已验证的 OmniSim / Sky Simulator；Tracking 只通过上方按钮显式切换，不会被移动或停止操作自动改变，也不会自动 Unpark。</p>
       </section>
 
       <section id="panel-target" class="card panel-card" data-panel="target">
@@ -361,6 +414,22 @@
         </div>
       </section>
 
+      <section id="panel-sharpcap" class="card panel-card" data-panel="sharpcap">
+        <h2>SharpCap 功能</h2>
+        <div id="sharpcapStatus" class="readback">读取中…</div>
+        <div class="btn-row">
+          <button id="sharpcapSolveBtn" class="btn primary">解析</button>
+          <button id="sharpcapAnnotateBtn" class="btn">深空标注</button>
+        </div>
+        <div class="btn-row">
+          <button id="sharpcapSyncBtn" class="btn warn">解析并同步</button>
+        </div>
+        <div class="btn-row">
+          <button id="sharpcapGotoBtn" class="btn warn">GoTo 选中目标</button>
+        </div>
+        <p id="sharpcapNote" class="notice">解析/同步/GoTo 直接调用 SharpCap 与底座；需允许列表且 Tracking=true，不会自动改 Tracking。</p>
+      </section>
+
       <details class="card diag">
         <summary>诊断（默认折叠）</summary>
         <pre id="liveStats">—</pre>
@@ -371,13 +440,29 @@
 
   <button id="masterStop" class="master-stop" aria-label="停止全部运动和预览">停止</button>
   <div id="toast" class="toast" hidden></div>
-  <footer>同源页面，由 Bridge Gateway 提供。图像来自 SharpCap 当前显示帧；标签来自本地迷你星表与公开 PixelPositionProvider WCS。Test Camera 的固定 M42 仅用于界面与绑定验证，不代表真实天空定位精度。</footer>
 </div>
 
 <script>
 (() => {
   'use strict';
   const $ = (id) => document.getElementById(id);
+  const THEME_KEY = 'sharpcap-control-theme';
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    const button = $('themeBtn');
+    if (!button) return;
+    button.textContent = theme === 'light' ? '深色' : '浅色';
+    button.setAttribute('aria-label', theme === 'light' ? '切换到深色主题' : '切换到浅色主题');
+  }
+
+  function setTheme(theme) {
+    applyTheme(theme);
+    try { localStorage.setItem(THEME_KEY, theme); } catch (error) {}
+  }
+
+  applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+
   const enc = new TextEncoder();
   const dec = new TextDecoder();
   const MAX_LABELS = 36;
@@ -404,7 +489,9 @@
     stillGen: 0, stillBinding: null, jogStarting: false,
     startPending: false, previewFirstFrameAt: null, startError: null, sessionGen: 0,
     modeTaskRequest: null, sourceLostAt: null, sourceStopPending: false, connectionLost: false,
-    stallGraceUntil: 0
+    stallGraceUntil: 0,
+    sharpcap: null, solveJob: null, solveResult: null, gotoJob: null, selectedTarget: null,
+    annotationPoll: null, trackingBusy: false
   };
 
   function esc(v) {
@@ -443,7 +530,7 @@
     } finally { clearTimeout(timer); }
     let data = {};
     try { data = await response.json(); } catch (e) { data = {}; }
-    if (response.status === 401) { authLost(); throw Object.assign(new Error('认证失败，请重新输入 token'), {code:'unauthorized'}); }
+    if (response.status === 401) { authLost(); throw Object.assign(new Error('认证失败，请重新输入短码或 token'), {code:'unauthorized'}); }
     if (!response.ok || !data.ok) {
       const err = data.error || {};
       throw Object.assign(new Error(err.message || data.error || ('HTTP ' + response.status)),
@@ -501,9 +588,9 @@
     const input = $('tokenInput');
     const value = input.value.trim();
     $('loginError').hidden = true;
-    if (value.length < 16) {
+    if (!/^\d{6}$/.test(value) && value.length < 16) {
       $('loginError').hidden = false;
-      $('loginError').textContent = '请输入至少 16 个字符的 token。';
+      $('loginError').textContent = '请输入 6 位数字短码，或至少 16 个字符的完整 token。';
       return;
     }
     $('connectBtn').disabled = true;
@@ -531,7 +618,8 @@
       ['mount', cmd('mount.status')],
       ['display', cmd('display.get')],
       ['rates', cmdRetryRead('mount.jog.rates')],
-      ['session', cmd('preview.session.status')]
+      ['session', cmd('preview.session.status')],
+      ['sharpcap', cmd('sharpcap.annotation.status')]
     ];
     const results = await Promise.allSettled(jobs.map(j => j[1]));
     const values = {};
@@ -545,7 +633,9 @@
     if (values.display && !values.display.error) renderDisplay(values.display);
     if (values.rates && !values.rates.error) renderRates(values.rates);
     if (values.session && !values.session.error) renderSession(values.session);
+    if (values.sharpcap && !values.sharpcap.error) renderSharpcap(values.sharpcap);
     renderDiag(values);
+    updateFeatureButtons();
   }
 
   function setPill(id, text, kind) {
@@ -627,6 +717,7 @@
     updateModeControls();
     updateStageMeta();
     if (session.state && session.state !== 'idle') renderSession(session);
+    updateFeatureButtons();
   }
 
   function dims(size) {
@@ -1207,6 +1298,26 @@
     $('jogState').style.color = 'var(--amber)';
   }
 
+  function renderTrackingButton(snapshot, serverJog) {
+    const button = $('trackingBtn');
+    if (!button) return;
+    const selected = Boolean(snapshot && snapshot.selected);
+    const identity = (snapshot && snapshot.identity) || {};
+    const m = (snapshot && snapshot.state) || {};
+    const allowed = Boolean(identity.allowed);
+    const canSet = selected && allowed && Boolean(m.can_set_tracking);
+    const jogActive = Boolean(state.jog || state.jogStarting ||
+      (serverJog && serverJog.state && serverJog.state !== 'idle'));
+    button.textContent = !selected ? 'Tracking 不可用'
+      : (m.tracking ? '关闭 Tracking' : '开启 Tracking');
+    button.classList.toggle('primary', selected && Boolean(m.tracking));
+    button.disabled = !canSet || Boolean(m.slewing) || jogActive ||
+      Boolean(state.gotoJob) || state.trackingBusy;
+    button.title = !selected ? '请先选择并连接底座'
+      : (!canSet ? (identity.reason || '驱动不支持修改 Tracking')
+        : (m.tracking ? '当前跟踪中；点击关闭 Tracking' : '当前未跟踪；点击开启 Tracking'));
+  }
+
   function renderMount(mount) {
     // mount.status wraps the read-only snapshot under `mount`; jog.status
     // uses the same shape, while jog.rates exposes the identity directly.
@@ -1239,6 +1350,8 @@
         $('jogState').style.color = '';
       }
       if (state.calibration) invalidateCalibration('底座不可用，标签已隐藏；需要重新识别。');
+      renderTrackingButton(null, serverJog);
+      updateFeatureButtons();
       return;
     }
     const identity = (snapshot && snapshot.identity) || {};
@@ -1272,6 +1385,8 @@
       $('jogState').textContent = '未移动';
       $('jogState').style.color = '';
     }
+    renderTrackingButton(snapshot, serverJog);
+    updateFeatureButtons();
   }
 
   function renderRates(result) {
@@ -1367,9 +1482,326 @@
     } catch (error) { toast('显示拉伸失败：' + error.message, 'bad'); }
   }
 
+  function cameraOpened() {
+    return Boolean(state.camera && state.camera.connected && state.camera.device_open !== false);
+  }
+
+  function mountAllowed() {
+    return Boolean(state.mount && state.mount.selected && state.mount.identity &&
+                   state.mount.identity.allowed);
+  }
+
+  function updateFeatureButtons() {
+    const opened = cameraOpened();
+    const connected = state.connected;
+    const annotationReady = Boolean(state.sharpcap && state.sharpcap.available);
+    const allowed = mountAllowed();
+    const busy = Boolean(state.solveJob);
+    const solve = $('sharpcapSolveBtn');
+    const annotate = $('sharpcapAnnotateBtn');
+    const sync = $('sharpcapSyncBtn');
+    const goto = $('sharpcapGotoBtn');
+    if (solve) solve.disabled = !connected || !opened || busy;
+    if (annotate) annotate.disabled = !connected || !opened || !annotationReady || busy;
+    if (sync) sync.disabled = !connected || !opened || !allowed || busy;
+    if (goto) goto.disabled = !connected || !state.selectedTarget || !allowed ||
+      Boolean(state.gotoJob);
+  }
+
+  function sharpcapFailureText(status) {
+    const failure = String((status && status.failure) || '');
+    const lower = failure.toLowerCase();
+    if (lower.includes('too far from mount position')) {
+      return '解析成功，但底座指向与解析位置相差太远；请先“解析并同步”底座。';
+    }
+    if (lower.includes('no plate solving information')) {
+      return 'SharpCap 尚无解析信息；请先点“解析”，待 SharpCap 完成解析后再点“深空标注”。';
+    }
+    return failure;
+  }
+
+  function renderSharpcap(status) {
+    state.sharpcap = status || null;
+    const el = $('sharpcapStatus');
+    if (!el) return;
+    if (!status) {
+      el.textContent = 'SharpCap 功能状态未知';
+    } else if (!status.available) {
+      el.textContent = 'SharpCap 深空标注接口不可用';
+    } else {
+      let text = status.has_plate_solve_info ? 'SharpCap 已解析' : 'SharpCap 待解析';
+      if (typeof status.active === 'boolean') {
+        text += status.active ? ' · 标注窗口已打开' : ' · 标注窗口未打开';
+      }
+      if (status.describe) text += ' · ' + status.describe;
+      else if (status.failure) text += ' · ' + sharpcapFailureText(status);
+      el.textContent = text;
+      const button = $('sharpcapAnnotateBtn');
+      if (button) button.textContent = status.active === true ? '关闭深空标注' : '深空标注';
+    }
+    updateFeatureButtons();
+  }
+
+  function describeSharpcapSolve(result) {
+    const pos = (result && result.position) || null;
+    if (!pos) return '没有可用坐标';
+    return 'RA ' + fmt(Number(pos.right_ascension_raw), 4) + 'h · Dec ' +
+      fmt(Number(pos.declination_raw), 3) + '° · ' +
+      (result.stars_found == null ? '—' : String(result.stars_found)) + ' 星';
+  }
+
+  async function runSharpcapSolve() {
+    if (state.solveJob) { toast('解析已在运行', 'warn'); return null; }
+    if (state.identifyJob || state.calibrating || state.switching) {
+      toast('识别或标定进行中，请稍后再解析', 'warn');
+      return null;
+    }
+    state.solveJob = {state: 'starting'};
+    state.solveResult = null;
+    updateFeatureButtons();
+    $('sharpcapNote').textContent = '正在请求 SharpCap 解析…';
+    try {
+      const job = await cmd('annotation.identify.start', {}, 20000);
+      state.solveJob = job;
+      return await pollSharpcapSolve(job);
+    } catch (error) {
+      state.solveJob = null;
+      updateFeatureButtons();
+      $('sharpcapNote').textContent = '解析失败：' + error.message;
+      toast('解析失败：' + error.message, 'bad');
+      return null;
+    }
+  }
+
+  function pollSharpcapSolve(job) {
+    return new Promise((resolve) => {
+      const started = Date.now();
+      let errors = 0;
+      const tick = async () => {
+        if (!state.connected) {
+          state.solveJob = null;
+          updateFeatureButtons();
+          resolve(null);
+          return;
+        }
+        try {
+          const status = await cmd('annotation.identify.status', {job_id: job.job_id}, 20000);
+          errors = 0;
+          state.solveJob = status;
+          if (['succeeded', 'failed', 'cancelled'].includes(status.state)) {
+            state.solveJob = null;
+            updateFeatureButtons();
+            if (status.state === 'succeeded' && status.result && status.result.success) {
+              state.solveResult = status.result;
+              $('sharpcapNote').textContent = 'SharpCap 解析成功：' + describeSharpcapSolve(status.result) + '。';
+              toast('解析成功', 'ok');
+              resolve(status.result);
+            } else {
+              const message = status.error || (status.result && status.result.error_message) || status.state;
+              $('sharpcapNote').textContent = '解析未成功：' + message;
+              toast('解析未成功：' + message, 'bad');
+              resolve(null);
+            }
+            return;
+          }
+          $('sharpcapNote').textContent = 'SharpCap 解析中… ' + fmt(status.elapsed_seconds, 1) + 's';
+        } catch (error) {
+          errors += 1;
+          if (errors >= 3) {
+            state.solveJob = null;
+            updateFeatureButtons();
+            $('sharpcapNote').textContent = '解析状态读取失败：' + error.message;
+            resolve(null);
+            return;
+          }
+        }
+        if (Date.now() - started > 90000) {
+          state.solveJob = null;
+          updateFeatureButtons();
+          $('sharpcapNote').textContent = '解析超时；请查看 SharpCap 状态。';
+          toast('解析超时', 'bad');
+          resolve(null);
+          return;
+        }
+        setTimeout(tick, 700);
+      };
+      tick();
+    });
+  }
+
+  async function solveAndSyncSharpcap() {
+    const result = await runSharpcapSolve();
+    if (!result) return;
+    const pos = result.position || {};
+    const raHours = Number(pos.right_ascension_raw);
+    const dec = Number(pos.declination_raw);
+    if (!finite(raHours) || !finite(dec)) {
+      toast('解析结果没有可用坐标', 'bad');
+      return;
+    }
+    const epoch = String(pos.epoch || 'J2000').toUpperCase().includes('JNOW') ? 'JNOW' : 'J2000';
+    const label = 'RA ' + fmt(raHours, 4) + 'h · Dec ' + fmt(dec, 3) + '° · ' + epoch;
+    if (!window.confirm('用本次解析中心同步底座？\n' + label +
+                        '\n\n底座必须在允许列表且 Tracking=true；本页不会自动改 Tracking。')) {
+      return;
+    }
+    try {
+      $('sharpcapNote').textContent = '正在同步底座…';
+      await cmd('mount.sync', {ra_hours: raHours, dec_deg: dec, epoch}, 20000);
+      $('sharpcapNote').textContent = '解析并同步完成：' + label;
+      toast('解析并同步完成', 'ok');
+      refreshMountUntilSettled();
+    } catch (error) {
+      const hint = error.code === 'tracking_required'
+        ? '请在 SharpCap 中先开启 Tracking；本页不会自动改 Tracking。' : error.message;
+      $('sharpcapNote').textContent = '同步失败：' + hint;
+      toast('同步失败：' + hint, 'bad');
+    }
+  }
+
+  async function annotateSharpcap() {
+    if (!state.sharpcap || !state.sharpcap.available) {
+      toast('SharpCap 深空标注不可用', 'bad');
+      return;
+    }
+    clearTimeout(state.annotationPoll);
+    if (state.sharpcap.active === true) {
+      $('sharpcapNote').textContent = '正在关闭 SharpCap 深空标注窗口…';
+      try {
+        const result = await cmd('sharpcap.annotation.stop', {}, 15000);
+        const status = (result && result.status) ? result.status : result;
+        if (status) renderSharpcap(status);
+        $('sharpcapNote').textContent = '已关闭 SharpCap 深空标注窗口；再点按钮可重新打开。';
+        toast('已关闭 SharpCap 深空标注', 'ok');
+      } catch (error) {
+        $('sharpcapNote').textContent = '关闭深空标注失败：' + error.message;
+        toast('关闭深空标注失败：' + error.message, 'bad');
+      }
+      return;
+    }
+    $('sharpcapNote').textContent = '深空标注：先刷新 SharpCap 解析…';
+    const solved = await runSharpcapSolve();
+    if (!solved) return;
+    $('sharpcapNote').textContent = 'SharpCap 解析已刷新；请求深空标注…';
+    try {
+      const result = await cmd('sharpcap.annotation.start', {mode: 'nearby'}, 45000);
+      const status = (result && result.status) ? result.status : result;
+      if (status) renderSharpcap(status);
+      toast(status && status.active === true
+        ? '已打开 SharpCap 深空标注窗口' : '已请求 SharpCap 深空标注', 'ok');
+      pollSharpcapAnnotation();
+    } catch (error) {
+      $('sharpcapNote').textContent = '深空标注请求失败：' + error.message;
+      toast('深空标注请求失败：' + error.message, 'bad');
+    }
+  }
+
+  function pollSharpcapAnnotation() {
+    const started = Date.now();
+    clearTimeout(state.annotationPoll);
+    const tick = async () => {
+      if (!state.connected) return;
+      try {
+        const status = await cmd('sharpcap.annotation.status', {}, 10000);
+        renderSharpcap(status);
+        if (status.has_plate_solve_info) {
+          const windowNote = status.active === true ? '，深空标注窗口已打开' : '';
+          $('sharpcapNote').textContent = 'SharpCap 已解析' + windowNote +
+            '，标注画面在 SharpCap 更新' + (status.describe ? '：' + status.describe : '。');
+          return;
+        }
+        const failure = String(status.failure || '').toLowerCase();
+        if (failure.includes('too far from mount position') && Date.now() - started > 10000) {
+          $('sharpcapNote').textContent = 'SharpCap 深空标注：' + sharpcapFailureText(status);
+          return;
+        }
+      } catch (error) {}
+      if (Date.now() - started < 30000) {
+        state.annotationPoll = setTimeout(tick, 1000);
+      } else {
+        $('sharpcapNote').textContent = 'SharpCap 尚未返回解析结果；请查看 SharpCap 画面或日志。';
+      }
+    };
+    state.annotationPoll = setTimeout(tick, 700);
+  }
+
+  async function gotoSelectedTarget() {
+    const target = state.selectedTarget;
+    if (!target || state.gotoJob) return;
+    const raHours = Number(target.ra_deg) / 15;
+    const dec = Number(target.dec_deg);
+    if (!finite(raHours) || !finite(dec)) {
+      toast('目标坐标不可用', 'bad');
+      return;
+    }
+    const label = (target.name || target.id) + ' · RA ' + fmt(raHours, 4) +
+      'h · Dec ' + fmt(dec, 3) + '°';
+    if (!window.confirm('GoTo ' + label +
+                        '？\n\n底座必须在允许列表且 Tracking=true；本页不会自动改 Tracking。')) {
+      return;
+    }
+    let job = null;
+    try {
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          job = await cmd('mount.goto', {ra_hours: raHours, dec_deg: dec,
+                                         epoch: 'J2000', timeout_seconds: 120}, 30000);
+          break;
+        } catch (error) {
+          if (error.code === 'busy' && attempt < 2) {
+            await sleep(800 + attempt * 600);
+            continue;
+          }
+          throw error;
+        }
+      }
+      if (!job) throw Object.assign(new Error('底座任务未启动'), {code: 'busy'});
+      state.gotoJob = job;
+      updateFeatureButtons();
+      $('targetInfo').textContent = 'GoTo ' + label + '：' + (job.state || 'running');
+      toast('GoTo 已启动', 'ok');
+      pollGoto(job, label);
+    } catch (error) {
+      const hint = error.code === 'tracking_required'
+        ? '请在 SharpCap 中先开启 Tracking；本页不会自动改 Tracking。' : error.message;
+      $('targetInfo').textContent = 'GoTo 失败：' + hint;
+      toast('GoTo 失败：' + hint, 'bad');
+    }
+  }
+
+  function pollGoto(job, label) {
+    const jobId = job.job_id;
+    const tick = async () => {
+      if (!state.connected) {
+        state.gotoJob = null;
+        updateFeatureButtons();
+        return;
+      }
+      try {
+        const status = await cmd('mount.status', {job_id: jobId}, 15000);
+        state.gotoJob = status;
+        const stateText = status.state || 'running';
+        $('targetInfo').textContent = 'GoTo ' + label + '：' + stateText +
+          (status.error ? ' · ' + status.error : '');
+        if (['succeeded', 'failed', 'cancelled'].includes(stateText)) {
+          state.gotoJob = null;
+          updateFeatureButtons();
+          toast('GoTo ' + stateText, stateText === 'succeeded' ? 'ok' : 'bad');
+          if (stateText === 'succeeded') refreshMountUntilSettled();
+          return;
+        }
+      } catch (error) {}
+      setTimeout(tick, 1200);
+    };
+    setTimeout(tick, 900);
+  }
+
   function bindUi() {
     $('connectBtn').addEventListener('click', connect);
     $('tokenInput').addEventListener('keydown', e => { if (e.key === 'Enter') connect(); });
+    $('themeBtn').addEventListener('click', () => {
+      setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+    });
 
     document.querySelectorAll('.panel-tabs button').forEach(button => {
       button.addEventListener('click', () => {
@@ -1417,10 +1849,15 @@
       }
       button.addEventListener('contextmenu', event => event.preventDefault());
     });
+    $('trackingBtn').addEventListener('click', toggleTracking);
     $('jogStop').addEventListener('click', () => stopMotion(true));
 
     $('identifyBtn').addEventListener('click', identify);
     $('cancelIdentify').addEventListener('click', cancelIdentify);
+    $('sharpcapSolveBtn').addEventListener('click', () => runSharpcapSolve());
+    $('sharpcapAnnotateBtn').addEventListener('click', () => annotateSharpcap());
+    $('sharpcapSyncBtn').addEventListener('click', () => solveAndSyncSharpcap());
+    $('sharpcapGotoBtn').addEventListener('click', () => gotoSelectedTarget());
     $('catalogSearchBtn').addEventListener('click', () => catalogSearch());
     $('catalogSearch').addEventListener('keydown', e => { if (e.key === 'Enter') catalogSearch(); });
     $('catalogFieldBtn').addEventListener('click', () => catalogField(true));
@@ -2131,6 +2568,47 @@
     }
   }
 
+  async function toggleTracking() {
+    const snapshot = state.mount;
+    if (!snapshot || !snapshot.selected || state.trackingBusy) return;
+    const m = snapshot.state || {};
+    const identity = snapshot.identity || {};
+    if (!identity.allowed || !m.can_set_tracking) {
+      toast('当前底座不允许或驱动不支持修改 Tracking', 'bad');
+      return;
+    }
+    if (m.slewing || state.jog || state.jogStarting) {
+      toast('底座正在移动；请先停止再切换 Tracking', 'bad');
+      return;
+    }
+    const desired = !m.tracking;
+    const name = identity.mount_name || identity.driver_name || '当前底座';
+    const detail = desired ? 'GoTo/Sync 需要 Tracking=true。' : 'Tracking=false 时 GoTo/Sync 会被拒绝。';
+    if (!window.confirm((desired ? '开启' : '关闭') + ' Tracking？\n\n' + name + '\n' + detail +
+                        '\n\n将直接修改底座 Tracking；本页不会自动开启或关闭。')) {
+      return;
+    }
+    state.trackingBusy = true;
+    renderMount({mount: snapshot, jog: state.jog || {state: 'idle'}});
+    try {
+      const result = await cmd('mount.tracking.set', {tracking: desired}, 20000);
+      if (result && result.mount) {
+        renderMount({mount: result.mount, jog: state.jog || {state: 'idle'}});
+      }
+      if (state.calibration) {
+        invalidateCalibration('Tracking 状态已变化，旧标签已隐藏；需要重新识别。');
+      }
+      toast('Tracking 已' + (desired ? '开启' : '关闭'), 'ok');
+      await refreshMountUntilSettled();
+    } catch (error) {
+      toast('Tracking 切换失败：' + error.message, 'bad');
+      await refreshMountUntilSettled().catch(() => {});
+    } finally {
+      state.trackingBusy = false;
+      if (state.mount) renderMount({mount: state.mount, jog: state.jog || {state: 'idle'}});
+    }
+  }
+
   async function stopJog() {
     state.jogToken += 1;
     clearInterval(state.jogHeartbeat); state.jogHeartbeat = null;
@@ -2579,6 +3057,8 @@
 
   function showTarget(target) {
     state.selectedId = target.id;
+    state.selectedTarget = target;
+    updateFeatureButtons();
     const p = target.pixel || {};
     $('targetInfo').innerHTML = `<strong>${esc(target.name || target.id)}</strong>` +
       `${esc(target.type || 'unknown')} · J2000 ${fmt(target.ra_deg, 4)}°, ${fmt(target.dec_deg, 4)}°<br>` +

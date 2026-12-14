@@ -16,26 +16,55 @@ As a visual observer, I often use an astronomical camera not to capture beautifu
 
 ScopeSidecar started as a personal experiment to make this process simpler, faster, and more intuitive.
 
+## Two pages, one local service
+
+ScopeSidecar serves two complementary pages from the same local Gateway:
+
+- **`/control` — Control page (default).** A no-image control surface with large buttons and sliders. It is designed for touchscreens and for operating SharpCap from a phone or tablet without transferring camera images. It shows camera and mount status, controls exposure, gain, Binning, display stretch and manual mount movement, and can trigger SharpCap's plate solving, Deep Sky Annotation and catalog GoTo. The page transfers no images.
+- **`/observing` — Observing page.** The full live-view workspace with low-latency preview, zoom and pan, plate solving, live object labels, high-resolution stills, mount controls, catalog search and SharpCap feature buttons.
+
+Both pages share the same Light/Dark theme, centered status header, responsive landscape/mobile layout, 6-digit page short code login, explicit Tracking control and Stop safety.
+
 ## Key Features
 
-- Full-field, low-latency Live View
-- Touch-friendly controls for exposure, gain, and display stretch
-- Smooth preview and high-resolution viewing modes
-- Manual telescope movement with press-and-hold controls
-- Plate solving and celestial object identification
-- Live celestial object annotations
-- Honest source status (live / waiting / stalled) instead of presenting a stale frame as current
-- Safe camera reconnects: a lost camera ends the preview session and never resumes automatically
-- Browser-based access from computers, tablets, and smartphones
-- Local operation without requiring an internet connection
+### Startup and access
+- **One-step Windows start**: double-click `scripts\windows_one_click.cmd` (or click **一键启动** in the launcher). It finds SharpCap, starts it with SharpCap's `/runscript` argument to load `scripts\sharpcap_start.py`, waits for the Bridge, starts or reuses the Gateway and opens `/control`.
+- Lightweight Windows launcher with process/Bridge/Gateway status, Gateway start/stop for launcher-owned processes, page buttons, logs and a hidden-by-default **6-digit page short code** with Show and Copy controls.
+- Browser-based access from computers, tablets and smartphones. Default configuration is loopback-only (`127.0.0.1`); local operation does not require internet access.
+
+### Control page (`/control`)
+- Large touch controls for exposure, gain, Binning and display stretch (black / mid / white with auto and reset).
+- Exposure/gain sliders write on release; numeric fields write on Enter or when they lose focus.
+- Mount press-and-hold jog pad with speed selection, release-to-stop, 5 s lease, 750 ms heartbeat, and stop on blur, page hide or network loss. Independent Stop button.
+- Explicit, confirmed **Tracking** button (open/close). GoTo, Sync, Stop and jog never change Tracking on their own.
+- **Solve**, **Deep Sky Annotation** (open/close SharpCap's native annotation window), **Solve + Sync** and catalog **GoTo** selected target.
+- Local mini catalog search, Light/Dark theme, no image transfer.
+
+### Observing page (`/observing`)
+- Full-field, low-latency Live View with smooth/high-resolution viewing modes and full-resolution stills.
+- Honest source status (live / waiting / stalled / identity unavailable) instead of presenting a stale frame as current.
+- Safe camera reconnects: a lost camera ends the preview session and never resumes automatically.
+- Plate solving, object identification, calibrated live labels, and the same SharpCap feature buttons (solve, Deep Sky Annotation toggle, solve + sync, GoTo).
+- Mount jog pad, catalog and explicit Tracking button; switching Tracking invalidates old calibration labels so they are not shown against a stale pointing state.
+- Four panels/tabs on desktop and mobile: Image, Mount, Target, SharpCap features.
+
+### Safety and authentication
+- A random per-user token is the root secret. The launcher also displays a stable 6-digit short code derived from it with SHA-256. Either the short code or the full token can be entered in the login box.
+- The short code is accepted only from loopback clients and only when a browser `Origin` is loopback (or absent). A Gateway exposed directly to a LAN with `--allow-lan` still requires the full token from non-loopback clients.
+- Credentials stay in page memory; they are not written to the URL, browser storage or logs. Only the Light/Dark theme preference is stored locally.
+- Mount commands are allowlisted to explicitly verified simulator drivers. GoTo and Sync require an allowlisted mount with `Tracking=true` and a second confirmation. The pages never change Tracking automatically; only the explicit Tracking button does, with confirmation, capability and idle checks, and readback verification.
+- The launcher never stops SharpCap. It stops only the Gateway child process it created itself.
 
 ## Project Status
 
 ScopeSidecar is currently an experimental MVP.
 
-It has been validated with a ZWO ASI585MC camera through SharpCap, a linked Sky Simulator mount, and a physical iPhone in Safari: Live View, exposure/gain/stretch control, 2×2 and full-resolution modes, high-resolution stills, manual mount movement with stop and lease safety, plate solving, and live object labels.
+It has been validated with:
+- a ZWO ASI585MC camera through SharpCap, a linked Sky Simulator mount, and a physical iPhone in Safari for Live View, exposure/gain/stretch control, 2x2 and full-resolution modes, high-resolution stills, manual mount movement with stop and lease safety, plate solving, and live object labels;
+- a Test Camera and the ASCOM OmniSim mount for the no-image `/control` page, observing-page UI sync, solve + sync, catalog GoTo, Deep Sky Annotation open/close, explicit Tracking control, short-code login on a real Chromium page, and one-step Windows cold start;
+- a physical iPhone for the `/control` page layout and touch controls. The observing page was checked in a mobile WebKit viewport this round, not retested on the physical iPhone.
 
-Validation under real observing conditions is still in progress. Real star fields and real telescope mounts have not yet been accepted, and mount movement remains allowlisted to the specifically verified simulator.
+Validation under real observing conditions is still in progress. Real star fields and real telescope mounts (such as iOptron) have not yet been accepted. Mount movement remains allowlisted to the specifically verified simulator.
 
 The project prioritizes simplicity, responsiveness, and practical observing needs over feature completeness. Development history is recorded in [CHANGELOG.md](CHANGELOG.md).
 
@@ -44,7 +73,7 @@ The project prioritizes simplicity, responsiveness, and practical observing need
 ScopeSidecar has two local parts:
 
 1. **Bridge adapter** — `scripts/sharpcap_start.py`, loaded inside SharpCap's scripting environment. It exposes a fixed, authenticated command set over loopback TCP.
-2. **Gateway** — `bridge/gateway.py`, a local HTTP server that serves the `/observing` page and talks to the Bridge.
+2. **Gateway** — `bridge/gateway.py`, a local HTTP server that serves the `/control` and `/observing` pages and talks to the Bridge.
 
 ### Requirements
 
@@ -62,33 +91,46 @@ python scripts\windows_prepare.py
 
 This creates a per-user token at `%LOCALAPPDATA%\SharpCapBridge\token` and does not print it. Never commit or share this file.
 
-### 2. Load the Bridge inside SharpCap
+### 2. Recommended: one-step start on Windows
 
-In SharpCap, open **Scripting → Run Script** and run:
+Double-click:
+
+```bat
+C:\SharpCap-Bridge\scripts\windows_one_click.cmd
+```
+
+It starts SharpCap with `/runscript C:\SharpCap-Bridge\scripts\sharpcap_start.py`, waits for the Bridge on `127.0.0.1:8765`, starts or reuses the Gateway on `127.0.0.1:8080`, and opens the control page. The launcher window remains available for status, short code and logs.
+
+If SharpCap is already running without the Bridge script, the launcher will not inject a script into it or start a second instance. Run **Scripting -> Run Script** manually, or close SharpCap and retry. The launcher never stops SharpCap. SharpCap opens without automatically selecting a camera or connecting a mount; select those in SharpCap as usual.
+
+### Or start manually
+
+In SharpCap, open **Scripting -> Run Script** and run:
 
 ```text
 C:\SharpCap-Bridge\scripts\sharpcap_start.py
 ```
 
-The adapter listens on `127.0.0.1:8765` by default.
-
-### 3. Start the Gateway
-
-Either use the Windows launcher:
+The adapter listens on `127.0.0.1:8765` by default. Then start the Gateway with the launcher:
 
 ```bat
 C:\SharpCap-Bridge\scripts\windows_launcher.cmd
 ```
 
-or run it directly:
+or directly:
 
 ```bat
 python -m bridge.gateway --host 127.0.0.1 --port 8080 --preview-fps 12
 ```
 
-### 4. Open the observing page
+### 3. Open a page
 
-Open `http://127.0.0.1:8080/observing` and paste the token once when prompted. It stays in page memory and is sent as an `Authorization: Bearer` header; it is not written to the URL or browser storage.
+- **Control page (default)** — `http://127.0.0.1:8080/control`
+- **Observing page** — `http://127.0.0.1:8080/observing`
+
+Enter the 6-digit short code shown in the launcher (hidden behind **Show**, with **Copy short code**) or paste the full token. The credential stays in page memory and is sent with each request; it is not written to the URL or browser storage.
+
+The page short code is derived from the token with SHA-256. It is accepted only from loopback clients and does not carry a non-loopback browser `Origin`; the Gateway substitutes the full token before forwarding to SharpCap.
 
 ### Tests
 
@@ -102,12 +144,15 @@ or, without pytest:
 python -m unittest discover -s tests -q
 ```
 
+At this snapshot: 243 tests pass on macOS and 239 on Windows.
+
 ### Safety and current limitations
 
 - This is experimental software. Test mount movement with no equipment at risk first, and keep the mount's own stop control available.
-- Mount movement is currently allowlisted to the explicitly verified Sky Simulator. Connecting a real mount requires a deliberate allowlist change and validation; do not assume support for an arbitrary ASCOM driver.
+- Mount movement is currently allowlisted to explicitly verified simulator drivers. Connecting a real mount requires a deliberate allowlist change and validation; do not assume support for an arbitrary ASCOM driver.
+- GoTo and Sync require an allowlisted mount with `Tracking=true`; they never change Tracking themselves. Tracking is changed only by the explicit, confirmed Tracking button.
 - The Gateway binds to loopback by default. Do not expose it to the internet. LAN access is an explicit, separate configuration and should only be used on a trusted network.
-- Real-camera, real-mount, and real-sky validation is still in progress.
+- Real-camera, real-mount, and real-sky validation is still in progress. GoTo cancellation was not demonstrated on OmniSim because its slew completed before Stop arrived.
 
 ## Acknowledgements
 

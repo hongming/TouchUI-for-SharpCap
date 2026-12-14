@@ -369,6 +369,56 @@ class MountTests(unittest.TestCase):
             self.assertEqual(raised.exception.code, code, params)
         self.assertEqual(mount.start_calls, [])
 
+    def test_set_tracking_is_explicit_and_verified(self):
+        controller, mount = self.controller()
+        mount.Tracking = True
+        result = controller.set_tracking({'tracking': False})
+        self.assertTrue(result['changed'])
+        self.assertTrue(result['before']['tracking'])
+        self.assertFalse(result['after']['tracking'])
+        self.assertFalse(mount.Tracking)
+        result = controller.set_tracking({'tracking': True})
+        self.assertTrue(result['changed'])
+        self.assertTrue(result['after']['tracking'])
+        self.assertTrue(mount.Tracking)
+        noop = controller.set_tracking({'tracking': True})
+        self.assertFalse(noop['changed'])
+        self.assertTrue(mount.Tracking)
+        for params in ({}, {'tracking': 'true'}, {'tracking': 1},
+                       {'tracking': None}, {'tracking': True, 'extra': 1}):
+            with self.assertRaises(BridgeError) as raised:
+                controller.set_tracking(params)
+            self.assertEqual(raised.exception.code, 'invalid_params', params)
+
+    def test_set_tracking_refuses_unallowed_or_incapable_driver(self):
+        ascom = FakeAscom(CanSetTracking=False)
+        mount = FakeMount(ascom=ascom)
+        controller, _ = self.controller(mount)
+        with self.assertRaises(BridgeError) as raised:
+            controller.set_tracking({'tracking': False})
+        self.assertEqual(raised.exception.code, 'capability_unavailable')
+        self.assertTrue(mount.Tracking)
+        ascom.CanSetTracking = True
+        ascom.Name = 'Some Other Driver'
+        with self.assertRaises(BridgeError) as raised:
+            controller.set_tracking({'tracking': False})
+        self.assertEqual(raised.exception.code, 'mount_not_allowed')
+        self.assertTrue(mount.Tracking)
+
+    def test_set_tracking_refuses_jog_and_slew(self):
+        controller, mount = self.controller()
+        started = controller.jog_start({'axis': 'ra', 'direction': 1,
+                                        'rate_index': 1, 'lease_seconds': 5.0})
+        with self.assertRaises(BridgeError) as raised:
+            controller.set_tracking({'tracking': False})
+        self.assertEqual(raised.exception.code, 'busy')
+        controller.jog_stop({'lease_id': started['lease_id']})
+        mount.Slewing = True
+        with self.assertRaises(BridgeError) as raised:
+            controller.set_tracking({'tracking': False})
+        self.assertEqual(raised.exception.code, 'busy')
+        self.assertTrue(mount.Tracking)
+
     def test_tracking_off_is_refused_before_driver_call(self):
         controller, mount = self.controller()
         mount.Tracking = False
