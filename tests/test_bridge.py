@@ -100,6 +100,21 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(json.loads(connection.recv(4096))['error']['code'], 'invalid_json')
         self.assertTrue(self.command('ping')['ok'])
 
+    def test_control_page_is_served_without_image_assets(self):
+        url = 'http://127.0.0.1:%s/control' % self.http.server_port
+        with urllib.request.urlopen(url) as response:
+            body = response.read().decode('utf-8')
+        self.assertIn('id="app"', body)
+        self.assertIn('不传输图像', body)
+        self.assertNotIn('/api/preview', body)
+        self.assertNotIn('<img', body)
+
+    def test_health_advertises_control_panel(self):
+        url = 'http://127.0.0.1:%s/health' % self.http.server_port
+        with urllib.request.urlopen(url) as response:
+            body = json.load(response)
+        self.assertIn('control-panel', body['features'])
+
 
 class CommandTimeoutTests(unittest.TestCase):
     def test_control_writes_get_the_longer_camera_budget(self):

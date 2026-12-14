@@ -1076,6 +1076,64 @@ class MountController(object):
         finally:
             self.jog_lock.release()
 
+    def set_tracking(self, params):
+        """Explicitly set Tracking on an allowlisted, connected simulator.
+
+        This is the only operation that changes Tracking.  GoTo, Sync, Stop and
+        jog never change it.  Refuse while a task/jog/slew is active, require
+        the driver's CanSetTracking capability, and verify the readback value.
+        """
+        self._validate(params, ('tracking',))
+        desired = params.get('tracking')
+        if not isinstance(desired, bool):
+            raise BridgeError('invalid_params', 'tracking must be true or false')
+        if not self.lock.acquire(False):
+            raise BridgeError('busy', 'A mount task is already active')
+        try:
+            if not self._idle_or_terminal():
+                raise BridgeError('busy', 'A mount task is already active')
+            self._refresh()
+            if not self._idle_or_terminal():
+                raise BridgeError('busy', 'A mount task is already active')
+            if not self.jog_lock.acquire(False):
+                raise BridgeError('busy', 'A jog request is already active')
+            try:
+                if self.jog is not None:
+                    raise BridgeError('busy', 'A jog is active; stop it before changing Tracking')
+
+                def apply():
+                    mount, identity = guarded_mount(self.application)
+                    ascom = getattr(mount, 'AscomMount', None)
+                    if not _flag(ascom, 'CanSetTracking'):
+                        raise BridgeError('capability_unavailable',
+                                          'ASCOM driver does not support changing Tracking')
+                    before = _mount_state(mount, identity)
+                    if _flag(mount, 'Slewing'):
+                        raise BridgeError('busy', 'Mount is slewing; wait or stop before changing Tracking')
+                    if bool(before.get('tracking')) == desired:
+                        return {'identity': identity, 'before': before, 'after': before,
+                                'changed': False, 'requested': desired,
+                                'mount': {'selected': True, 'identity': identity,
+                                          'state': before}}
+                    try:
+                        mount.Tracking = desired
+                    except Exception as error:
+                        raise BridgeError('mount_tracking_failed', _error_text(error))
+                    after = _mount_state(mount, identity)
+                    if bool(after.get('tracking')) != desired:
+                        raise BridgeError('mount_tracking_failed',
+                                          'Mount Tracking readback did not match the request')
+                    return {'identity': identity, 'before': before, 'after': after,
+                            'changed': True, 'requested': desired,
+                            'mount': {'selected': True, 'identity': identity,
+                                      'state': after}}
+
+                return self.invoke(apply)
+            finally:
+                self.jog_lock.release()
+        finally:
+            self.lock.release()
+
     def sync(self, params):
         self._validate(params, ('ra_hours', 'dec_deg', 'epoch'))
         if 'ra_hours' not in params or 'dec_deg' not in params:

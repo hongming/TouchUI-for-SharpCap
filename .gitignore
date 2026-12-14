@@ -27,5 +27,6 @@ scripts/*
 !scripts/windows_launcher.cmd
 !scripts/windows_launcher.py
 !scripts/windows_launcher_debug.cmd
+!scripts/windows_one_click.cmd
 !scripts/windows_launcher_requirements.txt
 !scripts/windows_prepare.py

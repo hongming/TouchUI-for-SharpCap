@@ -227,6 +227,176 @@ class BackendTests(unittest.TestCase):
         self.assertIn('webbrowser.open', text)
         self.assertNotIn('WebView', text)
 
+    def test_page_urls_default_to_control_and_keep_observing(self):
+        backend = self.backend()
+        self.assertEqual(backend.page_url(), 'http://127.0.0.1:8080/control')
+        self.assertEqual(backend.observing_page_url(), 'http://127.0.0.1:8080/observing')
+
+    def test_ui_offers_control_and_observing_pages(self):
+        text = Path(launcher.__file__).read_text(encoding='utf-8')
+        self.assertIn("text='打开控制页'", text)
+        self.assertIn("text='打开观测页'", text)
+
+    def test_ui_offers_hidden_short_code_controls(self):
+        text = Path(launcher.__file__).read_text(encoding='utf-8')
+        self.assertIn("text='••••••'", text)
+        self.assertIn("text='显示'", text)
+        self.assertIn("text='复制短码'", text)
+        self.assertIn("text=self.short_code if self.pin_visible.get() else '••••••'", text)
+
+    def test_ui_offers_one_click_start(self):
+        text = Path(launcher.__file__).read_text(encoding='utf-8')
+        self.assertIn("text='一键启动'", text)
+        self.assertIn("--start-all", text)
+        cmd = Path(launcher.__file__).with_name('windows_one_click.cmd').read_text(
+            encoding='utf-8')
+        self.assertIn('windows_launcher.py --start-all', cmd)
+
+    def make_sharpcap_files(self):
+        exe_dir = self.root / 'SharpCap'
+        exe_dir.mkdir()
+        exe = exe_dir / 'SharpCap.exe'
+        exe.write_bytes(b'MZ')
+        script = self.root / 'scripts' / 'sharpcap_start.py'
+        script.parent.mkdir()
+        script.write_text('# bridge script\n', encoding='utf-8')
+        return exe, script
+
+    def test_start_sharpcap_uses_runscript(self):
+        exe, script = self.make_sharpcap_files()
+        calls = []
+        state = {'bridge': False}
+
+        def spawn(*args, **kwargs):
+            calls.append((args, kwargs))
+            state['bridge'] = True
+            return FakeProcess(pid=777)
+
+        def probe(*args):
+            return {'reachable': True, 'ping_ok': state['bridge'],
+                    'protocol': '0.2' if state['bridge'] else None,
+                    'backend': None, 'error': None}
+
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            process_finder=lambda names: [],
+            bridge_probe_fn=probe, spawn_factory=spawn)
+        result = backend.start_sharpcap(timeout=1)
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(result['action'], 'started')
+        self.assertEqual(len(calls), 1)
+        command = calls[0][0][0]
+        self.assertEqual(command, [str(exe), '/runscript', str(script)])
+        self.assertEqual(calls[0][1]['cwd'], str(exe.parent))
+        self.assertNotIn(TOKEN, ' '.join(command))
+
+    def test_start_sharpcap_reuses_loaded_instance(self):
+        exe, script = self.make_sharpcap_files()
+        calls = []
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            spawn_factory=lambda *a, **k: calls.append((a, k)))
+        result = backend.start_sharpcap(timeout=1)
+        self.assertEqual(result['action'], 'reused')
+        self.assertEqual(calls, [])
+
+    def test_start_sharpcap_refuses_running_without_bridge(self):
+        exe, script = self.make_sharpcap_files()
+        calls = []
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            bridge_probe_fn=lambda *args: {
+                'reachable': True, 'ping_ok': False, 'error': 'bad_token'},
+            spawn_factory=lambda *a, **k: calls.append((a, k)))
+        result = backend.start_sharpcap(timeout=1)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['action'], 'already_running_no_bridge')
+        self.assertIn('Run Script', result['message'])
+        self.assertEqual(calls, [])
+
+    def test_start_sharpcap_missing_exe_or_timeout_does_not_kill(self):
+        exe, script = self.make_sharpcap_files()
+        missing = self.backend(sharpcap_exe=self.root / 'missing.exe',
+                               sharpcap_script=script,
+                               process_finder=lambda names: [])
+        self.assertEqual(missing.start_sharpcap(timeout=0)['action'],
+                         'sharpcap_not_found')
+        process = FakeProcess(pid=778)
+        calls = []
+
+        def spawn(*args, **kwargs):
+            calls.append((args, kwargs))
+            return process
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            process_finder=lambda names: [],
+            bridge_probe_fn=lambda *args: {
+                'reachable': False, 'ping_ok': False, 'error': 'refused'},
+            spawn_factory=spawn)
+        result = backend.start_sharpcap(timeout=0)
+        self.assertEqual(result['action'], 'timeout')
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(process.terminated, 0)
+        self.assertEqual(process.killed, 0)
+
+    def test_start_all_runs_sharpcap_then_gateway(self):
+        exe, script = self.make_sharpcap_files()
+        calls = []
+        state = {'bridge': False}
+
+        def spawn(*args, **kwargs):
+            calls.append((args, kwargs))
+            command = args[0]
+            if '/runscript' in command:
+                state['bridge'] = True
+                return FakeProcess(pid=901)
+            self.net['open'] = True
+            return self.process
+
+        def probe(*args):
+            return {'reachable': True, 'ping_ok': state['bridge'],
+                    'protocol': '0.2' if state['bridge'] else None,
+                    'backend': None, 'error': None}
+
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            process_finder=lambda names: [],
+            bridge_probe_fn=probe, spawn_factory=spawn)
+        result = backend.start_all(timeout=1)
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(result['action'], 'ready')
+        self.assertEqual(result['sharpcap']['action'], 'started')
+        self.assertEqual(result['gateway']['action'], 'started')
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+    def test_start_all_preflights_occupied_port_before_sharpcap(self):
+        exe, script = self.make_sharpcap_files()
+        self.net['open'] = True
+        self.health_override = {'json': None, 'error': 'HTTP 404',
+                                'connected': True}
+        calls = []
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            process_finder=lambda names: [],
+            spawn_factory=lambda *a, **k: calls.append((a, k)))
+        result = backend.start_all(timeout=1)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['action'], 'gateway_refused')
+        self.assertEqual(calls, [])
+
+    def test_start_all_requires_token_without_spawning(self):
+        exe, script = self.make_sharpcap_files()
+        calls = []
+        backend = self.backend(
+            token=None, sharpcap_exe=exe, sharpcap_script=script,
+            process_finder=lambda names: [],
+            spawn_factory=lambda *a, **k: calls.append((a, k)))
+        result = backend.start_all()
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['action'], 'token_unavailable')
+        self.assertEqual(calls, [])
+
 
 if __name__ == '__main__':
     unittest.main()

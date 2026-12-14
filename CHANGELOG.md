@@ -67,3 +67,19 @@
 - **联动模拟器运动**：jog/停止/租约通过（`mount.stop` 662 ms，停止后无残余移动）。
 - **标签验收修复**：标定指纹包含随跟踪漂移的 provider WCS 中心 `CRVAL1/CRVAL2`，标定完成后立即被判 `calibration_changed` → 指纹改为只绑定几何+CD/CRPIX/NAXIS，指向仍由 0.02° 守卫；页面增加 15 s 标定宽限与 `!grace` 停止条件；Windows 页面测试文件同步部署。修复后目视通过：识别显示 M45 标签，RA +0.32° 移动后隐藏，重新识别恢复，页面 Stop。
 - **最终状态**：ASI585MC 50 ms/Gain 200/B1/RAW8/4K，显示 0/0.5/1，预览 idle、viewers=0，jog idle，Tracking=true、Slewing=false；临时测试服务与隧道关闭。真实星场、真实 iOptron 与人工签字仍待现场。
+
+## 2026-12-12 — 预览停滞窗口适配实测节奏
+
+- **修复**：预览源状态根据最近最多 5 个实测帧间隔自适应扩大停滞窗口（上限 10 s），首个真实间隔前使用 15 s 启动宽限；曝光变化时清除旧节奏；状态新增 `observed_interval_ms`。
+- **验证**：Mac 193 项测试通过；避免慢速模拟器在曝光很短但成帧较慢时被误判为 stalled。
+
+## 2026-12-14 — 双页面、一键启动、短码登录与 Tracking 控制
+
+- **无图控制页**：新增 `/control` 作为 Windows 启动器默认页面，不传输图像；提供相机状态、曝光/增益/Binning、显示拉伸、底座 jog/急停/速率、本地星表与 SharpCap 功能按钮（解析、深空标注开关、解析并同步、GoTo 选中目标），沿用白名单、Tracking=true 前置和页面二次确认；控制页不请求预览/静帧/图像叠加。
+- **观测页同步**：`/observing` 同步新 UI 与功能：移除顶部品牌文字、状态居中、桌面与手机“画面/底座/目标/功能”标签、侧栏吸顶内部滚动、Light/Dark 主题、显示拉伸三滑块并排、SharpCap 功能面板，急停移到顶部右侧。观测页保留实时预览、模式切换、静帧、识别与连续标签，并在 Tracking 切换后立即失效旧标定标签。
+- **交互修复**：曝光/增益滑块与数字框同步；移动端移除独立“应用”确认按钮，滑块松手即写入，数字框回车或失焦写入；修复“深空标注”解算成功但原生窗口未打开的问题：先调用 `DeepSkyAnnotation.Activate()`，再次按下调用 `Deactivate()` 关闭；适配器热重载补齐功能模块。
+- **短码登录**：完整 token 仍是 token 文件的唯一根密钥；启动器由 token 经 SHA-256 派生稳定 6 位数字短码，默认显示 `••••••`，可显示与复制。`/control`、`/observing` 登录框接受短码或完整 token。Gateway 仅对 loopback 客户端接受短码，并拒绝非 loopback 浏览器 `Origin` 的短码请求；转发适配器前替换为完整 token。`--allow-lan` 的非环回直连仍要求完整 token。
+- **一键启动**：新增启动器“一键启动”按钮与 `scripts/windows_one_click.cmd`（`--start-all`）：SharpCap 未运行时通过官方 `/runscript` 参数加载固定脚本，等待 Bridge ping 正常，再启动/复用 Gateway 并打开 `/control`。SharpCap 已运行但 Bridge 未加载时拒绝注入脚本或启动第二实例；Gateway 端口被占用时在启动 SharpCap 前拒绝；启动器不停止 SharpCap。SharpCap 不会自动选择相机或连接底座。
+- **Tracking 控制**：两个页面的底座面板新增显式、带确认的 Tracking 按钮（开启/关闭）。新增 `mount.tracking.set`：仅允许白名单模拟器、驱动支持 `CanSetTracking` 且底座空闲（无 jog/任务、非 slewing）时执行；写入后校验回读。GoTo、Sync、Stop、jog 仍不会自动改变 Tracking。
+- **验证**：Mac 243 项、Windows 239 项测试通过；Test Camera + ASCOM OmniSim 现场验证解析并同步、目录 GoTo、深空标注开关、短码真实 Chromium 登录、两页面 Tracking 按钮关闭/开启与状态同步；Windows 桌面双击一键启动冷启动通过，Bridge ping 正常（protocol 0.2），Gateway build `control-panel-20261214b`，adapter build `sharpcap-features-20261214d`。
+- **边界**：真实 ASI585 本轮未重新验收；真实 iOptron、真实星场、真实星场人工签字、慢速真实底座上的 GoTo 中途取消仍待现场；SharpCap 菜单动作未加入。

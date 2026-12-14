@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
-"""Lightweight Windows launcher for the SharpCap Bridge observing panel.
+"""Lightweight Windows launcher for the SharpCap Bridge control and observing pages.
 
-The launcher only starts/reuses/stops the Gateway process and reports process,
-Bridge and Gateway status.  It deliberately does not display video, control the
-camera or mount, embed a browser, change firewall settings, or stop a process
-it did not create.  The observing UI remains the single /observing page.
+The launcher starts/reuses/stops the Gateway process, reports process, Bridge
+and Gateway status, and can start SharpCap with the fixed Bridge script via
+SharpCap's documented /runscript option for a one-click startup.  It does not
+display video, control the camera or mount, embed a browser, change firewall
+settings, or stop a process it did not create (including SharpCap).  The
+default page is the no-image /control panel; the existing live-view /observing
+page remains available unchanged.
 
 Standard-library tkinter is used for the window so the launcher has no new
 runtime dependency.  psutil (already present on the linked Windows host) is
@@ -31,12 +34,16 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 DEFAULT_HOST = '127.0.0.1'
 DEFAULT_PORT = 8080
 BRIDGE_PORT = 8765
 PREVIEW_FPS = 12.0
 GATEWAY_MODULE = 'bridge.gateway'
 TOKEN_PATH_PARTS = ('SharpCapBridge', 'token')
+SHARPCAP_SCRIPT_PARTS = ('scripts', 'sharpcap_start.py')
+SHARPCAP_RUNSCRIPT_TIMEOUT = 45.0
 
 
 def _utc():
@@ -145,6 +152,31 @@ def tcp_open(host, port, timeout=0.7):
         return False
 
 
+def find_sharpcap_exe():
+    """Locate the installed SharpCap executable without touching settings."""
+    override = os.environ.get('SHARPCAP_EXE')
+    if override and Path(override).is_file():
+        return Path(override)
+    roots = []
+    for variable in ('ProgramFiles', 'ProgramFiles(x86)'):
+        value = os.environ.get(variable)
+        if value:
+            roots.append(Path(value))
+    for root in roots:
+        for folder in ('SharpCap 4.1 (64 bit)', 'SharpCap 4.1 (32 bit)',
+                       'SharpCap 4.0 (64 bit)', 'SharpCap 4.0 (32 bit)'):
+            candidate = root / folder / 'SharpCap.exe'
+            if candidate.is_file():
+                return candidate
+        try:
+            matches = sorted(root.glob('SharpCap*/SharpCap.exe'))
+        except OSError:
+            matches = []
+        if matches:
+            return matches[-1]
+    return None
+
+
 def bridge_ping(token, host=DEFAULT_HOST, port=BRIDGE_PORT, timeout=1.5):
     """Probe the Bridge protocol, not just a TCP listener."""
     result = {'reachable': False, 'ping_ok': False, 'protocol': None,
@@ -215,7 +247,9 @@ class LauncherBackend(object):
                  bridge_probe_fn=bridge_ping, process_finder=find_processes,
                  process_lookup=process_info, listener_lookup=listener_pid,
                  tcp_probe=tcp_open, spawn_factory=None, sleep=time.sleep,
-                 clock=time.time):
+                 clock=time.time, sharpcap_exe=None,
+                 sharpcap_exe_finder=find_sharpcap_exe,
+                 sharpcap_script=None):
         self.root = Path(root)
         self.host = host
         self.port = int(port)
@@ -233,6 +267,10 @@ class LauncherBackend(object):
         self.spawn_factory = spawn_factory or subprocess.Popen
         self.sleep = sleep
         self.clock = clock
+        self.sharpcap_exe = Path(sharpcap_exe) if sharpcap_exe else None
+        self.sharpcap_exe_finder = sharpcap_exe_finder
+        self.sharpcap_script = (Path(sharpcap_script) if sharpcap_script
+                                else self.root.joinpath(*SHARPCAP_SCRIPT_PARTS))
         self._lock = threading.RLock()
         self._owned = None
 
@@ -262,14 +300,16 @@ class LauncherBackend(object):
                                self._owned_verified())
         return result
 
+    def _probe_bridge(self):
+        if self.token:
+            return self.bridge_probe_fn(self.token, self.host, self.bridge_port)
+        return {'reachable': self.tcp_probe(self.host, self.bridge_port, 0.7),
+                'ping_ok': False, 'protocol': None, 'backend': None,
+                'error': self.token_error or 'token_unavailable'}
+
     def probe(self):
         sharpcap = self.process_finder(['sharpcap.exe'])
-        if self.token:
-            bridge = self.bridge_probe_fn(self.token, self.host, self.bridge_port)
-        else:
-            bridge = {'reachable': self.tcp_probe(self.host, self.bridge_port, 0.7),
-                      'ping_ok': False, 'protocol': None, 'backend': None,
-                      'error': self.token_error or 'token_unavailable'}
+        bridge = self._probe_bridge()
         gateway = self._probe_gateway()
         return {'checked_utc': _utc(),
                 'sharpcap': {'running': bool(sharpcap), 'processes': sharpcap},
@@ -327,6 +367,12 @@ class LauncherBackend(object):
         text = str(text or '')
         if self.token:
             text = text.replace(self.token, '[redacted]')
+        try:
+            from bridge.config import short_code
+            if self.token:
+                text = text.replace(short_code(self.token), '[redacted]')
+        except Exception:
+            pass
         return text
 
     def start_gateway(self, timeout=20.0):
@@ -428,7 +474,94 @@ class LauncherBackend(object):
                                % owned['pid'],
                     'pid': owned['pid'], 'returncode': returncode}
 
+    def sharpcap_command(self, exe=None):
+        target = (Path(exe) if exe else
+                  (self.sharpcap_exe or self.sharpcap_exe_finder()))
+        return [str(target), '/runscript', str(self.sharpcap_script)]
+
+    def start_sharpcap(self, timeout=None):
+        """Start SharpCap with the fixed Bridge script, or reuse a loaded Bridge.
+
+        An already-running SharpCap without the Bridge script is never killed
+        or started twice: SharpCap has no supported external way to inject a
+        script into an existing instance.
+        """
+        timeout = SHARPCAP_RUNSCRIPT_TIMEOUT if timeout is None else float(timeout)
+        target = self.sharpcap_exe or self.sharpcap_exe_finder()
+        if not target or not Path(target).is_file():
+            return {'ok': False, 'action': 'sharpcap_not_found',
+                    'message': '未找到 SharpCap.exe；请确认已安装 SharpCap 4.x。'}
+        if not self.sharpcap_script.is_file():
+            return {'ok': False, 'action': 'script_not_found',
+                    'message': '未找到 Bridge 启动脚本：%s' % self.sharpcap_script}
+        running = self.process_finder(['sharpcap.exe'])
+        if running:
+            bridge = self._probe_bridge()
+            if bridge.get('ping_ok'):
+                return {'ok': True, 'action': 'reused', 'processes': running,
+                        'message': 'SharpCap 已在运行，Bridge 在线，复用现有实例。'}
+            return {'ok': False, 'action': 'already_running_no_bridge',
+                    'processes': running,
+                    'message': ('SharpCap 已在运行，但 Bridge 未加载。启动器不会向已运行的 '
+                                'SharpCap 注入脚本，也不会再启动第二个实例；请在 SharpCap '
+                                '中运行 Scripting → Run Script → %s，或关闭 SharpCap 后'
+                                '使用一键启动。' % self.sharpcap_script)}
+        command = self.sharpcap_command(target)
+        try:
+            process = self.spawn_factory(command, cwd=str(Path(target).parent))
+        except Exception as error:
+            return {'ok': False, 'action': 'spawn_failed',
+                    'message': '启动 SharpCap 失败：%s' % type(error).__name__}
+        deadline = self.clock() + timeout
+        while self.clock() < deadline:
+            if process.poll() is not None:
+                return {'ok': False, 'action': 'exited', 'pid': process.pid,
+                        'returncode': process.returncode,
+                        'message': ('SharpCap 已退出（返回码 %s），未检测到 Bridge。'
+                                    % process.returncode)}
+            bridge = self._probe_bridge()
+            if bridge.get('ping_ok'):
+                return {'ok': True, 'action': 'started', 'pid': process.pid,
+                        'bridge': bridge,
+                        'message': ('SharpCap 已启动并加载 Bridge 脚本（PID %s）。'
+                                    % process.pid)}
+            self.sleep(0.25)
+        return {'ok': False, 'action': 'timeout', 'pid': process.pid,
+                'message': ('SharpCap 已启动，但在 %d 秒内未检测到 Bridge；SharpCap 可能'
+                            '仍在加载或弹出了提示。启动器不会自动重启或结束 SharpCap。'
+                            % int(timeout))}
+
+    def start_all(self, timeout=None):
+        """One-step start: SharpCap + /runscript, then Gateway, then caller opens page."""
+        if not self.token:
+            return {'ok': False, 'action': 'token_unavailable',
+                    'message': '无法读取现有 token，未启动 SharpCap 或 Gateway。'}
+        preflight = self._probe_gateway()
+        if preflight['port_occupied'] and not preflight['health_ok']:
+            return {'ok': False, 'action': 'gateway_refused',
+                    'gateway': preflight,
+                    'message': ('端口 %d 被其它程序占用；未启动 SharpCap 或 Gateway。'
+                                % self.port)}
+        sharpcap = self.start_sharpcap(timeout=timeout)
+        if not sharpcap.get('ok'):
+            return {'ok': False,
+                    'action': 'sharpcap_' + str(sharpcap.get('action') or 'failed'),
+                    'sharpcap': sharpcap,
+                    'message': sharpcap.get('message', 'SharpCap 启动失败。')}
+        gateway = self.start_gateway()
+        if not gateway.get('ok'):
+            return {'ok': False,
+                    'action': 'gateway_' + str(gateway.get('action') or 'failed'),
+                    'sharpcap': sharpcap, 'gateway': gateway,
+                    'message': gateway.get('message', 'Gateway 启动失败。')}
+        message = '%s %s' % (sharpcap.get('message', ''), gateway.get('message', ''))
+        return {'ok': True, 'action': 'ready', 'sharpcap': sharpcap,
+                'gateway': gateway, 'message': message.strip()}
+
     def page_url(self):
+        return 'http://%s:%d/control' % (self.host, self.port)
+
+    def observing_page_url(self):
         return 'http://%s:%d/observing' % (self.host, self.port)
 
 
@@ -438,6 +571,11 @@ class LauncherApp(object):
     def __init__(self, root, backend):
         self.root = root
         self.backend = backend
+        try:
+            from bridge.config import short_code
+            self.short_code = short_code(backend.token) if backend.token else None
+        except Exception:
+            self.short_code = None
         self.busy = False
         self.closed = False
         self.smoke = False
@@ -453,8 +591,8 @@ class LauncherApp(object):
         self.tk = tk
         root = self.root
         root.title('SharpCap Bridge 启动器')
-        root.geometry('760x560')
-        root.minsize(680, 500)
+        root.geometry('760x600')
+        root.minsize(680, 540)
         style = ttk.Style(root)
         try:
             style.theme_use('clam')
@@ -474,6 +612,10 @@ class LauncherApp(object):
         style.configure('Title.TLabel', background=background, foreground=text,
                         font=('Microsoft YaHei UI', 16, 'bold'))
         style.configure('Muted.TLabel', background=background, foreground=muted,
+                        font=('Microsoft YaHei UI', 9))
+        style.configure('Panel.TCheckbutton', background=panel, foreground=text,
+                        font=('Microsoft YaHei UI', 9))
+        style.configure('PanelMuted.TLabel', background=panel, foreground=muted,
                         font=('Microsoft YaHei UI', 9))
         style.configure('TButton', font=('Microsoft YaHei UI', 10), padding=(12, 8))
 
@@ -495,22 +637,46 @@ class LauncherApp(object):
                               wraplength=590, justify='left')
             value.grid(row=row, column=1, sticky='w', pady=3)
             self.status_labels[key] = value
+        ttk.Label(self.status_frame, text='页面短码:', style='Panel.TLabel',
+                  width=9).grid(row=len(rows), column=0, sticky='w', pady=3)
+        pin_row = ttk.Frame(self.status_frame, style='Panel.TFrame')
+        pin_row.grid(row=len(rows), column=1, sticky='w', pady=3)
+        self.pin_visible = tk.BooleanVar(value=False)
+        self.pin_label = ttk.Label(pin_row, text='••••••', style='Panel.TLabel', width=8)
+        self.pin_label.pack(side='left')
+        ttk.Checkbutton(pin_row, text='显示', variable=self.pin_visible,
+                        command=self.render_pin, style='Panel.TCheckbutton').pack(side='left', padx=(8, 0))
+        self.pin_copy = ttk.Button(pin_row, text='复制短码', command=self.copy_short_code)
+        self.pin_copy.pack(side='left', padx=(8, 0))
+        self.pin_hint = ttk.Label(self.status_frame, text='6 位数字，仅用于本机页面；完整 token 不变。',
+                                  style='PanelMuted.TLabel')
+        self.pin_hint.grid(row=len(rows)+1, column=1, sticky='w', pady=(0, 3))
+        self.render_pin()
 
         self.note = ttk.Label(root, text='', style='Muted.TLabel',
                               wraplength=720, justify='left')
         self.note.pack(fill='x', padx=20, pady=(0, 8))
+
+        primary_buttons = ttk.Frame(root, padding=(18, 0, 18, 4))
+        primary_buttons.pack(fill='x')
+        self.start_all_button = ttk.Button(primary_buttons, text='一键启动',
+                                           command=self.start_all)
+        self.start_all_button.pack(side='left')
+        self.stop_button = ttk.Button(primary_buttons, text='停止本启动器启动的 Gateway',
+                                      command=self.stop_gateway)
+        self.stop_button.pack(side='left', padx=(8, 0))
 
         buttons = ttk.Frame(root, padding=(18, 0, 18, 8))
         buttons.pack(fill='x')
         self.start_button = ttk.Button(buttons, text='启动 Gateway',
                                        command=self.start_gateway)
         self.start_button.pack(side='left')
-        self.stop_button = ttk.Button(buttons, text='停止本启动器启动的 Gateway',
-                                      command=self.stop_gateway)
-        self.stop_button.pack(side='left', padx=(8, 0))
-        self.page_button = ttk.Button(buttons, text='打开观测页',
+        self.page_button = ttk.Button(buttons, text='打开控制页',
                                       command=self.open_page)
         self.page_button.pack(side='left', padx=(8, 0))
+        self.observing_button = ttk.Button(buttons, text='打开观测页',
+                                           command=self.open_observing_page)
+        self.observing_button.pack(side='left', padx=(8, 0))
         self.logs_button = ttk.Button(buttons, text='打开日志目录',
                                       command=self.open_logs)
         self.logs_button.pack(side='left', padx=(8, 0))
@@ -524,6 +690,25 @@ class LauncherApp(object):
 
         root.protocol('WM_DELETE_WINDOW', self.on_close)
 
+    def render_pin(self):
+        if not getattr(self, 'pin_label', None):
+            return
+        if not self.short_code:
+            self.pin_label.configure(text='不可用')
+        else:
+            self.pin_label.configure(text=self.short_code if self.pin_visible.get() else '••••••')
+
+    def copy_short_code(self):
+        if not self.short_code:
+            self.log('页面短码不可用（token 未读取）。')
+            return
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.short_code)
+            self.log('已复制页面短码；完整 token 未变。')
+        except Exception:
+            self.log('复制页面短码失败。')
+
     def log(self, message):
         stamp = time.strftime('%H:%M:%S')
         self.log_box.configure(state='normal')
@@ -534,8 +719,9 @@ class LauncherApp(object):
     def set_busy(self, busy, message=''):
         self.busy = busy
         state = 'disabled' if busy else 'normal'
-        for widget in (self.refresh_button, self.start_button, self.stop_button,
-                       self.page_button):
+        for widget in (self.refresh_button, self.start_all_button,
+                       self.start_button, self.stop_button,
+                       self.page_button, self.observing_button):
             try:
                 widget.configure(state=state)
             except Exception:
@@ -545,10 +731,13 @@ class LauncherApp(object):
         if not busy and self.snapshot:
             gateway = (self.snapshot.get('gateway') or {})
             self.stop_button.configure(state='normal' if gateway.get('owned') else 'disabled')
-            self.page_button.configure(state='normal' if gateway.get('health_ok') else 'disabled')
-            self.start_button.configure(
-                state='normal' if (not gateway.get('occupied_by_other') and
-                                   self.snapshot.get('token_available')) else 'disabled')
+            page_state = 'normal' if gateway.get('health_ok') else 'disabled'
+            self.page_button.configure(state=page_state)
+            self.observing_button.configure(state=page_state)
+            can_start = (not gateway.get('occupied_by_other') and
+                         self.snapshot.get('token_available'))
+            self.start_button.configure(state='normal' if can_start else 'disabled')
+            self.start_all_button.configure(state='normal' if can_start else 'disabled')
 
     def _run(self, function, callback):
         def worker():
@@ -623,10 +812,11 @@ class LauncherApp(object):
 
         note = ''
         if sharpcap.get('running') and not bridge.get('ping_ok'):
-            note = ('SharpCap 已启动，但 Bridge 未加载或不可用。请在 SharpCap 中运行：'
-                    'Scripting → Run Script → C:\\SharpCap-Bridge\\scripts\\sharpcap_start.py')
+            note = ('SharpCap 已启动，但 Bridge 未加载；启动器不会向已运行实例注入脚本。'
+                    '请手动运行 Scripting → Run Script，或关闭 SharpCap 后点“一键启动”。')
         elif not sharpcap.get('running'):
-            note = '未检测到 SharpCap。请先启动 SharpCap 并连接相机/底座，再运行 sharpcap_start.py。'
+            note = ('未检测到 SharpCap。点“一键启动”会用 /runscript 启动 SharpCap、'
+                    '加载 Bridge 并启动 Gateway；也可先手动打开 SharpCap。')
         elif gateway.get('health_ok') and not gateway.get('build_matches'):
             note = ('当前 Gateway build %s 与本地 %s 不一致；启动器不会自动结束它。'
                     % (gateway.get('build'), gateway.get('expected_build')))
@@ -636,13 +826,35 @@ class LauncherApp(object):
         elif not gateway.get('health_ok'):
             note = 'Bridge 已就绪；可以启动 Gateway。'
         else:
-            note = 'Gateway 可用。打开观测页后会使用现有浏览器和唯一 /observing 页面。'
+            note = 'Gateway 可用。打开控制页使用大按钮/滑块（不传输图像）；观测页仍保留。'
         self.note.configure(text=note)
         self.set_busy(False)
         self.log('状态刷新：SharpCap=%s Bridge=%s Gateway=%s' % (
             'up' if sharpcap.get('running') else 'down',
             'ok' if bridge.get('ping_ok') else 'down',
             (gateway.get('build') or 'down') if gateway.get('health_ok') else 'down'))
+
+    def start_all(self):
+        if self.busy:
+            return
+        self.set_busy(True, '正在启动 SharpCap、加载 Bridge 并启动 Gateway…')
+        self.log('请求一键启动：SharpCap（/runscript）→ Bridge → Gateway。')
+        self._run(self.backend.start_all, self._on_start_all)
+
+    def _on_start_all(self, result):
+        self.log(result.get('message') or result.get('action') or '一键启动完成')
+        if result.get('ok'):
+            self.set_busy(False, result.get('message', ''))
+            self.refresh()
+            url = self.backend.page_url()
+            self.log('打开控制页：%s（短码/token 仍在页面内手动输入）' % url)
+            webbrowser.open(url)
+            return
+        if not self.smoke:
+            from tkinter import messagebox
+            messagebox.showwarning('一键启动未完成', result.get('message', '一键启动失败'))
+        self.set_busy(False, result.get('message', ''))
+        self.refresh()
 
     def start_gateway(self):
         if self.busy:
@@ -683,9 +895,19 @@ class LauncherApp(object):
         gateway = (self.snapshot or {}).get('gateway') or {}
         if not gateway.get('health_ok'):
             from tkinter import messagebox
-            messagebox.showwarning('观测页不可用', 'Gateway 未运行或健康检查失败。')
+            messagebox.showwarning('控制页不可用', 'Gateway 未运行或健康检查失败。')
             return
         url = self.backend.page_url()
+        self.log('打开控制页：%s（token 仍在页面内手动输入）' % url)
+        webbrowser.open(url)
+
+    def open_observing_page(self):
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if not gateway.get('health_ok'):
+            from tkinter import messagebox
+            messagebox.showwarning('观测页不可用', 'Gateway 未运行或健康检查失败。')
+            return
+        url = self.backend.observing_page_url()
         self.log('打开观测页：%s（token 仍在页面内手动输入）' % url)
         webbrowser.open(url)
 
@@ -892,7 +1114,8 @@ def run_ui_smoke(backend, out_path):
                 'labels': {key: value.cget('text')
                            for key, value in app.status_labels.items()},
                 'note': app.note.cget('text'),
-                'buttons': {'start': app.start_button.cget('state'),
+                'buttons': {'start_all': app.start_all_button.cget('state'),
+                            'start': app.start_button.cget('state'),
                             'stop': app.stop_button.cget('state'),
                             'page': app.page_button.cget('state')},
                 'gateway': (app.snapshot or {}).get('gateway')}
@@ -971,6 +1194,8 @@ def main(argv=None):
                         help='drive the real Tk window; start/stop only a launcher-owned Gateway')
     parser.add_argument('--ui-smoke-out', default=str(PROJECT_ROOT / 'artifacts' /
                                                       'round16' / 'launcher-ui-smoke.json'))
+    parser.add_argument('--start-all', action='store_true',
+                        help='auto-run the one-step SharpCap+Bridge+Gateway start')
     args = parser.parse_args(argv)
     token, token_error = read_token(PROJECT_ROOT)
     backend = LauncherBackend(root=PROJECT_ROOT, host=args.host, port=args.port,
@@ -981,7 +1206,16 @@ def main(argv=None):
         return run_ui_smoke(backend, args.ui_smoke_out)
     import tkinter as tk
     root = tk.Tk()
-    LauncherApp(root, backend)
+    app = LauncherApp(root, backend)
+    if args.start_all:
+        def auto_start():
+            if app.closed:
+                return
+            if app.busy:
+                root.after(150, auto_start)
+                return
+            app.start_all()
+        root.after(300, auto_start)
     root.mainloop()
     return 0
 

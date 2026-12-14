@@ -20,9 +20,10 @@ import bridge.controls
 import bridge.frame_identity
 import bridge.preview
 import bridge.solve
+import bridge.sharpcap_features
 import bridge.sharpcap
 for module in (bridge.config, bridge.core, bridge.controls, bridge.frame_identity,
-               bridge.preview, bridge.solve, bridge.sharpcap):
+               bridge.preview, bridge.solve, bridge.sharpcap_features, bridge.sharpcap):
     importlib.reload(module)
 
 try:

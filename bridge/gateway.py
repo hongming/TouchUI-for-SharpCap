@@ -10,15 +10,16 @@ import time
 import uuid
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlsplit
 
 from bridge.annotation import normalise_targets
 from bridge.core import MAX_REQUEST, BridgeError
-from bridge.config import load_token
+from bridge.config import load_token, token_matches
 from bridge.stream import LatestFrames, bridge_capture, frame_age_ms
 
 # Report a build marker from the running process: disk hashes alone do not
 # prove which handler code an already-started Gateway loaded.
-GATEWAY_BUILD = 'unified-candidate-20261210'
+GATEWAY_BUILD = 'control-panel-20261214b'
 GATEWAY_FEATURES = ['shared-producer', 'nonblocking-admission', 'unique-preview-path',
                     'stale-frame-invalidation', 'same-frame-annotation-frame',
                     'annotation-browser-page', 'observing-panel', 'preview-session',
@@ -28,7 +29,8 @@ GATEWAY_FEATURES = ['shared-producer', 'nonblocking-admission', 'unique-preview-
                     'explicit-viewing-modes', 'full-resolution-still', 'linked-sky-simulator',
                     'full-frame-binning-area', 'source-presentation-identity',
                     'publish-gating', 'cache-metrics', 'source-state',
-                    'heartbeat-semantics', 'publish-latency']
+                    'heartbeat-semantics', 'publish-latency', 'control-panel',
+                    'short-login-code']
 
 
 class AnnotationHTTPError(Exception):
@@ -221,9 +223,40 @@ def handler_for(token, bridge_port, frames=None, artifact_directory=None, events
             self.end_headers()
             self.wfile.write(data)
 
+        def client_allows_short_code(self):
+            # The derived 6-digit code is for the local pages.  A Gateway
+            # explicitly exposed with --allow-lan still requires the full
+            # token from a direct non-loopback client.
+            host = (self.client_address or ('',))[0]
+            return host in ('127.0.0.1', '::1') or host.startswith('::ffff:127.')
+
+        def short_code_origin_ok(self):
+            # A cross-site page can POST to loopback without CORS preflight.
+            # The full token resists that; a 6-digit code needs an Origin
+            # check so a remote web page cannot brute-force the local server.
+            headers = getattr(self, 'headers', None)
+            origin = headers.get('Origin') if headers is not None else None
+            if not origin:
+                return True
+            try:
+                host = urlsplit(origin).hostname
+            except ValueError:
+                return False
+            return host in ('127.0.0.1', 'localhost', '::1')
+
+        def credential_ok(self, candidate):
+            if not isinstance(candidate, str):
+                return False
+            if hmac.compare_digest(candidate.encode('utf-8'), token.encode('utf-8')):
+                return True
+            return (self.client_allows_short_code() and self.short_code_origin_ok()
+                    and token_matches(candidate, token))
+
         def authorized(self):
-            return hmac.compare_digest(self.headers.get('Authorization', '').encode(),
-                                       ('Bearer ' + token).encode())
+            header = self.headers.get('Authorization', '')
+            if not header.startswith('Bearer '):
+                return False
+            return self.credential_ok(header[7:])
 
         def serve_page(self, filename, error):
             path = Path(__file__).resolve().with_name(filename)
@@ -244,6 +277,9 @@ def handler_for(token, bridge_port, frames=None, artifact_directory=None, events
         def serve_observing_page(self):
             return self.serve_page('observing_panel.html', 'Observing panel is not installed')
 
+        def serve_control_page(self):
+            return self.serve_page('control_panel.html', 'Control panel is not installed')
+
         def do_GET(self):
             if self.path == '/health':
                 return self.reply(200, {'gateway': 'up', 'build': GATEWAY_BUILD,
@@ -252,6 +288,8 @@ def handler_for(token, bridge_port, frames=None, artifact_directory=None, events
                 return self.serve_annotation_page()
             if self.path in ('/observing', '/observing/'):
                 return self.serve_observing_page()
+            if self.path in ('/control', '/control/'):
+                return self.serve_control_page()
             if self.path not in ('/api/preview.jpg', '/api/preview.mjpeg', '/api/preview/status'):
                 return self.reply(404, {'error': 'Not found'})
             if not self.authorized():
@@ -533,14 +571,18 @@ def handler_for(token, bridge_port, frames=None, artifact_directory=None, events
                 if not 0 < length <= MAX_REQUEST:
                     return self.reply(413, {'error': 'Invalid request size'})
                 request = json.loads(self.rfile.read(length))
-                if not isinstance(request, dict) or request.get('token') != token:
+                if not isinstance(request, dict) or not self.credential_ok(request.get('token')):
                     return self.reply(401, {'error': 'Unauthorized'})
             except (ValueError, UnicodeError):
                 return self.reply(400, {'error': 'Invalid JSON'})
             try:
                 # A 4K preview frame can occupy the SharpCap dispatch queue
                 # briefly; control commands get a longer budget than snapshots.
-                response = exchange('127.0.0.1', bridge_port, request,
+                forward = dict(request)
+                # The browser may have authenticated with the derived short
+                # code; the adapter only accepts the full token.
+                forward['token'] = token
+                response = exchange('127.0.0.1', bridge_port, forward,
                                     timeout=command_timeout(request.get('command')))
             except (OSError, ValueError):
                 return self.reply(502, {'error': 'Bridge unavailable or invalid response'})
