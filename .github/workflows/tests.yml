@@ -17,10 +17,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Install Tk, Xvfb and Chrome prerequisites
+      - name: Install Tk, Xvfb, pytest and Chrome prerequisites
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-tk xvfb
+          sudo apt-get install -y python3-tk python3-pytest xvfb
       - name: Run test suite
         run: xvfb-run -a python3 -m pytest -q
       - name: Run browser behavior tests

@@ -106,6 +106,7 @@ class UnifiedPackageBuildTests(unittest.TestCase):
             self.assertIn('body:', text, template)
             self.assertIn('required: true', text, template)
         workflow = (ROOT / '.github' / 'workflows' / 'tests.yml').read_text(encoding='utf-8')
+        self.assertIn('python3-pytest', workflow)
         self.assertIn('python -m pytest -q', workflow)
         self.assertIn('tools/control_behavior_test.py', workflow)
         self.assertIn('unittest discover -s tests -t tests -q', workflow)

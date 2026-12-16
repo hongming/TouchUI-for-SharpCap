@@ -354,7 +354,7 @@ class PackageIsolationTests(unittest.TestCase):
         self._check_logo_usage()
 
     def _check_logo_usage(self):
-        svg = (ROOT / 'assets' / 'pockethc.svg').read_bytes()
+        svg = (ROOT / 'assets' / 'pockethc.svg').read_bytes().replace(b'\r\n', b'\n')
         self.assertTrue((ROOT / 'assets' / 'pockethc.ico').is_file())
         uri = 'data:image/svg+xml;base64,' + base64.b64encode(svg).decode('ascii')
         for name in ('README.md', 'README.zh-CN.md', 'README.zh-TW.md'):

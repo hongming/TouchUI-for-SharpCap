@@ -108,3 +108,4 @@
 - **AI 与贡献者指引**：新增 `AGENTS.md`（项目概览、仓库地图、运行环境、架构、开发与测试流程、硬件安全、安全、打包、已知限制与贡献规则，含设备白名单、Tracking、局域网默认关闭、凭证保护、实验性 Observing 边界、三语界面与模拟测试等维护原则）、`CONTRIBUTING.md`、根目录 `SECURITY.md`（GitHub 私下漏洞报告策略，与 `docs/SECURITY.md` 技术安全模型区分）；新增 `.github/ISSUE_TEMPLATE/` 的 Bug、硬件兼容性、功能请求表单，以及 `.github/workflows/tests.yml`（Ubuntu 系统 Python + Tk/Xvfb、Windows Python 3.11/3.13 测试、无头浏览器行为测试与干净包测试）；新文件同步纳入打包清单与安装器必需检查。
 - **测试发现配置**：新增 `pytest.ini`，以 `testpaths = tests` 将默认 pytest 收集范围限制在 `tests/`，在仓库根目录直接运行 `python -m pytest -q` 不再误收集被忽略的 `artifacts/` Windows 现场脚本；`docs/DEVELOPMENT.md` 同步更新测试说明与目录表。
 - **项目背景说明**：三语 README 底部新增简短的项目介绍（由业余天文爱好者创建、开发中大量使用 AI 编程工具、设计与功能源于实际观测需求并在真实天文设备上持续测试），并说明欢迎贡献、硬件报告与独立代码审查；中文与繁体中文版本同步加入对应译文。
+- **CI 修复**：Ubuntu 工作流补装 `python3-pytest`（系统 Python 环境）；新增 `.gitattributes` 保持 `assets/pockethc.svg` 原始 LF 字节，并在测试中统一 SVG 换行后再校验内嵌 data URI，修复 Windows 检出 CRLF 导致的 favicon 断言失败。

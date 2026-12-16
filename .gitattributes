@@ -1,0 +1,2 @@
+# Keep the SVG favicon bytes stable across Windows/macOS/Linux checkouts.
+assets/pockethc.svg -text
