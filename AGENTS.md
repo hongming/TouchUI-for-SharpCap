@@ -9,7 +9,7 @@ This file is for AI coding assistants and automated contributors working on **To
 - **Default scope:** A Windows launcher plus a no-image `/control` browser console for camera settings, mount controls, offline astronomical catalogs, optional bounded read-only live preview, native SharpCap capture, night/touch display modes and optional same-LAN phone pairing.
 - **SharpCap's role:** SharpCap remains responsible for camera selection, live view, display stretching and image capture. TouchUI never replaces SharpCap's imaging pipeline.
 - **Observing:** Included in the same package as an **experimental, unfinished, unsupported, disabled-by-default, manual-only** module. It must never be started by the default launcher or exposed by the default Control entry point.
-- **Release status:** Preview / candidate (`internal-acceptance-only`). Local tests and initial Windows checks pass; real-sky, real-mount, long-run camera, physical iPhone Safari and final installer validation remain open. Do not claim these are completed without fresh evidence.
+- **Release status:** Preview / candidate (`internal-acceptance-only`). Local tests and initial Windows checks pass, and current checks have passed on an **iOptron HAE 29C EC mount in AA mode** with a **Sky Simulator** simulated camera. Real-sky/optics, other mount models/modes/firmware and disconnect edge cases, long-run real camera, physical iPhone Safari and final installer validation remain open. Do not claim these are completed without fresh evidence.
 - **Primary docs:** READMEs are English (`README.md`), Simplified Chinese (`README.zh-CN.md`) and Traditional Chinese (`README.zh-TW.md`). Public technical docs live in `docs/`; other local engineering records are ignored by Git.
 
 ## Repository Map
@@ -128,7 +128,7 @@ When reporting results, state the exact commands and pass/fail/skip counts. Dist
 
 These are non-negotiable invariants for any change:
 
-1. **Do not expand real-device allowlists casually.** Manual movement and Tracking changes are limited to validated drivers/simulators. Adding a camera/mount/driver or relaxing checks requires explicit justification, simulator tests and a clearly marked real-hardware verification status (or "not yet verified on hardware").
+1. **Support all connected ASCOM/ASCOM Alpaca mounts by default.** Do not add vendor-driver allowlists for ASCOM/ASCOM Alpaca mounts: connected ASCOM/ASCOM Alpaca mounts are supported by default (project-owner decision, 2026-12-16). Keep exact-match overrides only for measured driver quirks (for example simulator jog sign/rate conventions), and retain connection, ASCOM-interface, capability, identity, 30° altitude, lease/stop and explicit-Tracking guards. Non-ASCOM/native mount types remain unsupported unless explicitly validated; any new device class or relaxed guard still requires explicit justification, tests and a clearly marked real-hardware verification status (or "not yet verified on hardware").
 2. **Never change Tracking automatically.** Tracking changes only through an explicit, user-initiated `mount.tracking.set` request under backend capability/idle checks; GoTo, Sync, Stop, jog, startup or page load must never toggle Tracking.
 3. **No automatic GoTo, Sync, Unpark or movement.** Only explicit user actions may send them. GoTo keeps the 30° altitude gate when site/star-time data is available and blocks targets when site data is unavailable. Preserve identity checks and safe refusal on mismatch/disconnect.
 4. **Hold-to-move / release-to-stop and lease safety.** Keep pointer ownership, heartbeat leases, stop on release/cancel/blur/hidden page/slip-out, and the enlarged glove-mode tolerance without removing stop triggers. Emergency stop must not be queued behind jog refreshes.
@@ -159,10 +159,11 @@ These are non-negotiable invariants for any change:
 ## Known Limitations
 
 - **Real sky/optics:** solving, deep-sky annotation, Solve + Sync, catalog GoTo and Tracking boundaries are not field-validated.
-- **Real mounts:** real iOptron site/star-time reading, 30° gate, explicit Tracking, small GoTo/Sync, jog/stop/lease/disconnect protection are not field-validated. Manual movement remains allowlist-restricted.
+- **Real mounts:** the **iOptron HAE 29C EC in AA mode** has passed current checks (with a Sky Simulator camera). Other iOptron models, connection modes and firmware versions, other ASCOM drivers, and long-session/disconnect/stop-lease edge cases still need supervised real-hardware verification. Connected ASCOM/ASCOM Alpaca mounts remain accepted by default (no vendor allowlist), with all connection, capability, identity, 30° altitude, lease/stop and explicit-Tracking guards preserved.
 - **Real camera long runs:** repeated sessions, exhaustion/expiry, reconnect/switch, Binning re-identification, temp preview cleanup and SharpCap stability over long runs are not fully accepted.
 - **Physical iPhone Safari:** touch, background/lock-screen/offline stop and preview recovery are not re-verified; automated browser tests do not replace a physical iPhone.
 - **Final installer:** Windows installer build/upgrade validation on the production host is pending; the current distributed candidate binary may lag behind source.
+- **TODO — Camera Controls panel show/hide:** no public SharpCap scripting/API method has been found for showing or hiding SharpCap's built-in Camera Controls dock panel; TouchUI must not depend on SharpCap's internal AvalonDock UI state. If SharpCap officially provides a supported API or shortcut in a future version, add a `/control` Mount control for it and update tests/docs.
 - **Observing:** experimental, unsupported, manual-only; no stability/performance/compatibility guarantee; never include it in default startup/launcher flows.
 - **Control preview:** low-rate (~3–4 fps), bounded, read-only single-frame JPEG polling; not a full streaming solution.
 - **No TLS / internet hardening:** LAN mode is for trusted private networks; do not expose the service publicly.

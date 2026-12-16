@@ -29,7 +29,7 @@
 - The experimental Observing Gateway reports edition `internal` / capabilities `observing: true` on `/health`. The default launcher treats this as a capability mismatch and will not automatically reuse or stop it.
 - The Observing adapter includes preview, annotation, still capture, mode switching and other commands that the Control adapter does not have. To return to the default Control mode, close and reopen SharpCap so the default launcher loads `scripts\sharpcap_start.py` again.
 - Any LAN exposure still requires explicit operator approval (`-AllowLan`) and manual firewall configuration; the default is loopback only.
-- No stability, performance, compatibility or long-term maintenance commitment is provided. The overall package remains a candidate preview until field validation (real sky, real iOptron mount, long-running camera, physical iPhone Safari, final installer) is complete. See [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
+- No stability, performance, compatibility or long-term maintenance commitment is provided. The overall package remains a candidate preview until field validation (real sky, broader real-mount coverage, long-running camera, physical iPhone Safari, final installer) is complete; an iOptron HAE 29C EC in AA mode has passed current checks with a Sky Simulator camera. See [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
 
 <p align="center">
   <img src="../assets/readme/observing-experimental.png" width="460" alt="Observing experimental module login and warning">

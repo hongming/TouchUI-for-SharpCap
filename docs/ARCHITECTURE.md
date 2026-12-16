@@ -49,7 +49,7 @@ SharpCap runs the adapter inside its IronPython scripting host; Python packages 
 - `bridge/sharpcap_control.py` — SharpCap-facing adapter for Control commands; `ADAPTER_BUILD` marker.
 - `bridge/core.py` — local TCP JSON router/server and command dispatch.
 - `bridge/control_api.py` — Control command allowlist (`CONTROL_ALLOWED_COMMANDS`) and adapter command set.
-- Supporting modules: `bridge/controls.py`, `bridge/mount.py`, `bridge/catalog.py`, `bridge/solar.py`, `bridge/mode.py`, `bridge/diagnostics.py`, `bridge/frame_identity.py`, `bridge/solve.py` helpers and others. Mount safety checks (30° altitude gate, explicit Tracking, allowlisted manual motion, identity checks) live in this side and are covered by tests.
+- Supporting modules: `bridge/controls.py`, `bridge/mount.py`, `bridge/catalog.py`, `bridge/solar.py`, `bridge/mode.py`, `bridge/diagnostics.py`, `bridge/frame_identity.py`, `bridge/solve.py` helpers and others. Mount safety checks (30° altitude gate, explicit Tracking, connected ASCOM/ASCOM Alpaca interface checks, identity checks) live in this side and are covered by tests.
 
 ### Control Gateway
 
@@ -65,6 +65,8 @@ SharpCap runs the adapter inside its IronPython scripting host; Python packages 
   - Login by 6-digit connection code, optional collapsible **Advanced connection options** for the full credential, and QR `#pair=` redemption.
   - Command calls via same-origin JSON `POST /api/command`; dashboard polling; optional live preview; dialogs/notices for stop confirmation.
   - Night modes: dark / red night vision / light themes, brightness, high-contrast large buttons, glove mode. Only display preferences are persisted in browser `localStorage`.
+  - Touch/browser polish: long-press context menus, selection and image dragging are suppressed outside editable fields and diagnostic text; themed wider scrollbars are styled for WebKit/Chromium with a Firefox fallback (iOS Safari overlay scrollbars remain system-controlled). `overscroll-behavior: contain` reduces accidental pull-to-refresh/bounce, and a `theme-color` meta tag follows the dark/light/red night theme from first paint.
+  - Mount card corner **十字准线 / Crosshair** state button: an explicit toggle that reads `sharpcap.reticule.status` and sends only `sharpcap.reticule.set` with `{enabled: true}` (SharpCap's public `Alternative Crosshair` reticule) or `{enabled: false}` (SharpCap's built-in `No Reticule`). The button reflects `aria-pressed` from SharpCap's reported selection/visibility, never changes on page load, and never sends camera or mount movement/Tracking commands.
   - Embedded logo/favicon data URIs and `CONTROL_I18N` tables for English and Traditional Chinese (Simplified Chinese is the source markup language).
 - `bridge/observing_panel.html`, `bridge/live_annotation.html` — Observing-only pages; not linked from or served by the default Control Gateway.
 

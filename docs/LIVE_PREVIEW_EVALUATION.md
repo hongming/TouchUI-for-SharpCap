@@ -69,7 +69,7 @@
 1. **性能**：预览会占用 SharpCap CPU、内存和桥接带宽；历史室内 60 s 测试 5 fps 实测约 4.7 fps，不能承诺更高帧率或 4K 流畅预览。
 2. **安全边界变化**：默认 Control 从“无图”变为“有图”，必须重新评审预览路由、认证、图像缓存和 SharpCap 宿主交互；token 不得进入 URL/日志/浏览器存储。
 3. **浏览器兼容**：Safari/WebKit 对 MJPEG/流式响应有已知限制；轮询 JPEG 风险更低，仍需真机验证。
-4. **发布阻塞未全部解除**：许可与星名来源评审已由项目所有者于 2026-12-16 确认（见 `docs/RELEASE_REVIEW.md`）；真实相机长时间/异常路径、真实 iOptron、真实星场、实体 iPhone Safari 与最终主机升级等现场验收仍未完成，整体包保持 `internal-acceptance-only`。
+4. **发布阻塞未全部解除**：许可与星名来源评审已由项目所有者于 2026-12-16 确认（见 `docs/RELEASE_REVIEW.md`）；iOptron HAE 29C EC（AA 模式，相机为 Sky Simulator 模拟）已通过当前检查，其余真实相机长时间/异常路径、其他真实底座型号与模式、真实星场、实体 iPhone Safari 与最终主机升级等现场验收仍未完成，整体包保持 `internal-acceptance-only`。
 5. **命名与兼容**：软件对外名为 TouchUI for SharpCap，安装包与发布包文件名为 `TouchUI-for-SharpCap-*`；安装目录 `%LOCALAPPDATA%\Programs\PocketHC`、数据目录 `%LOCALAPPDATA%\PocketHC` 与 token 路径仍沿用 PocketHC 以兼容既有部署和凭证；彻底更改数据目录需单独做迁移方案。
 
 ## 6. Phase 1 已确定的实现决策

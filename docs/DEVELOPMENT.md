@@ -35,7 +35,7 @@ python tools/control_behavior_test.py
 ```
 
 - `tests/` covers unit/integration behavior, Control/Observing isolation, i18n tables, launcher behavior, package contract and build metadata.
-- `tools/control_behavior_test.py` serves the real `bridge/control_panel.html` from a fake local server and drives headless Chrome. It blocks external network requests, covers login, QR pairing, night modes, jog/stop lease logic, catalogs, camera writes and preview lifecycle.
+- `tools/control_behavior_test.py` serves the real `bridge/control_panel.html` from a fake local server and drives headless Chrome. It blocks external network requests, covers login, QR pairing, night/touch modes, touch guards, the SharpCap crosshair toggle, jog/stop lease logic, catalogs, camera writes and preview lifecycle.
 - `pytest.ini` sets `testpaths = tests`, so plain `python -m pytest -q` and explicit `python -m pytest -q tests` both collect only the test suite; ignored `artifacts/` deployment scripts are not collected.
 
 ### Clean-package tests
@@ -91,7 +91,7 @@ When adding a feature:
 2. Add new runtime files to `packaging/package-files.txt`; update `required` lists in `tools/build_windows_installer.py` / `tests/test_package_build.py` when public docs are added.
 3. If changing build markers, update expected markers in `tests/test_package_build.py` and embedded subprocess assertions.
 4. Update public docs under `docs/` and, when user-facing, the three READMEs.
-5. Run internal tests, browser behavior tests, rebuild the clean package and run clean-package tests. Report unverified items plainly (physical phone, real sky, real mount, Windows installer build, deployment host) instead of assuming success.
+5. Run internal tests, browser behavior tests, rebuild the clean package and run clean-package tests. Report verified items and unverified items plainly (physical phone Safari, real sky/optics, other mount models/modes, Windows installer build, deployment host) instead of assuming success.
 
 ## Public documentation set
 

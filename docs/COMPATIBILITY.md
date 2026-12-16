@@ -18,7 +18,8 @@ This page describes supported platforms, features and the equipment that has act
 | Area | Status |
 |---|---|
 | Camera controls | Exposure, Gain, Binning and supported format controls; writes use readback where supported |
-| Mount control | Hold-to-move directional pad, stop buttons, Tracking, GoTo and Sync for validated mounts; manual movement is restricted to an allowlist |
+| Mount control | Hold-to-move directional pad, stop buttons, Tracking, GoTo and Sync for connected ASCOM / ASCOM Alpaca mounts; connection, capability and safety checks still apply |
+| Crosshair overlay | Mount-card corner toggle for SharpCap's native `Alternative Crosshair` / `No Reticule` reticules; reads state from SharpCap and never sends camera, mount movement or Tracking commands |
 | GoTo altitude gate | Targets below 30° are blocked when site/star-time data is available; targets are disabled when site data is unavailable |
 | Offline catalogs | Messier, OpenNGC deep-sky objects, Bright Star Catalog stars and SharpCap solar-system objects |
 | Live preview (Control) | Optional, read-only, bounded single-frame JPEG polling at roughly 3–4 fps; off by default; stops when hidden, closed or offline |
@@ -34,6 +35,7 @@ The following have been exercised in development and automated checks:
 - SharpCap **Test Camera** and desktop saves/preview runs during development.
 - **ZWO ASI585MC** desktop checks, including capture and desktop preview sessions in earlier validation rounds.
 - An **ASCOM OmniSim simulated mount** for control, jog, stop, Tracking and GoTo/Sync flows.
+- An **iOptron HAE 29C EC** real mount in **AA mode** — current end-to-end checks passed with a **Sky Simulator** simulated camera (2026-12-17).
 - Automated browser behavior tests using headless Chromium against a fake local server; desktop and phone portrait layouts.
 - Clean-package tests on a copy of the built source package.
 
@@ -42,7 +44,7 @@ The following have been exercised in development and automated checks:
 The following are still release blockers and should not be assumed to work on every setup:
 
 - Real sky and real optics: solving, deep-sky annotation, Solve + Sync, catalog GoTo and Tracking boundaries.
-- Real **iOptron** mounts: site/sidereal-time reading, 30° altitude gating, explicit Tracking, small GoTo/Sync moves, hold-to-move/stop/lease/disconnect protection.
+- Broader real-mount coverage: the **iOptron HAE 29C EC in AA mode** has passed current checks, but other iOptron models, connection modes and firmware versions, and long-session/disconnect/stop-lease edge cases still need supervised validation.
 - Real camera long-duration runs and exception paths: repeated sessions, session expiry/exhaustion, reconnect/switch, Binning re-identification, temporary preview cleanup and SharpCap stability.
 - Physical **iPhone Safari** touch, background/lock-screen/offline stop and preview recovery; different Windows DPI values and physical touch hardware.
 - Final Windows installer build and upgrade validation on the production host.
@@ -50,7 +52,9 @@ The following are still release blockers and should not be assumed to work on ev
 ## Known limits
 
 - The Control console is not a full replacement for SharpCap's camera selection, capture settings or advanced imaging features; configure those in SharpCap.
-- Mount manual movement is limited to validated simulator drivers until real-mount validation is complete.
+- Connected ASCOM and ASCOM Alpaca mounts are supported by default without a vendor allowlist. Non-ASCOM/native mount types remain unsupported. The iOptron HAE 29C EC in AA mode has passed current checks; other vendors, models, connection modes and disconnect/stop edge cases still need real-hardware verification.
 - The Control page does not save preview frames; capture saves the current SharpCap view through SharpCap's own settings.
 - The Observing workspace is experimental, disabled by default and unsupported. See [OBSERVING_EXPERIMENTAL.md](OBSERVING_EXPERIMENTAL.md).
 - There is no built-in TLS for the local HTTP server; use TouchUI only on loopback or a trusted private network.
+- TODO: SharpCap does not currently expose a public scripting API for showing or hiding its built-in Camera Controls panel. TouchUI does not use SharpCap's internal AvalonDock UI state; if SharpCap later provides a supported API or shortcut, add a `/control` Mount control for it.
+- The `/control` Mount **Crosshair / 十字准线** toggle uses SharpCap's public `Reticules` API (`Alternative Crosshair` / `No Reticule`). It requires SharpCap 4.1 with the reticule modes available; if they are absent the button stays disabled. Verified with the SharpCap scripting runtime and simulated browser/backend tests, not yet field-validated with real optical alignment hardware.

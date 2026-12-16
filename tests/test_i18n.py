@@ -127,6 +127,19 @@ class ControlPageTranslationTests(unittest.TestCase):
             self.assertIn(needle, self.text)
         self.assertIn('<html lang="zh-CN" data-ui-language="zh-CN">', self.text)
 
+    def test_reticule_toggle_translations_present(self):
+        expected = {
+            '十字准线': ('Crosshair', '十字準線'),
+            '切换 SharpCap 十字准线': ('Toggle SharpCap crosshair', '切換 SharpCap 十字準線'),
+            'SharpCap 十字准线不可用': ('SharpCap crosshair unavailable', 'SharpCap 十字準線不可用'),
+            '已开启十字准线': ('Crosshair enabled', '已開啟十字準線'),
+            '已关闭十字准线': ('Crosshair disabled', '已關閉十字準線'),
+            '十字准线切换失败：{message}': ('Crosshair toggle failed: {message}', '十字準線切換失敗：{message}'),
+        }
+        for key, (en, tw) in expected.items():
+            self.assertEqual(self.table['en'][key], en)
+            self.assertEqual(self.table['zh-TW'][key], tw)
+
     def test_phase1_stop_notice_translations_present(self):
         keys = (
             '正在发送停止指令…',

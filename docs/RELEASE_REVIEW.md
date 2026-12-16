@@ -1,6 +1,6 @@
 # Release Review (licensing, provenance and field validation)
 
-Date: 2026-12-16. This is an engineering review record, not legal advice.
+Date: 2026-12-17. This is an engineering review record, not legal advice.
 
 ## Licensing and provenance decisions confirmed by the project owner
 
@@ -20,10 +20,14 @@ On 2026-12-16 the project owner confirmed the following recommendations item by 
 - Observing ships in the package but is disabled by default, requires manual entry, and is clearly marked in UI and docs as experimental, unsupported and without a stability guarantee.
 - Compatibility identifiers remain stable: install directory `%LOCALAPPDATA%\Programs\PocketHC`, data directory `%LOCALAPPDATA%\PocketHC`, installer AppId, `assets/pockethc.ico`, internal module/build-marker prefixes, and so on.
 
+## Field-validation update (2026-12-17)
+
+- **iOptron HAE 29C EC in AA mode:** current end-to-end checks passed on the real mount. The camera used for this run was **Sky Simulator** (simulated), so real-camera and real-sky coverage are still open. This partially closes the mount validation blocker; see blocker 2 below for what remains.
+
 ## Field-validation blockers (still open; status remains `internal-acceptance-only`)
 
 1. **Real sky**: solving, deep-sky annotation, Solve + Sync, catalog GoTo and Tracking boundaries with real optics and a real star field.
-2. **Real iOptron mount**: site/sidereal-time reading, 30° altitude gate, explicit Tracking, small GoTo/Sync moves, hold-to-move/release-stop/lease/disconnect protection.
+2. **Broader real-mount coverage**: the iOptron HAE 29C EC in AA mode has passed current checks; other iOptron models, connection modes and firmware versions, and long-session/disconnect/stop-lease edge cases are still open. Keep the 30° altitude gate, explicit Tracking and stop obligations guarded on every mount.
 3. **Real camera long-duration runs and exception paths**: repeated sessions/long runs, session expiry/exhaustion, reconnect/switch, Binning re-identification, temporary preview file limits and cleanup, SharpCap stability.
 4. **Physical iPhone Safari**: Control page touch, long-press move/background/lock-screen/offline stop and preview recovery; use an approved temporary tunnel and do not open the firewall by default.
 5. **Final build, deployment and upgrade validation**: sync to the final production host, clean old shortcuts, verify credential/user-data preservation and real ASI585MC preview.

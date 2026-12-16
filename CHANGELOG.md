@@ -109,3 +109,13 @@
 - **测试发现配置**：新增 `pytest.ini`，以 `testpaths = tests` 将默认 pytest 收集范围限制在 `tests/`，在仓库根目录直接运行 `python -m pytest -q` 不再误收集被忽略的 `artifacts/` Windows 现场脚本；`docs/DEVELOPMENT.md` 同步更新测试说明与目录表。
 - **项目背景说明**：三语 README 底部新增简短的项目介绍（由业余天文爱好者创建、开发中大量使用 AI 编程工具、设计与功能源于实际观测需求并在真实天文设备上持续测试），并说明欢迎贡献、硬件报告与独立代码审查；中文与繁体中文版本同步加入对应译文。
 - **CI 修复**：Ubuntu 工作流补装 `python3-pytest`（系统 Python 环境）；新增 `.gitattributes` 保持 `assets/pockethc.svg` 原始 LF 字节，并在测试中统一 SVG 换行后再校验内嵌 data URI，修复 Windows 检出 CRLF 导致的 favicon 断言失败。
+- **底座支持策略调整**：按项目维护者决定，移除 ASCOM / ASCOM Alpaca 底座的厂商驱动白名单；所有已连接、暴露 ASCOM/ASCOM Alpaca 接口的底座默认支持（OmniSim 与 Sky Simulator 的实测 jog 方向/速率约定保留为精确覆盖，通用驱动采用 ASCOM 默认配置）。仍保留连接/接口/能力校验、30° 高度角门槛、显式 Tracking、停止租约与设备变更保护；非 ASCOM 原生底座仍不支持。同步更新 Control/Observing 提示文案、公共文档、`AGENTS.md` 与测试，adapter build 升至 `pockethc-adapter-20261216f` / `sharpcap-features-20261216f`。
+- **目标卡片操作区调整**：`/control` 目标卡片把“前往目标”主按钮移到结果列表上方左侧并占据主要宽度，“刷新列表/搜索”按钮缩到同一行右侧，在直接列表模式下以弱化次要样式显示；结果列表仍保持卡片内滚动，减少选中靠前天体后需向下滚动才能 GoTo 以及途中误触其他目标的问题。补充静态与浏览器响应式布局测试，并刷新桌面截图。
+- **控制页触控与浏览器定制**：`/control` 全局禁用非输入区域的长按菜单、文本选择与图片拖拽（`-webkit-touch-callout`、`user-select` 与 `contextmenu`/`selectstart`/`dragstart` 守卫），保留 6 位连接码/完整凭证/搜索框等输入框的原生粘贴与选择，并保留诊断文本的可复制性；SharpCap 功能卡片从右侧栏移到相机卡片正下方（移动端顺序为相机后紧接着 SharpCap，再显示目标）；新增按主题配色的更宽滚动条（普通模式 18px、戴手套模式 22px，含轨道/滑块/hover/active 状态，Firefox 标准属性回退），结果列表、诊断区与夜视面板内部滚动条同步加宽；iOS Safari 滚动条为系统覆盖式，无法由页面改变宽度。补充静态与浏览器行为测试并刷新桌面截图。
+- **浏览器触控补充**：`html`/`body` 增加 `overscroll-behavior: contain`，减少手机端误触下拉刷新与整页回弹；新增 `theme-color` 元数据，登录前首屏脚本按已保存主题、运行中按深色/浅色/红色夜视实时同步浏览器顶栏颜色。补充静态与浏览器行为测试。
+
+## 2026-12-17 — 底座十字准线开关
+
+- **十字准线状态按钮**：只在 `/control` 底座卡片标题角落保留一个“十字准线 / Crosshair”状态按钮，不引入其他准线模式。按下启用 SharpCap 原生 `Alternative Crosshair` 十字准线，再按一下切回 SharpCap 内置 `No Reticule` 关闭；使用 SharpCap 公开 `Reticules` API（`sharpcap.reticule.status` / `sharpcap.reticule.set`，仅接受布尔 `enabled`），以 `aria-pressed` 显示当前选中且可见状态。页面加载、轮询刷新不会自动切换准线，也不发送任何相机或底座运动/Tracking 命令；状态不可用或操作失败时按钮禁用或报错，不虚报成功。三语界面、静态与浏览器行为测试、模拟后端单元测试同步更新，Control adapter build 升至 `pockethc-adapter-20261217b`。
+- **文档与边界**：同步更新架构/兼容性文档中的准线 API 说明。准线开关已用 SharpCap 公开接口与模拟/浏览器测试验证，真实光学同轴校准场景仍待现场使用确认。
+- **真实底座验证**：在 **iOptron HAE 29C EC（AA 模式）** 真实底座上测试通过，相机仍使用 **Sky Simulator** 模拟；随后修正准线目标为 SharpCap `Alternative Crosshair`，按钮与提示按语言简化为 `Crosshair` / `十字准线` / `十字準線`（adapter build `pockethc-adapter-20261217b`）。同步更新三语 README、兼容性、发布评审、快速开始、故障排查与贡献者文档：HAE 29C EC AA 模式列为已验证，真实星空/光学、其他 iOptron 型号与模式/固件、真实相机长稳、实体 iPhone Safari 与最终安装包仍待验收。

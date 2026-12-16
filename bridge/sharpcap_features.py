@@ -75,6 +75,105 @@ class SharpCapFeatureController(object):
                 pass
         return status
 
+    @staticmethod
+    def _find_reticule(reticules, name):
+        try:
+            count = int(reticules.Count)
+        except Exception:
+            return None
+        wanted = str(name).strip().lower()
+        for index in range(count):
+            try:
+                item = reticules[index]
+            except Exception:
+                try:
+                    item = reticules.get_Item(index)
+                except Exception:
+                    item = None
+            if item is None:
+                continue
+            try:
+                item_name = str(getattr(item, 'Name', '')).strip().lower()
+            except Exception:
+                item_name = ''
+            if item_name == wanted:
+                return item
+        return None
+
+    def _reticule_native(self):
+        """Read SharpCap's native reticule selection on the UI thread."""
+        status = {
+            'available': False,
+            'active': False,
+            'selected': None,
+            'visible': False,
+            'crosshair_available': False,
+            'no_reticule_available': False,
+        }
+        reticules = getattr(self.application, 'Reticules', None)
+        if reticules is None:
+            return status
+        try:
+            crosshair = self._find_reticule(reticules, 'Alternative Crosshair')
+            none = self._find_reticule(reticules, 'No Reticule')
+            selected_obj = reticules.SelectedReticule
+            selected = (str(getattr(selected_obj, 'Name', ''))
+                        if selected_obj is not None else None)
+            visible = bool(getattr(reticules, 'IsVisible', False))
+            selected_lower = (selected or '').strip().lower()
+            status.update({
+                'available': bool(crosshair is not None and none is not None),
+                'active': bool(selected_lower == 'alternative crosshair' and visible),
+                'selected': selected,
+                'visible': visible,
+                'crosshair_available': crosshair is not None,
+                'no_reticule_available': none is not None,
+            })
+        except Exception as error:
+            status['error'] = str(error)
+        return status
+
+    def reticule_status(self, params):
+        self._validate(params, ())
+        return self.invoke(self._reticule_native)
+
+    def reticule_set(self, params):
+        """Enable/disable only SharpCap's Alternative Crosshair reticule.
+
+        Hiding is done by selecting SharpCap's built-in No Reticule entry
+        because IReticules.IsVisible is read-only.  This only changes the
+        SharpCap display overlay; it never touches the camera, mount, Tracking
+        or motion state.
+        """
+        self._validate(params, ('enabled',))
+        enabled = params.get('enabled')
+        if not isinstance(enabled, bool):
+            raise BridgeError('invalid_params', 'enabled must be true or false')
+
+        def update():
+            reticules = getattr(self.application, 'Reticules', None)
+            if reticules is None:
+                raise BridgeError('unsupported', 'SharpCap reticules are unavailable')
+            target_name = 'Alternative Crosshair' if enabled else 'No Reticule'
+            item = self._find_reticule(reticules, target_name)
+            if item is None:
+                raise BridgeError('unsupported',
+                                  'SharpCap reticule mode is unavailable: %s' % target_name)
+            actual_name = str(getattr(item, 'Name', target_name))
+            self.trace('reticule set: %s' % actual_name)
+            try:
+                reticules.SelectedReticule = item
+            except Exception as error:
+                raise BridgeError('reticule_failed', str(error))
+            status = self._reticule_native()
+            selected = str(status.get('selected') or '').strip().lower()
+            visible = bool(status.get('visible'))
+            if selected != actual_name.strip().lower() or visible != enabled:
+                raise BridgeError('reticule_failed',
+                                  'SharpCap did not switch to %s' % actual_name)
+            return status
+        return self.invoke(update)
+
     def status(self, params):
         self._validate(params, ())
         def read():

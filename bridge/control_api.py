@@ -39,6 +39,8 @@ CONTROL_ADAPTER_COMMANDS = (
     'sharpcap.annotation.start',
     'sharpcap.annotation.status',
     'sharpcap.annotation.stop',
+    'sharpcap.reticule.set',
+    'sharpcap.reticule.status',
 )
 
 CONTROL_ALLOWED_COMMANDS = frozenset(

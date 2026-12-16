@@ -11,8 +11,15 @@ import os
 import threading
 import time
 import traceback
+import importlib
+import sys
 
 from System import Action
+# Hot reload of an already loaded adapter must refresh the shared command
+# allowlist module too; otherwise CONTROL_ADAPTER_COMMANDS stays stale in
+# SharpCap's IronPython runtime while this module registers new handlers.
+if 'bridge.control_api' in sys.modules:
+    importlib.reload(sys.modules['bridge.control_api'])
 from bridge.control_api import CONTROL_ADAPTER_COMMANDS
 from bridge.control_preview import ControlPreviewController
 from bridge.controls import control_metadata, read_capture_area, write_control
@@ -22,7 +29,7 @@ from bridge.solve import SolveController, native_identify_start
 from bridge.sharpcap_features import SharpCapFeatureController
 
 # Delivery marker for the Control-only adapter build.
-ADAPTER_BUILD = 'pockethc-adapter-20261216e'
+ADAPTER_BUILD = 'pockethc-adapter-20261217b'
 
 def describe_type(kind, depth=0, seen=None):
     seen = set() if seen is None else seen
@@ -77,6 +84,8 @@ class SharpCapControlAdapter(object):
             'sharpcap.annotation.start': self.sharpcap_annotation_start,
             'sharpcap.annotation.status': self.sharpcap_annotation_status,
             'sharpcap.annotation.stop': self.sharpcap_annotation_stop,
+            'sharpcap.reticule.set': self.sharpcap_reticule_set,
+            'sharpcap.reticule.status': self.sharpcap_reticule_status,
             'annotation.identify.start': self.annotation_identify_start,
             'annotation.identify.status': self.annotation_identify_status,
             'catalog.query': self.catalog_query,
@@ -128,6 +137,14 @@ class SharpCapControlAdapter(object):
     def sharpcap_annotation_status(self, params):
         """Read SharpCap's Deep Sky Annotation / plate-solve status."""
         return self.features.status(params)
+
+    def sharpcap_reticule_status(self, params):
+        """Read SharpCap's native reticule selection (UI-only, no motion)."""
+        return self.features.reticule_status(params)
+
+    def sharpcap_reticule_set(self, params):
+        """Enable/disable SharpCap's Alternative Crosshair reticule (UI-only)."""
+        return self.features.reticule_set(params)
 
 
     def annotation_identify_start(self, params):
@@ -188,7 +205,7 @@ class SharpCapControlAdapter(object):
             except Exception as error:
                 errors.append(error)
                 # Structured BridgeError is an expected protocol refusal
-                # (validation, busy, tracking/allowlist gate).  Do not print it
+                # (validation, busy, connected-mount/Tracking gate).  Do not print it
                 # as a SharpCap backend failure; only log unexpected exceptions.
                 if not isinstance(error, BridgeError):
                     self.log_backend_error('UI callback')
@@ -382,6 +399,7 @@ class SharpCapControlAdapter(object):
             raise BridgeError('busy', 'Cannot reload while an export or save is active')
         try:
             import importlib
+            import bridge.control_api
             import bridge.controls
             import bridge.control_preview
             import bridge.catalog
@@ -390,6 +408,7 @@ class SharpCapControlAdapter(object):
             import bridge.solve
             import bridge.sharpcap_features
             import bridge.sharpcap_control
+            importlib.reload(bridge.control_api)
             importlib.reload(bridge.controls)
             importlib.reload(bridge.control_preview)
             importlib.reload(bridge.catalog)
@@ -404,6 +423,9 @@ class SharpCapControlAdapter(object):
             except Exception:
                 pass
             return replacement
+        except Exception:
+            self.log_backend_error('reload_adapter')
+            raise
         finally:
             self.preview_lock.release()
 

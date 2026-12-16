@@ -1,4 +1,4 @@
-"""Simulator-only mount guard, coordinate conversion, and task lifecycle tests."""
+"""ASCOM/ASCOM Alpaca mount guard, coordinate conversion, and task lifecycle tests."""
 import sys
 import threading
 import time
@@ -249,21 +249,26 @@ class MountTests(unittest.TestCase):
         self.assertGreaterEqual(mount.stop_calls, 1)
         self.assertEqual(started['state'], 'moving')
 
-    def test_guard_requires_exact_driver_identity_and_connection(self):
+    def test_guard_accepts_connected_ascom_and_requires_connection(self):
         mount = FakeMount()
         controller, _ = self.controller(mount)
-        self.assertTrue(mount_module.mount_identity(mount)['allowed'])
+        identity = mount_module.mount_identity(mount)
+        self.assertTrue(identity['allowed'])
+        self.assertEqual(identity['driver_key'], 'omnisim')
 
+        # Unknown connected ASCOM / ASCOM Alpaca drivers use the generic profile.
         mount.AscomMount.Name = 'Telescope Simulator'
-        with self.assertRaises(BridgeError) as raised:
-            mount_module.guarded_mount(controller.application)
-        self.assertEqual(raised.exception.code, 'mount_not_allowed')
+        identity = mount_module.mount_identity(mount)
+        self.assertTrue(identity['allowed'])
+        self.assertEqual(identity['driver_key'], 'ascom')
+        self.assertEqual(identity['jog_axis_sign'], -1.0)
+        self.assertEqual(identity['jog_rate_mode'], 'degrees_per_second')
+        self.assertAlmostEqual(identity['jog_rate_scale'], 239.344, places=2)
+        self.assertTrue(mount_module.guarded_mount(controller.application)[1]['allowed'])
 
         mount.AscomMount.Name = 'Alpaca Telescope Simulator'
         mount.AscomMount.DriverInfo = 'TelescopeSimulator, Version=9.9.9.9'
-        with self.assertRaises(BridgeError) as raised:
-            mount_module.guarded_mount(controller.application)
-        self.assertEqual(raised.exception.code, 'mount_not_allowed')
+        self.assertTrue(mount_module.mount_identity(mount)['allowed'])
 
         mount.AscomMount.DriverInfo = 'TelescopeSimulator, Version=0.5.0.0, Culture=neutral'
         mount.AscomMount.Connected = False
@@ -271,10 +276,20 @@ class MountTests(unittest.TestCase):
         with self.assertRaises(BridgeError) as raised:
             mount_module.guarded_mount(controller.application)
         self.assertEqual(raised.exception.code, 'mount_not_allowed')
+        self.assertIn('not connected', str(raised.exception))
         self.assertEqual(mount.start_calls, [])
         self.assertEqual(mount.stop_calls, 0)
 
-    def test_sky_simulator_identity_is_explicit_not_substring(self):
+        # A mount without an ASCOM/ASCOM Alpaca interface remains unsupported.
+        non_ascom = FakeMount()
+        non_ascom.AscomMount = None
+        identity = mount_module.mount_identity(non_ascom)
+        self.assertFalse(identity['allowed'])
+        with self.assertRaises(BridgeError) as raised:
+            mount_module.guarded_mount(FakeApplication(non_ascom))
+        self.assertEqual(raised.exception.code, 'mount_not_allowed')
+
+    def test_known_simulator_override_is_exact_not_substring(self):
         ascom = FakeAscom(Name='Mount Sky Simulator for ALPACA',
                           Description='Sky simulator mount.',
                           DriverInfo='Sky simulator mount.')
@@ -285,17 +300,19 @@ class MountTests(unittest.TestCase):
         self.assertEqual(identity['jog_axis_sign'], -1.0)
         self.assertEqual(identity['jog_rate_mode'], 'degrees_per_second')
 
-        # A similar display name with a different driver description must not
-        # be accepted by substring.
+        # Similar identities still work as generic ASCOM mounts, but must not
+        # inherit the measured Sky Simulator override.
         ascom.Description = 'Some other simulator'
         identity = mount_module.mount_identity(mount)
-        self.assertFalse(identity['allowed'])
+        self.assertTrue(identity['allowed'])
+        self.assertEqual(identity['driver_key'], 'ascom')
 
         ascom.Description = 'Sky simulator mount.'
         ascom.DriverInfo = 'OtherDriver, Version=1.0'
-        with self.assertRaises(BridgeError) as raised:
-            mount_module.guarded_mount(FakeApplication(mount))
-        self.assertEqual(raised.exception.code, 'mount_not_allowed')
+        identity = mount_module.mount_identity(mount)
+        self.assertTrue(identity['allowed'])
+        self.assertEqual(identity['driver_key'], 'ascom')
+        self.assertTrue(mount_module.guarded_mount(FakeApplication(mount))[1]['allowed'])
 
     def test_sky_simulator_jog_uses_own_sign_and_degrees_per_second(self):
         ascom = FakeAscom(Name='Mount Sky Simulator for ALPACA',
@@ -312,6 +329,31 @@ class MountTests(unittest.TestCase):
         self.assertAlmostEqual(started['command_rate'], 239.344, places=2)
         controller.jog_stop({'lease_id': started['lease_id']})
         self.assertEqual(mount.move_axis_calls[-1], (1, 0.0))
+
+    def test_generic_ascom_driver_gets_default_jog_controls(self):
+        ascom = FakeAscom(Name='iOptron CEM120 Driver',
+                          Description='iOptron CEM120 Driver',
+                          DriverInfo='iOptron CEM120 Driver V10.02')
+        mount = FakeMount(name='iOptron CEM120', ascom=ascom)
+        controller, _ = self.controller(mount)
+        identity = mount_module.mount_identity(mount)
+        self.assertTrue(identity['allowed'])
+        self.assertEqual(identity['driver_key'], 'ascom')
+        self.assertEqual(identity['jog_axis_sign'], -1.0)
+        self.assertEqual(identity['jog_rate_mode'], 'degrees_per_second')
+        self.assertEqual(controller.status({})['mount']['identity']['allowed'], True)
+        rates = controller.jog_rates({})
+        self.assertTrue(rates['available'])
+        self.assertEqual(rates['rate_mode'], 'degrees_per_second')
+        started = controller.jog_start({'axis': 'dec', 'direction': 1,
+                                        'rate_index': 1, 'lease_seconds': 1.0})
+        self.assertAlmostEqual(mount.move_axis_calls[0][1], -239.344, places=2)
+        controller.jog_stop({'lease_id': started['lease_id']})
+        self.assertEqual(mount.move_axis_calls[-1], (1, 0.0))
+        started = controller.jog_start({'axis': 'ra', 'direction': 1,
+                                        'rate_index': 0, 'lease_seconds': 0.5})
+        self.assertAlmostEqual(mount.move_axis_calls[-1][1], -59.836, places=2)
+        controller.jog_stop({'lease_id': started['lease_id']})
 
     def test_empty_driver_rates_use_labelled_fallback_only_for_deg_s_driver(self):
         class NoRatesMount(FakeMount):
@@ -393,7 +435,7 @@ class MountTests(unittest.TestCase):
                 controller.set_tracking(params)
             self.assertEqual(raised.exception.code, 'invalid_params', params)
 
-    def test_set_tracking_refuses_unallowed_or_incapable_driver(self):
+    def test_set_tracking_supports_generic_ascom_and_refuses_non_ascom(self):
         ascom = FakeAscom(CanSetTracking=False)
         mount = FakeMount(ascom=ascom)
         controller, _ = self.controller(mount)
@@ -403,6 +445,11 @@ class MountTests(unittest.TestCase):
         self.assertTrue(mount.Tracking)
         ascom.CanSetTracking = True
         ascom.Name = 'Some Other Driver'
+        result = controller.set_tracking({'tracking': False})
+        self.assertTrue(result['changed'])
+        self.assertFalse(mount.Tracking)
+        mount.Tracking = True
+        mount.AscomMount = None
         with self.assertRaises(BridgeError) as raised:
             controller.set_tracking({'tracking': False})
         self.assertEqual(raised.exception.code, 'mount_not_allowed')

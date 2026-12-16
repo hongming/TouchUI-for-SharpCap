@@ -449,7 +449,7 @@
         <div class="btn-row">
           <button id="sharpcapGotoBtn" class="btn warn">GoTo 选中目标</button>
         </div>
-        <p id="sharpcapNote" class="notice">解析/同步/GoTo 直接调用 SharpCap 与底座；需允许列表且 Tracking=true，不会自动改 Tracking。</p>
+        <p id="sharpcapNote" class="notice">解析/同步/GoTo 直接调用 SharpCap 与底座；需为已连接的 ASCOM / ASCOM Alpaca 底座且 Tracking=true，不会自动改 Tracking。</p>
       </section>
 
       <details class="card diag">
@@ -1406,11 +1406,11 @@
     }
     const identity = (snapshot && snapshot.identity) || {};
     const allowed = identity.allowed;
-    setPill('mountPill', allowed ? '模拟器已验证' : '底座未允许', allowed ? 'ok' : 'bad');
+    setPill('mountPill', allowed ? 'ASCOM 已连接' : '底座不可用', allowed ? 'ok' : 'bad');
     $('mountName').textContent = identity.mount_name || identity.driver_name || '已选底座';
     $('mountState').textContent = `${m && m.tracking ? '跟踪中' : '未跟踪'} · ${m && m.slewing ? '移动中' : '静止'} · ${m && m.epoch ? m.epoch : '历元未知'} · RA ${fmt(m && m.ra_hours, 4)}h Dec ${fmt(m && m.dec_deg, 3)}°`;
     renderMountSite(snapshot.site);
-    $('mountNote').textContent = allowed ? '按住方向键移动，松开即停；停止按钮独立可用。' : (identity.reason || '底座不在允许列表。');
+    $('mountNote').textContent = allowed ? '按住方向键移动，松开即停；停止按钮独立可用。' : (identity.reason || '未检测到 ASCOM / ASCOM Alpaca 底座。');
     document.querySelectorAll('.jog').forEach(b => b.disabled = !allowed);
     $('jogStop').disabled = false;
     if (serverJog && serverJog.state && serverJog.state !== 'idle') {
@@ -1693,7 +1693,7 @@
     const epoch = String(pos.epoch || 'J2000').toUpperCase().includes('JNOW') ? 'JNOW' : 'J2000';
     const label = 'RA ' + fmt(raHours, 4) + 'h · Dec ' + fmt(dec, 3) + '° · ' + epoch;
     if (!window.confirm('用本次解析中心同步底座？\n' + label +
-                        '\n\n底座必须在允许列表且 Tracking=true；本页不会自动改 Tracking。')) {
+                        '\n\n底座必须为已连接的 ASCOM / ASCOM Alpaca 底座且 Tracking=true；本页不会自动改 Tracking。')) {
       return;
     }
     try {
@@ -2667,7 +2667,7 @@
     const m = snapshot.state || {};
     const identity = snapshot.identity || {};
     if (!identity.allowed || !m.can_set_tracking) {
-      toast('当前底座不允许或驱动不支持修改 Tracking', 'bad');
+      toast('当前底座不是 ASCOM / ASCOM Alpaca 底座或驱动不支持修改 Tracking', 'bad');
       return;
     }
     if (m.slewing || state.jog || state.jogStarting) {
@@ -3003,8 +3003,8 @@
       geometry_changed: '相机几何改变（Binning/ROI/设备），需要重新识别。',
       provider_unavailable: 'SharpCap 当前没有可用的像元—天球映射，需要重新识别。',
       mapping_unavailable: '识别映射已失效，需要重新识别。',
-      mount_unavailable: '未连接已验证底座，无法绑定指向。',
-      mount_not_allowed: '底座不在允许列表，无法绑定指向。',
+      mount_unavailable: '未连接 ASCOM / ASCOM Alpaca 底座，无法绑定指向。',
+      mount_not_allowed: '底座不是 ASCOM / ASCOM Alpaca 底座，无法绑定指向。',
       mount_changed: '底座设备已变化，需要重新识别。',
       mount_slewing: '底座正在移动，旧标签已隐藏；停止后重新识别。',
       tracking_changed: '跟踪状态已变化，需要重新识别。',

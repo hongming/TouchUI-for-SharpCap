@@ -64,7 +64,7 @@ Please report what you ran, the pass/fail/skip counts, and whether anything was 
 - Update public docs under `docs/` and the three READMEs when user-facing behavior changes. Keep the README lean; put technical detail in `docs/`.
 - Add any new shipped file to `packaging/package-files.txt`; update `required` lists and build-marker expectations when relevant.
 - Never commit credentials, pairing QR codes, session links, local machine paths or private network details; redact logs and screenshots.
-- Do not expand real-device allowlists, change Tracking automatically, enable LAN by default, expose long-term credentials, or bring experimental Observing into the default startup flow.
+- Keep connected ASCOM/ASCOM Alpaca mounts supported by default without vendor allowlists (see AGENTS.md), never change Tracking automatically, do not enable LAN by default, never expose long-term credentials, and do not bring experimental Observing into the default startup flow.
 - Explain what you verified (simulator/automated vs Windows real hardware) and what remains unverified. Do not present field acceptance as complete without fresh evidence.
 
 ## Hardware and field testing

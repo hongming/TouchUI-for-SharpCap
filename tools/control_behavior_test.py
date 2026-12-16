@@ -110,6 +110,17 @@ def fake_idle_jog():
     return {'state': 'idle', 'stop_pending': False}
 
 
+def fake_reticule():
+    return {
+        'available': True,
+        'active': False,
+        'selected': 'Circle',
+        'visible': True,
+        'crosshair_available': True,
+        'no_reticule_available': True,
+    }
+
+
 class FakeBackend:
     def __init__(self):
         self.lock = threading.RLock()
@@ -118,6 +129,7 @@ class FakeBackend:
         self.camera = fake_camera()
         self.mount = fake_mount()
         self.jog = fake_idle_jog()
+        self.reticule = fake_reticule()
         self.goto_status = {'job_id': 'fake-job-1', 'state': 'running'}
         self.catalog_targets = [
             {'id': 'M42', 'name': 'M42', 'type': 'nebula', 'kind': 'messier',
@@ -152,6 +164,7 @@ class FakeBackend:
             self.camera = fake_camera()
             self.mount = fake_mount()
             self.jog = fake_idle_jog()
+            self.reticule = fake_reticule()
             self.goto_status = {'job_id': 'fake-job-1', 'state': 'running'}
             self.catalog_targets = [
                 {'id': 'M42', 'name': 'M42', 'type': 'nebula', 'kind': 'messier',
@@ -344,6 +357,20 @@ class FakeBackend:
                 return {'targets': selected}
         if command == 'sharpcap.annotation.status':
             return {'available': False, 'has_plate_solve_info': False}
+        if command == 'sharpcap.reticule.status':
+            with self.lock:
+                return copy.deepcopy(self.reticule)
+        if command == 'sharpcap.reticule.set':
+            enabled = params.get('enabled')
+            if not isinstance(enabled, bool):
+                raise FakeCommandError('invalid_params', 'enabled must be true or false')
+            with self.lock:
+                self.reticule.update({
+                    'active': enabled,
+                    'selected': 'Alternative Crosshair' if enabled else 'No Reticule',
+                    'visible': enabled,
+                })
+                return copy.deepcopy(self.reticule)
         if command == 'mount.sync':
             return {'ok': True}
         if command == 'camera.save_viewed':
@@ -995,6 +1022,7 @@ def make_scenarios(harness, browser, backend, server):
     scenarios.backend = backend
     scenarios.server = server
     attach_scenarios(scenarios)
+    attach_touch_layout_scenarios(scenarios)
     attach_stop_scenarios(scenarios)
     attach_keyboard_scenarios(scenarios)
     attach_catalog_scenarios(scenarios)
@@ -1003,6 +1031,7 @@ def make_scenarios(harness, browser, backend, server):
     attach_pairing_scenarios(scenarios)
     attach_plain_login_scenarios(scenarios)
     attach_night_scenarios(scenarios)
+    attach_reticule_scenarios(scenarios)
     return scenarios
 
 
@@ -1040,6 +1069,159 @@ def attach_scenarios(scenarios):
         assert any(url.endswith('/api/command') for url in h.cdp.requests), h.cdp.requests
 
 
+
+
+def attach_touch_layout_scenarios(scenarios):
+    h = scenarios.h
+
+    @scenarios.test('1C: long-press menus and selection are suppressed outside inputs')
+    def touch_guard():
+        h.open_fresh()
+        results = h.evaluate("""(function(){
+          var heading = document.querySelector('.login-card h1');
+          var input = document.getElementById('tokenInput');
+          function fire(el, type){
+            var ev = type === 'contextmenu'
+              ? new MouseEvent(type, {bubbles:true, cancelable:true, button:2})
+              : new Event(type, {bubbles:true, cancelable:true});
+            return el.dispatchEvent(ev);
+          }
+          return {
+            headingContext: fire(heading, 'contextmenu'),
+            inputContext: fire(input, 'contextmenu'),
+            headingSelect: fire(heading, 'selectstart'),
+            inputSelect: fire(input, 'selectstart'),
+            headingDrag: fire(heading, 'dragstart'),
+            inputDrag: fire(input, 'dragstart'),
+            bodySelect: getComputedStyle(document.body).userSelect,
+            inputSelectStyle: getComputedStyle(input).userSelect
+          };
+        })()""")
+        assert results['headingContext'] is False, results
+        assert results['headingSelect'] is False, results
+        assert results['headingDrag'] is False, results
+        assert results['bodySelect'] == 'none', results
+        assert results['inputContext'] is True, results
+        assert results['inputSelect'] is True, results
+        assert results['inputDrag'] is True, results
+        assert results['inputSelectStyle'] == 'text', results
+
+        h.fresh_login()
+        results = h.evaluate("""(function(){
+          var card = document.querySelector('.area-camera h2');
+          var search = document.getElementById('catalogSearch');
+          var diag = document.getElementById('diagText');
+          var logo = document.querySelector('.header-logo');
+          function fire(el, type){
+            var ev = type === 'contextmenu'
+              ? new MouseEvent(type, {bubbles:true, cancelable:true, button:2})
+              : new Event(type, {bubbles:true, cancelable:true});
+            return el.dispatchEvent(ev);
+          }
+          return {
+            cardContext: fire(card, 'contextmenu'),
+            cardSelect: fire(card, 'selectstart'),
+            logoDrag: fire(logo, 'dragstart'),
+            searchContext: fire(search, 'contextmenu'),
+            searchSelect: fire(search, 'selectstart'),
+            diagContext: fire(diag, 'contextmenu'),
+            diagSelect: fire(diag, 'selectstart'),
+            cardSelectStyle: getComputedStyle(card).userSelect,
+            searchSelectStyle: getComputedStyle(search).userSelect,
+            diagSelectStyle: getComputedStyle(diag).userSelect
+          };
+        })()""")
+        assert results['cardContext'] is False, results
+        assert results['cardSelect'] is False, results
+        assert results['logoDrag'] is False, results
+        assert results['cardSelectStyle'] == 'none', results
+        assert results['searchContext'] is True, results
+        assert results['searchSelect'] is True, results
+        assert results['searchSelectStyle'] == 'text', results
+        assert results['diagContext'] is True, results
+        assert results['diagSelect'] is True, results
+        assert results['diagSelectStyle'] == 'text', results
+
+    @scenarios.test('1C: SharpCap card sits directly below camera card')
+    def sharpcap_below_camera():
+        h.fresh_login()
+        geometry_js = """(function(){
+          function box(sel){
+            var r = document.querySelector(sel).getBoundingClientRect();
+            return {left:r.left, right:r.right, top:r.top, bottom:r.bottom};
+          }
+          var root = document.documentElement;
+          return {
+            camera: box('.area-camera'),
+            features: box('.area-features'),
+            binning: box('.area-binning'),
+            catalog: box('.area-catalog'),
+            parent: document.querySelector('.area-camera').parentElement.className,
+            featureParent: document.querySelector('.area-features').parentElement.className,
+            scrollWidth: root.scrollWidth,
+            clientWidth: root.clientWidth
+          };
+        })()"""
+        try:
+            for width, height, mobile in ((1280, 900, False), (640, 900, True), (390, 844, True)):
+                h.cdp.call('Emulation.setDeviceMetricsOverride', {
+                    'width': width, 'height': height,
+                    'deviceScaleFactor': 1, 'mobile': mobile})
+                time.sleep(0.15)
+                g = h.evaluate(geometry_js)
+                label = 'w%d' % width
+                assert g['parent'] == 'column col-camera', (label, g)
+                assert g['featureParent'] == 'column col-camera', (label, g)
+                gap = g['features']['top'] - g['camera']['bottom']
+                assert gap >= -1, (label, gap, g)
+                assert g['binning']['top'] >= g['features']['bottom'] - 1, (label, g)
+                assert g['scrollWidth'] <= g['clientWidth'] + 1, (label, g)
+                if width >= 1000 or width <= 599:
+                    assert gap <= 20, (label, gap, g)
+                if width >= 1000:
+                    assert abs(g['features']['left'] - g['camera']['left']) <= 1, (label, g)
+                    assert abs(g['features']['right'] - g['camera']['right']) <= 1, (label, g)
+                else:
+                    catalog_gap = g['catalog']['top'] - g['features']['bottom']
+                    assert 0 <= catalog_gap <= 20, (label, catalog_gap, g)
+                    assert g['catalog']['left'] <= g['features']['left'] + 1, (label, g)
+                    assert g['catalog']['right'] >= g['features']['right'] - 1, (label, g)
+        finally:
+            h.cdp.call('Emulation.clearDeviceMetricsOverride')
+
+    @scenarios.test('1C: scrollbar uses wider themed WebKit rules')
+    def scrollbar_rules():
+        h.fresh_login()
+        result = h.evaluate("""(function(){
+          var rootStyle = getComputedStyle(document.documentElement);
+          var hasRule = false;
+          for (var i = 0; i < document.styleSheets.length; i++) {
+            var rules = [];
+            try { rules = document.styleSheets[i].cssRules || []; } catch (e) {}
+            for (var j = 0; j < rules.length; j++) {
+              if (rules[j].selectorText &&
+                  rules[j].selectorText.indexOf('::-webkit-scrollbar-thumb') >= 0) {
+                hasRule = true;
+              }
+            }
+          }
+          return {
+            size: rootStyle.getPropertyValue('--scrollbar-size').trim(),
+            track: rootStyle.getPropertyValue('--scrollbar-track').trim(),
+            thumb: rootStyle.getPropertyValue('--scrollbar-thumb').trim(),
+            hasRule: hasRule
+          };
+        })()""")
+        assert result['size'] == '18px', result
+        assert result['hasRule'] is True, result
+        assert result['track'] and result['thumb'], result
+        h.evaluate("document.documentElement.setAttribute('data-glove','true')")
+        assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--scrollbar-size').trim()") == '22px'
+        h.evaluate("document.documentElement.removeAttribute('data-glove')")
+        h.evaluate("document.documentElement.setAttribute('data-theme','red')")
+        red_track = h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--scrollbar-track').trim()")
+        assert red_track != result['track'], red_track
+        h.evaluate("document.documentElement.removeAttribute('data-theme')")
 
 def attach_stop_scenarios(scenarios):
     h = scenarios.h
@@ -1809,6 +1991,62 @@ def attach_catalog_scenarios(scenarios):
 
 
 
+    @scenarios.test('1C: target actions stay above results at phone, desktop and glove widths')
+    def target_actions_layout():
+        h.fresh_login()
+        h.evaluate(
+            "(function(){var k=document.getElementById('catalogKind');"
+            "k.value='messier'; k.dispatchEvent(new Event('change',{bubbles:true}));})()")
+        h.wait_js("document.querySelectorAll('#catalogResults .result').length > 0", timeout=4)
+
+        geometry_js = """(function(){
+          var g=document.getElementById('gotoSelected');
+          var r=document.getElementById('catalogSearchBtn');
+          var l=document.getElementById('catalogResults');
+          var gr=g.getBoundingClientRect(), rr=r.getBoundingClientRect(), lr=l.getBoundingClientRect();
+          return {
+            left: [gr.left, gr.top, gr.right, gr.bottom, gr.height],
+            right: [rr.left, rr.top, rr.right, rr.bottom, rr.height],
+            listTop: lr.top,
+            scrollWidth: document.documentElement.scrollWidth,
+            clientWidth: document.documentElement.clientWidth,
+            subtle: r.classList.contains('subtle'),
+            refreshText: r.textContent
+          };
+        })()"""
+
+        def check(label, min_height):
+            geo = h.evaluate(geometry_js)
+            assert geo['subtle'] is True, (label, geo)
+            assert '刷新列表' in geo['refreshText'], (label, geo)
+            assert geo['left'][1] <= geo['listTop'] + 1, (label, geo)
+            assert geo['right'][1] <= geo['listTop'] + 1, (label, geo)
+            assert abs(geo['left'][1] - geo['right'][1]) <= 1, (label, geo)
+            assert geo['left'][0] < geo['right'][0], (label, geo)
+            assert geo['left'][2] <= geo['right'][0] + 1, (label, geo)
+            assert geo['right'][2] <= geo['clientWidth'] + 1, (label, geo)
+            assert geo['scrollWidth'] <= geo['clientWidth'] + 1, (label, geo)
+            assert geo['left'][4] >= min_height and geo['right'][4] >= min_height, (label, geo)
+
+        try:
+            for width, height, mobile, min_height in (
+                    (1280, 900, False, 48), (640, 900, True, 48), (390, 844, True, 48)):
+                h.cdp.call('Emulation.setDeviceMetricsOverride', {
+                    'width': width, 'height': height,
+                    'deviceScaleFactor': 1, 'mobile': mobile})
+                time.sleep(0.15)
+                check('w%d' % width, min_height)
+            h.evaluate("document.documentElement.setAttribute('data-glove','true')")
+            time.sleep(0.1)
+            check('w390-glove', 64)
+            h.click('#catalogResults .result')
+            h.wait_js("document.getElementById('gotoSelected').disabled === false", timeout=2)
+            check('w390-glove-selected', 64)
+        finally:
+            h.evaluate("document.documentElement.removeAttribute('data-glove')")
+            h.cdp.call('Emulation.clearDeviceMetricsOverride')
+
+
 def attach_camera_scenarios(scenarios):
     h = scenarios.h
     b = scenarios.backend
@@ -2155,6 +2393,11 @@ def attach_night_scenarios(scenarios):
         assert h.evaluate("document.documentElement.getAttribute('data-glove')") == 'false'
         assert h.evaluate("document.documentElement.style.getPropertyValue('--ui-brightness')") == '1'
         assert h.evaluate("document.getElementById('displaySheet').hidden") is True
+        assert h.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorY") == 'contain'
+        assert h.evaluate("getComputedStyle(document.body).overscrollBehaviorY") == 'contain'
+        assert h.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorX") == 'contain'
+        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") in (
+            '#070b12', '#eef4fa')
 
         h.click('#themeBtn')
         h.wait_js("document.getElementById('displaySheet').hidden === false")
@@ -2166,6 +2409,17 @@ def attach_night_scenarios(scenarios):
         h.wait_js("document.documentElement.getAttribute('data-theme') === 'red' && "
                   "localStorage.getItem('sharpcap-control-theme') === 'red'")
         assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#ff6b6b'
+        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#030000'
+        h.click('[data-theme-choice="light"]')
+        h.wait_js("document.documentElement.getAttribute('data-theme') === 'light'")
+        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#eef4fa'
+        h.click('[data-theme-choice="dark"]')
+        h.wait_js("document.documentElement.getAttribute('data-theme') === 'dark'")
+        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#070b12'
+        h.click('[data-theme-choice="red"]')
+        h.wait_js("document.documentElement.getAttribute('data-theme') === 'red' && "
+                  "localStorage.getItem('sharpcap-control-theme') === 'red'")
+        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#030000'
 
         h.evaluate("(function(){var r=document.getElementById('brightnessRange');"
                    "r.value='65'; r.dispatchEvent(new Event('input', {bubbles:true}));})()")
@@ -2196,11 +2450,84 @@ def attach_night_scenarios(scenarios):
         assert h.evaluate("document.documentElement.getAttribute('data-high-contrast')") == 'true'
         assert h.evaluate("document.documentElement.getAttribute('data-glove')") == 'true'
         assert h.evaluate("document.documentElement.style.getPropertyValue('--ui-brightness')") == '0.65'
+        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#030000'
         saved = h.evaluate(
             "(function(){var out=[];try{for(var i=0;i<localStorage.length;i++){"
             "var k=localStorage.key(i);out.push(k+'='+localStorage.getItem(k));}}catch(e){}return out.join('|');})()")
         assert FAKE_TOKEN not in saved and 'fake-session' not in saved, saved
         h.evaluate("try { localStorage.clear(); } catch (error) {}")
+
+
+def attach_reticule_scenarios(scenarios):
+    @scenarios.test('1I: Mount corner Crosshair button is an explicit toggle')
+    def reticule_toggle():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('reticuleBtn').disabled === false")
+        h.wait_js("document.getElementById('reticuleBtn').getAttribute('aria-pressed') === 'false'")
+        assert b.count('sharpcap.reticule.status') >= 1
+        assert b.count('sharpcap.reticule.set') == 0, b.commands()
+        assert b.reticule['selected'] == 'Circle'
+
+        geom = h.evaluate(
+            "(function(){var card=document.querySelector('.card.area-mount');"
+            "var heading=card.querySelector('h2');"
+            "var btn=document.getElementById('reticuleBtn');"
+            "var cr=card.getBoundingClientRect(); var br=btn.getBoundingClientRect();"
+            "var hr=heading.getBoundingClientRect();"
+            "return {inCard:card.contains(btn), inHeading:heading.contains(btn),"
+            "top:br.top-cr.top, right:cr.right-br.right, headTop:hr.top-cr.top,"
+            "atRight:Math.abs((hr.right)-(br.right))<40,"
+            "onTop:Math.abs((br.top+br.height/2)-(hr.top+hr.height/2))<20};})()")
+        assert geom['inCard'] and geom['inHeading'], geom
+        assert geom['atRight'] and geom['onTop'], geom
+        assert geom['top'] >= 0 and geom['right'] >= 0, geom
+        assert h.evaluate("document.getElementById('reticuleBtn').textContent") == '十字准线'
+
+        h.click('#reticuleBtn')
+        h.wait_js("document.getElementById('reticuleBtn').getAttribute('aria-pressed') === 'true'")
+        set_entries = b.commands('sharpcap.reticule.set')
+        assert len(set_entries) == 1 and set_entries[0]['params'] == {'enabled': True}, set_entries
+        assert b.reticule['selected'] == 'Alternative Crosshair' and b.reticule['active'] is True
+        h.wait_js("document.getElementById('toast').textContent === '已开启十字准线'")
+        forbidden = [e for e in b.commands() if e['command'] in (
+            'mount.goto', 'mount.sync', 'mount.stop', 'mount.tracking.set',
+            'mount.jog.start', 'mount.jog.stop', 'mount.jog.heartbeat', 'camera.set',
+            'camera.save_viewed', 'live_preview.start')]
+        assert forbidden == [], forbidden
+
+        h.click('#reticuleBtn')
+        h.wait_js("document.getElementById('reticuleBtn').getAttribute('aria-pressed') === 'false'")
+        set_entries = b.commands('sharpcap.reticule.set')
+        assert len(set_entries) == 2, set_entries
+        assert set_entries[1]['params'] == {'enabled': False}, set_entries
+        assert b.reticule['selected'] == 'No Reticule' and b.reticule['active'] is False
+        h.wait_js("document.getElementById('toast').textContent === '已关闭十字准线'")
+        forbidden = [e for e in b.commands() if e['command'] in (
+            'mount.goto', 'mount.sync', 'mount.stop', 'mount.tracking.set',
+            'mount.jog.start', 'mount.jog.stop', 'mount.jog.heartbeat', 'camera.set',
+            'camera.save_viewed', 'live_preview.start')]
+        assert forbidden == [], forbidden
+
+        h.fresh_login(configure=lambda bk: bk.reticule.update({
+            'available': False, 'active': False, 'selected': None, 'visible': False,
+            'crosshair_available': False,
+        }))
+        assert h.evaluate("document.getElementById('reticuleBtn').disabled") is True
+        assert h.evaluate("document.getElementById('reticuleBtn').getAttribute('aria-pressed')") == 'false'
+        assert b.count('sharpcap.reticule.set') == 0, b.commands()
+
+        # A failed switch never flips the button on or claims success.
+        def failing_switch(cmd, params, backend):
+            raise FakeCommandError('reticule_failed', 'SharpCap did not switch')
+        h.fresh_login(configure=lambda bk: bk.hooks.update({
+            'sharpcap.reticule.set': failing_switch}))
+        h.wait_js("document.getElementById('reticuleBtn').disabled === false")
+        h.click('#reticuleBtn')
+        h.wait_js("document.getElementById('toast').textContent.indexOf('十字准线切换失败：') === 0")
+        assert h.evaluate("document.getElementById('reticuleBtn').getAttribute('aria-pressed')") == 'false'
+        assert h.evaluate("document.getElementById('reticuleBtn').disabled") is False
 
 
 def attach_plain_login_scenarios(scenarios):

@@ -54,9 +54,9 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 'manual_entry': 'scripts/start_observing_gateway.ps1'})
             self.assertEqual(manifest['build_markers'], {
                 'gateway': 'pockethc-control-20261216f',
-                'adapter': 'pockethc-adapter-20261216e',
+                'adapter': 'pockethc-adapter-20261217b',
                 'observing_gateway': 'internal-observing-20261216e',
-                'observing_adapter': 'sharpcap-features-20261216e'})
+                'observing_adapter': 'sharpcap-features-20261216f'})
             self.assertEqual(manifest['source_manifest'], 'packaging/package-files.txt')
             self.assertTrue(any('Field validation pending' in item for item in manifest['blockers']))
             saved = json.loads((built / 'release-manifest.json').read_text(encoding='utf-8'))

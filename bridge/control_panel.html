@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b12">
 <title>TouchUI for SharpCap 控制台</title>
 <link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9IiMwRDFCMkEiLz4KICA8IS0tIHRvdWNoc2NyZWVuIC0tPgogIDxyZWN0IHg9IjE5MCIgeT0iNjYiIHdpZHRoPSIyNjIiIGhlaWdodD0iMTkwIiByeD0iMzQiIGZpbGw9IiMwRDFCMkEiIHN0cm9rZT0iI0Y1RjBFNiIgc3Ryb2tlLXdpZHRoPSIyMiIvPgogIDwhLS0gbmlnaHQgc2t5IC0tPgogIDxwYXRoIGQ9Ik0zNzAgODggUTM3NyAxMjMgNDExIDEzMCBRMzc3IDEzNyAzNzAgMTcyIFEzNjMgMTM3IDMyOSAxMzAgUTM2MyAxMjMgMzcwIDg4IFoiIGZpbGw9IiNGNkI5NEEiLz4KICA8Y2lyY2xlIGN4PSIyNTIiIGN5PSIxMTIiIHI9IjgiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSIyNzIiIGN5PSIyMDgiIHI9IjYiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSI0MjAiIGN5PSIyMDQiIHI9IjUiIGZpbGw9IiNGNUYwRTYiLz4KICA8IS0tIHRvdWNoIHJpcHBsZXMgLS0+CiAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRjZCOTRBIiBzdHJva2Utd2lkdGg9IjE1IiBzdHJva2UtbGluZWNhcD0icm91bmQiPgogICAgPHBhdGggZD0iTTMwNCAxODYgUTI5MiAyMDYgMzAyIDIyOCIvPgogICAgPHBhdGggZD0iTTM2MCAxODYgUTM3MiAyMDYgMzYyIDIyOCIvPgogIDwvZz4KICA8IS0tIHRhcHBpbmcgYXJtIC0tPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjMEQxQjJBIiBzdHJva2Utd2lkdGg9IjQ4Ii8+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjRjVGMEU2IiBzdHJva2Utd2lkdGg9IjMyIi8+CiAgPC9nPgogIDwhLS0gcGVyc29uIHNpbGhvdWV0dGUgLS0+CiAgPGcgZmlsbD0iI0Y1RjBFNiI+CiAgICA8Y2lyY2xlIGN4PSIxNjAiIGN5PSIzMzgiIHI9IjQyIi8+CiAgICA8cGF0aCBkPSJNODAgNDg2IFE4OCA0MTAgMTQ4IDM5OCBMMTg0IDM5OCBRMjQwIDQwNiAyNTAgNDg2IFoiLz4KICA8L2c+Cjwvc3ZnPgo=">
 <style>
@@ -43,6 +44,11 @@
     --capture-bg: rgba(16,72,100,.94);
     --capture-fg: #eaf8ff;
     --capture-line: rgba(121,215,255,.7);
+    --scrollbar-size: 18px;
+    --scrollbar-track: #0c1520;
+    --scrollbar-thumb: #40556e;
+    --scrollbar-thumb-hover: #617b99;
+    --scrollbar-thumb-active: #79d7ff;
     scroll-padding-top: 92px;
   }
   :root[data-theme="light"] {
@@ -82,6 +88,10 @@
     --capture-bg: #0a6f9e;
     --capture-fg: #fff;
     --capture-line: #0a6f9e;
+    --scrollbar-track: #dfe9f3;
+    --scrollbar-thumb: #9fb3c8;
+    --scrollbar-thumb-hover: #738ba3;
+    --scrollbar-thumb-active: #0a6f9e;
   }
   :root[data-theme="red"] {
     color-scheme: dark;
@@ -120,6 +130,10 @@
     --capture-bg: rgba(110,25,25,.92);
     --capture-fg: #ffe8e8;
     --capture-line: rgba(255,110,110,.65);
+    --scrollbar-track: #120303;
+    --scrollbar-thumb: #6b2222;
+    --scrollbar-thumb-hover: #9a3737;
+    --scrollbar-thumb-active: #ff6b6b;
   }
   :root[data-theme="red"] input::placeholder { color: var(--muted); opacity: 1; }
   :root[data-high-contrast="true"] {
@@ -155,6 +169,7 @@
   :root[data-high-contrast="true"] .btn,
   :root[data-high-contrast="true"] .top-action,
   :root[data-high-contrast="true"] .theme-btn,
+  :root[data-high-contrast="true"] .reticule-btn,
   :root[data-high-contrast="true"] .seg-btn,
   :root[data-high-contrast="true"] .readout-btn,
   :root[data-high-contrast="true"] .step-btn,
@@ -180,6 +195,11 @@
   :root[data-high-contrast="true"] details.fold-card > summary { min-height: 64px; font-size: 17px; }
   :root[data-high-contrast="true"] input[type="range"]::-webkit-slider-runnable-track { height: 12px; }
   :root[data-high-contrast="true"] input[type="range"]::-webkit-slider-thumb { width: 36px; height: 36px; margin-top: -12px; }
+  :root[data-high-contrast="true"] {
+    --scrollbar-thumb: var(--muted);
+    --scrollbar-thumb-hover: var(--accent);
+  }
+  :root[data-glove="true"] { --scrollbar-size: 22px; }
   :root[data-glove="true"] .btn,
   :root[data-glove="true"] .top-action,
   :root[data-glove="true"] .theme-btn,
@@ -193,7 +213,8 @@
     min-height: 64px;
   }
   :root[data-glove="true"] .btn { padding: 12px 16px; font-size: 17px; }
-  :root[data-glove="true"] .btn-row { gap: 12px; }
+  :root[data-glove="true"] .reticule-btn { min-height: 56px; padding: 8px 13px; font-size: 15px; }
+  :root[data-glove="true"] .btn-row, :root[data-glove="true"] .target-actions { gap: 12px; }
   :root[data-glove="true"] .stretch-grid { gap: 12px; }
   :root[data-glove="true"] .mount-toolbar { gap: 10px; }
   :root[data-glove="true"] .adjust-row { grid-template-columns: 64px minmax(0, 1fr) 64px; gap: 10px; }
@@ -291,7 +312,7 @@
   .display-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 
   * { box-sizing: border-box; }
-  html, body { min-height: 100%; }
+  html, body { min-height: 100%; overscroll-behavior: contain; }
   body {
     margin: 0;
     background: radial-gradient(circle at 50% 0%, var(--bg-top) 0%, var(--bg) 55%);
@@ -302,7 +323,62 @@
     font-variant-numeric: tabular-nums;
     -webkit-text-size-adjust: 100%;
     padding-bottom: calc(24px + env(safe-area-inset-bottom));
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
   }
+  input, textarea, select, [contenteditable="true"], #diagText {
+    -webkit-touch-callout: default;
+    -webkit-user-select: text;
+    user-select: text;
+  }
+  img { -webkit-user-drag: none; }
+
+  /* Wider, theme-aware page and panel scrollbars. WebKit/Chromium use the
+     pseudo-elements; Firefox gets the standard properties below. iOS Safari
+     overlay scrollbars stay system-controlled and ignore the width. */
+  @supports not selector(::-webkit-scrollbar) {
+    html {
+      scrollbar-width: auto;
+      scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+    }
+  }
+  html::-webkit-scrollbar,
+  .results.direct-list::-webkit-scrollbar,
+  details.diag pre::-webkit-scrollbar,
+  .display-panel::-webkit-scrollbar {
+    width: var(--scrollbar-size);
+    height: var(--scrollbar-size);
+  }
+  html::-webkit-scrollbar-track,
+  .results.direct-list::-webkit-scrollbar-track,
+  details.diag pre::-webkit-scrollbar-track,
+  .display-panel::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+  html::-webkit-scrollbar-thumb,
+  .results.direct-list::-webkit-scrollbar-thumb,
+  details.diag pre::-webkit-scrollbar-thumb,
+  .display-panel::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border: 3px solid var(--scrollbar-track);
+    border-radius: 999px;
+    min-height: 48px;
+    min-width: 48px;
+  }
+  html::-webkit-scrollbar-thumb:hover,
+  .results.direct-list::-webkit-scrollbar-thumb:hover,
+  details.diag pre::-webkit-scrollbar-thumb:hover,
+  .display-panel::-webkit-scrollbar-thumb:hover {
+    background: var(--scrollbar-thumb-hover);
+  }
+  html::-webkit-scrollbar-thumb:active,
+  .results.direct-list::-webkit-scrollbar-thumb:active,
+  details.diag pre::-webkit-scrollbar-thumb:active,
+  .display-panel::-webkit-scrollbar-thumb:active {
+    background: var(--scrollbar-thumb-active);
+  }
+  html::-webkit-scrollbar-corner { background: var(--scrollbar-track); }
   [hidden] { display: none !important; }
   button, input, select, summary { font: inherit; color: inherit; min-width: 0; }
   button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
@@ -433,6 +509,25 @@
     font-size: 13px;
     white-space: nowrap;
   }
+  .reticule-btn {
+    flex: none;
+    min-height: 44px;
+    padding: 6px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--btn-bg);
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .reticule-btn[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--accent-soft);
+    border-color: var(--accent-line);
+  }
+  .reticule-btn:active:not(:disabled) { background: var(--btn-active); }
+  .reticule-btn:disabled { opacity: .42; cursor: default; }
   .pill {
     display: inline-flex; align-items: center; gap: 5px;
     border: 1px solid var(--line); border-radius: 999px;
@@ -566,6 +661,11 @@
   #gotoSelected { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .btn-row .btn { flex: 1 1 120px; }
+  .target-actions { display: flex; align-items: stretch; gap: 8px; flex-wrap: nowrap; margin-top: 10px; min-width: 0; }
+  .target-actions #gotoSelected { flex: 1 1 auto; min-width: 0; }
+  .target-actions #catalogSearchBtn { flex: 0 0 auto; width: auto; min-width: 88px; max-width: 45%; padding-left: 12px; padding-right: 12px; }
+  .target-actions .btn.subtle { color: var(--muted); background: transparent; border-color: var(--line); }
+  .target-actions .btn.subtle:active { color: var(--text); background: var(--btn-bg); }
 
   .status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; margin-bottom: 4px; min-width: 0; }
   .status-row .value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 650; }
@@ -787,8 +887,8 @@
     .area-preview { order: 1; grid-column: 1 / -1; }
     .area-mount { order: 2; grid-column: 1; }
     .area-camera { order: 3; grid-column: 2; }
-    .area-catalog { order: 4; grid-column: 1 / -1; }
-    .area-features { order: 5; grid-column: 1 / -1; }
+    .area-features { order: 4; grid-column: 1 / -1; }
+    .area-catalog { order: 5; grid-column: 1 / -1; }
     .area-display { order: 6; grid-column: 1 / -1; }
     .area-binning { order: 7; grid-column: 1 / -1; }
     .area-diag { order: 8; grid-column: 1 / -1; }
@@ -798,8 +898,8 @@
     .area-preview { order: 1; }
     .area-mount { order: 2; }
     .area-camera { order: 3; }
-    .area-catalog { order: 4; }
-    .area-features { order: 5; }
+    .area-features { order: 4; }
+    .area-catalog { order: 5; }
     .area-display { order: 6; }
     .area-binning { order: 7; }
     .area-diag { order: 8; }
@@ -853,6 +953,11 @@
       ? 'light' : 'dark';
   }
   document.documentElement.setAttribute('data-theme', theme);
+  var themeColorMeta = document.querySelector('meta[name="theme-color"]');
+  if (themeColorMeta) {
+    themeColorMeta.setAttribute('content',
+      theme === 'red' ? '#030000' : (theme === 'light' ? '#eef4fa' : '#070b12'));
+  }
   try {
     var storedBrightness = localStorage.getItem('sharpcap-control-brightness');
     var brightness = (storedBrightness === null || storedBrightness === '')
@@ -927,7 +1032,7 @@
   <main class="layout">
     <div class="column col-mount">
       <section class="card area-mount">
-        <h2><span class="h-title"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>底座</span></h2>
+        <h2><span class="h-title"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>底座</span><button id="reticuleBtn" class="reticule-btn" type="button" aria-pressed="false" title="切换 SharpCap 十字准线" disabled>十字准线</button></h2>
         <div class="mount-head">
           <div id="mountName" class="mount-name">未选择底座</div>
         </div>
@@ -1057,6 +1162,19 @@
         <p id="cameraNote" class="notice"></p>
       </section>
 
+      <section class="card area-features">
+        <h2>SharpCap</h2>
+        <div id="sharpcapStatus" class="readback">读取中…</div>
+        <div class="btn-row">
+          <button id="annotateBtn" class="btn primary" type="button" disabled>深空标注</button>
+          <button id="solveSyncBtn" class="btn warn" type="button" disabled>解析并同步</button>
+        </div>
+        <div class="btn-row">
+          <button id="solveBtn" class="btn" type="button" disabled>解析</button>
+        </div>
+        <p id="solveNote" class="notice"></p>
+      </section>
+
       <details class="card area-binning fold-card">
         <summary><span>Binning</span><strong id="binningRead">—</strong></summary>
         <div class="fold-body">
@@ -1081,30 +1199,17 @@
             <option value="solar-system">太阳系（SharpCap）</option>
           </select>
         </div>
-        <div class="btn-row">
+        <div class="target-actions">
+          <button id="gotoSelected" class="btn warn" type="button" disabled>前往目标</button>
           <button id="catalogSearchBtn" class="btn" type="button">搜索</button>
         </div>
         <div id="catalogResults" class="results"></div>
         <p id="catalogVisibility" class="notice"></p>
         <button id="catalogMore" class="btn more-btn" type="button" hidden>显示更多</button>
-        <div class="btn-row">
-          <button id="gotoSelected" class="btn warn" type="button" disabled>前往目标</button>
-        </div>
         <p id="targetInfo" class="notice"></p>
       </section>
 
-      <section class="card area-features">
-        <h2>SharpCap</h2>
-        <div id="sharpcapStatus" class="readback">读取中…</div>
-        <div class="btn-row">
-          <button id="annotateBtn" class="btn primary" type="button" disabled>深空标注</button>
-          <button id="solveSyncBtn" class="btn warn" type="button" disabled>解析并同步</button>
-        </div>
-        <div class="btn-row">
-          <button id="solveBtn" class="btn" type="button" disabled>解析</button>
-        </div>
-        <p id="solveNote" class="notice"></p>
-      </section>
+
 
       <details class="card diag area-diag">
         <summary>诊断</summary>
@@ -1285,7 +1390,7 @@
   "已自动拉伸": "Auto stretch applied",
   "已恢复默认显示": "Default display restored",
   "请求超时：Gateway 无响应": "Request timed out: Gateway not responding",
-  "底座不可移动：未选择或不在允许列表": "Mount cannot move: none selected or not allowed",
+  "底座不可移动：未选择或不是 ASCOM / ASCOM Alpaca 底座": "Mount cannot move: none selected or not an ASCOM / ASCOM Alpaca mount",
   "底座正在移动；请先松开或按停止，等待归零后再移动。": "Mount is moving; release or press Stop and wait until idle.",
   "当前没有可用速度": "No speed available",
   "正在开始移动…": "Starting motion…",
@@ -1293,7 +1398,7 @@
   "移动租约已失效：{message}": "Move lease expired: {message}",
   "移动租约失效：{message}": "Move lease invalid: {message}",
   "无法移动：{message}": "Cannot move: {message}",
-  "当前底座不允许或驱动不支持修改 Tracking": "Mount not allowed or driver cannot change Tracking",
+  "当前底座不是 ASCOM / ASCOM Alpaca 底座或驱动不支持修改 Tracking": "Mount is not an ASCOM / ASCOM Alpaca mount or driver cannot change Tracking",
   "底座正在移动；请先停止再切换 Tracking": "Mount is moving; stop before changing Tracking",
   "请先选择并连接底座": "Select and connect a mount first",
   "驱动不支持修改 Tracking": "Driver cannot change Tracking",
@@ -1322,7 +1427,7 @@
   "停止待确认": "Stop pending",
   "未连接底座": "Mount disconnected",
   "停止待确认{detail} · 重连底座后自动归零": "Stop pending{detail} · resets automatically after mount reconnect",
-  "底座未允许": "Mount not allowed",
+  "底座不可用": "Mount unavailable",
   "底座移动中": "Mount moving",
   "底座就绪": "Mount ready",
   "已选底座": "Selected mount",
@@ -1453,6 +1558,12 @@
   "更亮的边界与文字，更大的触控按钮": "Brighter borders and text, larger touch targets",
   "戴手套模式": "Glove mode",
   "扩大按钮、方向键与滑块的触控区域": "Enlarge touch areas for buttons, directional pad, and sliders",
+  "十字准线": "Crosshair",
+  "切换 SharpCap 十字准线": "Toggle SharpCap crosshair",
+  "SharpCap 十字准线不可用": "SharpCap crosshair unavailable",
+  "已开启十字准线": "Crosshair enabled",
+  "已关闭十字准线": "Crosshair disabled",
+  "十字准线切换失败：{message}": "Crosshair toggle failed: {message}",
   "夜视设置只保存在本机浏览器，不会上传，也不会改变相机或底座状态。": "Night-vision settings are stored only in this browser; they are not uploaded and never change the camera or mount."
 },
     'zh-TW': {
@@ -1580,7 +1691,7 @@
   "已自动拉伸": "已自動拉伸",
   "已恢复默认显示": "已恢復預設顯示",
   "请求超时：Gateway 无响应": "請求逾時：Gateway 無回應",
-  "底座不可移动：未选择或不在允许列表": "底座不可移動：未選擇或不在允許清單",
+  "底座不可移动：未选择或不是 ASCOM / ASCOM Alpaca 底座": "底座不可移動：未選擇或不是 ASCOM / ASCOM Alpaca 底座",
   "底座正在移动；请先松开或按停止，等待归零后再移动。": "底座正在移動；請先放開或按停止，等待歸零後再移動。",
   "当前没有可用速度": "目前沒有可用速度",
   "正在开始移动…": "正在開始移動…",
@@ -1588,7 +1699,7 @@
   "移动租约已失效：{message}": "移動租約已失效：{message}",
   "移动租约失效：{message}": "移動租約失效：{message}",
   "无法移动：{message}": "無法移動：{message}",
-  "当前底座不允许或驱动不支持修改 Tracking": "目前底座不允許或驅動不支援修改 Tracking",
+  "当前底座不是 ASCOM / ASCOM Alpaca 底座或驱动不支持修改 Tracking": "目前底座不是 ASCOM / ASCOM Alpaca 底座或驅動不支援修改 Tracking",
   "底座正在移动；请先停止再切换 Tracking": "底座正在移動；請先停止再切換 Tracking",
   "请先选择并连接底座": "請先選擇並連接底座",
   "驱动不支持修改 Tracking": "驅動不支援修改 Tracking",
@@ -1617,7 +1728,7 @@
   "停止待确认": "停止待確認",
   "未连接底座": "未連接底座",
   "停止待确认{detail} · 重连底座后自动归零": "停止待確認{detail} · 重連底座後自動歸零",
-  "底座未允许": "底座未允許",
+  "底座不可用": "底座不可用",
   "底座移动中": "底座移動中",
   "底座就绪": "底座就緒",
   "已选底座": "已選底座",
@@ -1748,6 +1859,12 @@
   "更亮的边界与文字，更大的触控按钮": "更亮的邊界與文字，更大的觸控按鈕",
   "戴手套模式": "戴手套模式",
   "扩大按钮、方向键与滑块的触控区域": "擴大按鈕、方向鍵與滑塊的觸控區域",
+  "十字准线": "十字準線",
+  "切换 SharpCap 十字准线": "切換 SharpCap 十字準線",
+  "SharpCap 十字准线不可用": "SharpCap 十字準線不可用",
+  "已开启十字准线": "已開啟十字準線",
+  "已关闭十字准线": "已關閉十字準線",
+  "十字准线切换失败：{message}": "十字準線切換失敗：{message}",
   "夜视设置只保存在本机浏览器，不会上传，也不会改变相机或底座状态。": "夜視設定只儲存在本機瀏覽器，不會上傳，也不會變更相機或底座狀態。"
 }
   };
@@ -1848,6 +1965,7 @@
     syncCatalogKindUi();
     syncLanguageControls();
     applyTheme(document.documentElement.getAttribute('data-theme'));
+    syncReticuleButton();
     renderStopNotice();
     if (opts.refresh !== false && changed) {
       const solveNote = $('solveNote');
@@ -1871,6 +1989,7 @@
 
   const $ = (id) => document.getElementById(id);
   const THEME_KEY = 'sharpcap-control-theme';
+  const THEME_COLORS = { dark: '#070b12', light: '#eef4fa', red: '#030000' };
   const DISPLAY_KEY = 'sharpcap-control-display';
   const BRIGHTNESS_KEY = 'sharpcap-control-brightness';
 
@@ -1929,8 +2048,15 @@
     } catch (error) {}
   }
 
+  function syncThemeColor(theme) {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', THEME_COLORS[normalizeTheme(theme)]);
+  }
+
   function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', normalizeTheme(theme));
+    const next = normalizeTheme(theme);
+    document.documentElement.setAttribute('data-theme', next);
+    syncThemeColor(next);
     syncDisplayControls();
   }
 
@@ -1983,6 +2109,7 @@
     catalogSeq: 0, catalogTargets: [], catalogShown: 0, catalogVisibility: null,
     gotoStarting: false,
     trackingBusy: false, captureBusy: false,
+    reticule: null, reticuleBusy: false,
     cameraSeq: 0, cameraReadAppliedSeq: 0, cameraDeviceEpoch: 0, cameraContext: '',
     mountStatusSeq: 0, mountStatusAppliedSeq: 0,
     stopCoordinating: 0,
@@ -2098,7 +2225,7 @@
     const error = (mountOutcome && mountOutcome.error) || (jogOutcome && jogOutcome.error) || null;
     const code = error && error.code;
     if (code === 'mount_not_selected') return {key: '未选择底座'};
-    if (code === 'mount_not_allowed') return {key: '底座未允许'};
+    if (code === 'mount_not_allowed') return {key: '底座不可用'};
     if (code === 'timeout') return {key: '停止请求超时'};
     if (code === 'jog_stop_pending') return {key: '底座停止仍待确认'};
     const keys = {
@@ -2264,6 +2391,8 @@
     state.connected = false;
     state.token = '';
     state.captureBusy = false;
+    state.reticule = null;
+    state.reticuleBusy = false;
     state.solveJob = null;
     state.gotoJob = null;
     state.gotoStarting = false;
@@ -2274,6 +2403,7 @@
     $('login').hidden = false;
     $('loginError').hidden = false;
     $('loginError').textContent = t('认证失效或连接码错误，请重新输入。');
+    syncReticuleButton();
   }
 
   function setPill(id, text, kind) {
@@ -2308,6 +2438,7 @@
     $('captureBtn').disabled = !connected || !opened ||
       Boolean(state.camera && state.camera.capturing) ||
       Boolean(state.captureBusy) || mountBusy;
+    syncReticuleButton();
     renderLivePreview();
   }
 
@@ -2342,6 +2473,47 @@
       else if (status.active === false) $('annotateBtn').textContent = t('深空标注');
     }
     updateFeatureButtons();
+  }
+
+  function syncReticuleButton() {
+    const button = $('reticuleBtn');
+    if (!button) return;
+    const status = state.reticule;
+    const available = Boolean(status && status.available);
+    button.disabled = !state.connected || !available || state.reticuleBusy;
+    const active = Boolean(available && status.active === true);
+    button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    button.title = available ? t('切换 SharpCap 十字准线') : t('SharpCap 十字准线不可用');
+  }
+
+  function renderReticule(status) {
+    state.reticule = status || null;
+    syncReticuleButton();
+  }
+
+  async function toggleReticule() {
+    if (state.reticuleBusy) return;
+    if (!state.reticule || !state.reticule.available) {
+      toast(t('SharpCap 十字准线不可用'), 'bad');
+      return;
+    }
+    const enabled = state.reticule.active !== true;
+    state.reticuleBusy = true;
+    syncReticuleButton();
+    try {
+      const result = await cmd('sharpcap.reticule.set', {enabled: enabled}, 10000);
+      const status = (result && result.status) ? result.status : result;
+      if (status && typeof status === 'object') renderReticule(status);
+      toast(enabled ? t('已开启十字准线') : t('已关闭十字准线'), 'ok');
+    } catch (error) {
+      toast(t('十字准线切换失败：{message}', {message: error.message}), 'bad');
+      try {
+        renderReticule(await cmdRetryRead('sharpcap.reticule.status', {}, 1));
+      } catch (refreshError) {}
+    } finally {
+      state.reticuleBusy = false;
+      syncReticuleButton();
+    }
   }
 
   function boundsFor(control, fallbackMin, fallbackMax) {
@@ -3053,7 +3225,7 @@
     const pendingStop = Boolean((serverJog && serverJog.state === 'stop_pending') ||
       (state.jog && state.jog.state === 'stop_pending'));
     if (pendingStop) setPill('mountPill', t('停止待确认'), 'bad');
-    else if (!allowed) setPill('mountPill', t('底座未允许'), 'bad');
+    else if (!allowed) setPill('mountPill', t('底座不可用'), 'bad');
     else if (moving) setPill('mountPill', t('底座移动中'), 'warn');
     else setPill('mountPill', t('底座就绪'), 'ok');
     $('mountName').textContent = identity.mount_name || identity.driver_name || t('已选底座');
@@ -3066,7 +3238,7 @@
     renderMountSite(snapshot.site);
     $('mountNote').textContent = allowed
       ? ''
-      : (identity.reason || t('底座未允许'));
+      : (identity.reason || t('底座不可用'));
 
     const hasRates = state.rates.length > 0;
     document.querySelectorAll('.jog[data-axis]').forEach((button) => {
@@ -3222,7 +3394,7 @@
   async function startJog(axis, direction) {
     const mount = state.mount;
     if (!mount || !mount.selected || !mount.identity || !mount.identity.allowed) {
-      toast(t('底座不可移动：未选择或不在允许列表'), 'warn');
+      toast(t('底座不可移动：未选择或不是 ASCOM / ASCOM Alpaca 底座'), 'warn');
       return;
     }
     if (state.jog || state.jogStarting) {
@@ -3330,7 +3502,7 @@
     const m = snapshot.state || {};
     const identity = snapshot.identity || {};
     if (!identity.allowed || !m.can_set_tracking) {
-      toast(t('当前底座不允许或驱动不支持修改 Tracking'), 'bad');
+      toast(t('当前底座不是 ASCOM / ASCOM Alpaca 底座或驱动不支持修改 Tracking'), 'bad');
       return;
     }
     if (m.slewing || state.jog || state.jogStarting) {
@@ -3642,7 +3814,8 @@
       ['mount', cmdRetryRead('mount.status')],
       ['display', cmd('display.get')],
       ['rates', cmdRetryRead('mount.jog.rates')],
-      ['sharpcap', cmdRetryRead('sharpcap.annotation.status')]
+      ['sharpcap', cmdRetryRead('sharpcap.annotation.status')],
+      ['reticule', cmdRetryRead('sharpcap.reticule.status')]
     ];
     const results = await Promise.allSettled(jobs.map((job) => job[1]));
     const values = {};
@@ -3657,6 +3830,8 @@
     if (values.display && !values.display.error) renderDisplay(values.display);
     if (values.rates && !values.rates.error) renderRates(values.rates);
     if (values.sharpcap && !values.sharpcap.error) renderSharpcap(values.sharpcap);
+    if (values.reticule && !values.reticule.error) renderReticule(values.reticule);
+    else if (!state.reticule) renderReticule({available: false, active: false});
     renderDiag(values);
     return values;
   }
@@ -3673,10 +3848,11 @@
         applyMountStatus(mount, mountMeta);
         if (state.pollTick % 3 === 0) {
           const cameraMeta = cameraRequestMeta();
-          const [camera, display, sharpcap] = await Promise.allSettled([
+          const [camera, display, sharpcap, reticule] = await Promise.allSettled([
             cmdRetryRead('camera.get', {}, 1),
             cmd('display.get', {}, 8000),
-            cmdRetryRead('sharpcap.annotation.status', {}, 1)
+            cmdRetryRead('sharpcap.annotation.status', {}, 1),
+            cmdRetryRead('sharpcap.reticule.status', {}, 1)
           ]);
           if (camera.status === 'fulfilled') {
             renderCamera(camera.value, {
@@ -3687,6 +3863,7 @@
           }
           if (display.status === 'fulfilled') renderDisplay(display.value);
           if (sharpcap.status === 'fulfilled') renderSharpcap(sharpcap.value);
+          if (reticule.status === 'fulfilled') renderReticule(reticule.value);
         }
       } catch (error) {
         // A single failed poll is not a disconnect; authLost handles 401.
@@ -4114,6 +4291,7 @@
     if (direct) input.value = '';
     input.placeholder = direct ? t('直接选择列表') : t('搜索 M42');
     $('catalogSearchBtn').textContent = direct ? t('刷新列表') : t('搜索');
+    $('catalogSearchBtn').classList.toggle('subtle', direct);
   }
 
   function targetAltitudeBlocked(target) {
@@ -4769,7 +4947,31 @@
     finishParamEditor('Gain', true);
   }
 
+  function isNativeTextTarget(target) {
+    const el = target && target.nodeType === 1 ? target : (target && target.parentElement);
+    return Boolean(el && el.closest &&
+      el.closest('input, textarea, select, [contenteditable="true"], #diagText'));
+  }
+
+  function bindTouchGuards() {
+    // Keep long-press callouts, text selection and image dragging off the
+    // control chrome; keep native menus/selection for inputs and diagnostics.
+    document.addEventListener('contextmenu', (event) => {
+      if (isNativeTextTarget(event.target)) return;
+      event.preventDefault();
+    });
+    document.addEventListener('selectstart', (event) => {
+      if (isNativeTextTarget(event.target)) return;
+      event.preventDefault();
+    });
+    document.addEventListener('dragstart', (event) => {
+      if (isNativeTextTarget(event.target)) return;
+      event.preventDefault();
+    });
+  }
+
   function bindUi() {
+    bindTouchGuards();
     $('connectBtn').addEventListener('click', connect);
     $('tokenInput').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') connect();
@@ -4938,6 +5140,7 @@
     $('catalogMore').addEventListener('click', appendCatalogResults);
     $('solveBtn').addEventListener('click', () => { runSolve(); });
     $('annotateBtn').addEventListener('click', () => { annotate(); });
+    $('reticuleBtn').addEventListener('click', () => { toggleReticule(); });
     $('solveSyncBtn').addEventListener('click', () => { solveAndSync(); });
     $('gotoSelected').addEventListener('click', () => { gotoSelectedTarget(); });
     $('livePreviewStart').addEventListener('click', () => { startLivePreview(); });

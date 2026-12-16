@@ -20,14 +20,15 @@
 
 TouchUI for SharpCap 是一个独立、非官方的 SharpCap 触控伴随界面。SharpCap 仍在你的 Windows 电脑上负责相机、实时画面和图像采集；TouchUI 提供大按钮的浏览器控制台和 Windows 启动器，让你在触控屏、平板或手机上都能顺手操作，并支持适合暗夜观测的红色夜视模式。
 
-> **预览状态。** TouchUI for SharpCap 目前是早期候选预览版。自动测试和初步 Windows 验证已通过，但真实星空、真实底座、相机长时间运行、实体 iPhone Safari 以及最终安装包的现场验收仍在进行。详细状态见[发布评审记录](docs/RELEASE_REVIEW.md)。
+> **预览状态。** TouchUI for SharpCap 目前是早期候选预览版。自动测试和初步 Windows 验证已通过，并已在 **iOptron HAE 29C EC 底座（AA 模式）** 上测试通过（相机仍使用 **Sky Simulator** 模拟）；真实星空与光学系统、更多底座型号与模式、相机长时间运行、实体 iPhone Safari 以及最终安装包的现场验收仍在进行。详细状态见[发布评审记录](docs/RELEASE_REVIEW.md)。
 
 ## 我能做什么？
 
 | | |
 |---|---|
 | 📷 **相机** | 调整曝光、增益和受支持的相机设置 |
-| 🔭 **底座** | 按住移动 / 松开停止的方向键、停止按钮、Tracking 以及受支持底座的 GoTo / Sync 控制 |
+| 🔭 **底座** | 按住移动 / 松开停止的方向键、停止按钮、Tracking 以及已连接 ASCOM / ASCOM Alpaca 底座的 GoTo / Sync 控制 |
+| 🎯 **十字准线** | 在底座卡片角落一键开关 SharpCap 原生 `Alternative Crosshair` 准线，不发送相机、底座移动或 Tracking 命令 |
 | 🌌 **目标** | 离线浏览 Messier、OpenNGC 深空、Bright Star Catalog 亮星和 SharpCap 太阳系目标；有站点数据时按 30° 高度角门限筛选 |
 | 🖼️ **预览** | 可选的低频只读预览，默认关闭；标签页隐藏、页面关闭或断网时自动停止 |
 | 💾 **拍摄** | 通过 SharpCap 自身的保存路径，把当前画面保存到电脑 |
@@ -54,7 +55,7 @@ TouchUI for SharpCap 是一个独立、非官方的 SharpCap 触控伴随界面�
 - SharpCap 4.1（64 位），并已启用脚本功能
 - 现代浏览器：Edge、Chrome 或 Safari
 
-**目前已验证：** 自动测试和初步 Windows 检查、SharpCap Test Camera、ZWO ASI585MC 桌面检查，以及 ASCOM OmniSim 模拟底座。**仍在现场验收：** 真实星空与光学系统、真实 iOptron 底座、相机长时间运行、实体 iPhone Safari 以及最终 Windows 安装包。TouchUI 不会自动修改底座的 Tracking、GoTo、Sync 或移动状态。
+**目前已验证：** 自动测试和初步 Windows 检查、SharpCap Test Camera、ZWO ASI585MC 桌面检查、ASCOM OmniSim 模拟底座，以及 **iOptron HAE 29C EC 底座（AA 模式）**（相机使用 **Sky Simulator** 模拟）。**仍在现场验收：** 真实星空与光学系统、其他 iOptron 型号/连接模式/固件及长时间运行或断开等边界、相机长时间运行、实体 iPhone Safari 以及最终 Windows 安装包。TouchUI 不会自动修改底座的 Tracking、GoTo、Sync 或移动状态。
 
 完整列表与已知限制见[兼容性](docs/COMPATIBILITY.md)。
 

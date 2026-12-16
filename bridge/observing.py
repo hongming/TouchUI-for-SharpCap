@@ -25,7 +25,7 @@ from bridge.sharpcap_control import describe_type
 
 PREVIEW_TRIAL_BUDGET = 0
 PREVIEW_TRIAL_CAMERA = None
-ADAPTER_BUILD = 'sharpcap-features-20261216e'
+ADAPTER_BUILD = 'sharpcap-features-20261216f'
 STILL_MAX_BYTES = 12 * 1024 * 1024
 
 _DRAWING_TYPES = None
@@ -482,10 +482,10 @@ class ObservingExtension(object):
     def _mount_calibration_binding(self):
         snapshot = read_mount_snapshot(self.application)
         if not snapshot.get('selected'):
-            raise BridgeError('mount_not_selected', 'Select the verified simulator mount before calibrating')
+            raise BridgeError('mount_not_selected', 'Select a connected ASCOM / ASCOM Alpaca mount before calibrating')
         identity = snapshot.get('identity') or {}
         if not identity.get('allowed'):
-            raise BridgeError('mount_not_allowed', identity.get('reason') or 'Mount is not allowlisted')
+            raise BridgeError('mount_not_allowed', identity.get('reason') or 'Mount is not an ASCOM / ASCOM Alpaca mount')
         state = snapshot.get('state') or {}
         if state.get('slewing'):
             raise BridgeError('mount_slewing', 'Do not calibrate while the mount is slewing')

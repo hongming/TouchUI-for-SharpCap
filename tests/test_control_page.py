@@ -99,8 +99,8 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn('<button id="annotateBtn" class="btn primary"', features)
         self.assertLess(features.index('id="annotateBtn"'),
                         features.index('id="solveBtn"'))
-        self.assertLess(self.text.index('class="card area-catalog"'),
-                        self.text.index('class="card area-features"'))
+        self.assertLess(self.text.index('class="card area-features"'),
+                        self.text.index('class="card area-catalog"'))
 
     def test_sticky_header_keeps_capture_and_stop_visible(self):
         top_start = self.text.index('  .top {')
@@ -140,6 +140,8 @@ class ControlPageContractTests(unittest.TestCase):
                        "cmd('sharpcap.annotation.start'",
                        "cmd('sharpcap.annotation.stop'",
                        "cmd('sharpcap.annotation.status'",
+                       "cmdRetryRead('sharpcap.reticule.status'",
+                       "cmd('sharpcap.reticule.set'",
                        "cmd('mount.goto'", "cmd('mount.sync'",
                        "cmd('mount.tracking.set'", "cmd('camera.save_viewed'",
                        "cmd('live_preview.start'", "cmd('live_preview.stop'"):
@@ -324,8 +326,17 @@ class ControlPageContractTests(unittest.TestCase):
                      'area-features', 'area-display', 'area-binning', 'area-diag'):
             self.assertIn('.' + area + ' {', self.text)
         self.assertIn('<details class="card area-binning fold-card">', self.text)
-        self.assertLess(self.text.index('class="card area-camera"'),
-                        self.text.index('class="card area-binning fold-card"'))
+        camera = self.text.index('class="card area-camera"')
+        features = self.text.index('class="card area-features"')
+        binning = self.text.index('class="card area-binning fold-card"')
+        feature_column = self.text.index('<div class="column col-feature">')
+        self.assertLess(camera, features)
+        self.assertLess(features, binning)
+        self.assertLess(features, feature_column)
+        self.assertIn('.area-features { order: 4; grid-column: 1 / -1; }', self.text)
+        self.assertIn('.area-catalog { order: 5; grid-column: 1 / -1; }', self.text)
+        self.assertIn('.area-features { order: 4; }', self.text)
+        self.assertIn('.area-catalog { order: 5; }', self.text)
         self.assertIn('@media (max-width: 599px)', self.text)
         self.assertIn('.layout { display: flex; flex-direction: column;', self.text)
         self.assertIn('.stretch-grid { grid-template-columns: 1fr; }', self.text)
@@ -337,6 +348,66 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn("setPill('connPill', t('网络断开'), 'bad')", self.text)
         self.assertIn('.status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap;', self.text)
         self.assertIn("$('cameraName').title = $('cameraName').textContent;", self.text)
+
+    def test_long_press_menus_and_selection_suppressed_outside_inputs(self):
+        body_start = self.text.index('  body {')
+        body_css = self.text[body_start:self.text.index('  img { -webkit-user-drag: none; }', body_start)]
+        self.assertIn('-webkit-touch-callout: none;', body_css)
+        self.assertIn('-webkit-user-select: none;', body_css)
+        self.assertIn('user-select: none;', body_css)
+        guard_css = self.text[self.text.index('  input, textarea, select, [contenteditable="true"], #diagText {'):
+                              self.text.index('  img { -webkit-user-drag: none; }')]
+        for needle in ('input, textarea, select, [contenteditable="true"], #diagText',
+                       '-webkit-touch-callout: default;',
+                       '-webkit-user-select: text;',
+                       'user-select: text;'):
+            self.assertIn(needle, guard_css)
+        guard_js = self.text[self.text.index('  function isNativeTextTarget(target) {'):
+                             self.text.index('  function bindUi() {')]
+        for needle in ("document.addEventListener('contextmenu'",
+                       "document.addEventListener('selectstart'",
+                       "document.addEventListener('dragstart'",
+                       "el.closest('input, textarea, select, [contenteditable=\"true\"], #diagText')",
+                       'event.preventDefault();'):
+            self.assertIn(needle, guard_js)
+        self.assertIn('bindTouchGuards();', self.text[self.text.index('  function bindUi() {'):])
+
+    def test_wider_theme_aware_scrollbars(self):
+        for needle in ('--scrollbar-size: 18px;',
+                       '--scrollbar-track: #0c1520;',
+                       '--scrollbar-thumb-hover: #617b99;',
+                       '--scrollbar-track: #dfe9f3;',
+                       '--scrollbar-track: #120303;',
+                       ':root[data-glove="true"] { --scrollbar-size: 22px; }',
+                       'html::-webkit-scrollbar,',
+                       '.results.direct-list::-webkit-scrollbar,',
+                       'details.diag pre::-webkit-scrollbar,',
+                       '.display-panel::-webkit-scrollbar',
+                       'width: var(--scrollbar-size);',
+                       'background: var(--scrollbar-thumb);',
+                       'background: var(--scrollbar-thumb-hover);',
+                       'background: var(--scrollbar-thumb-active);',
+                       'scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);',
+                       'scrollbar-width: auto;'):
+            self.assertIn(needle, self.text)
+
+    def test_overscroll_and_theme_color_metadata(self):
+        self.assertIn('<meta name="theme-color" content="#070b12">', self.text)
+        self.assertIn('html, body { min-height: 100%; overscroll-behavior: contain; }', self.text)
+        self.assertIn("const THEME_COLORS = { dark: '#070b12', light: '#eef4fa', red: '#030000' };",
+                      self.text)
+        self.assertIn("document.querySelector('meta[name=\"theme-color\"]')", self.text)
+        self.assertIn("meta.setAttribute('content', THEME_COLORS[normalizeTheme(theme)]);",
+                      self.text)
+        theme_fn = self.text[self.text.index('  function applyTheme(theme) {'):
+                             self.text.index('  function setTheme(theme) {')]
+        self.assertIn('const next = normalizeTheme(theme);', theme_fn)
+        self.assertIn("document.documentElement.setAttribute('data-theme', next);", theme_fn)
+        self.assertIn('syncThemeColor(next);', theme_fn)
+        bootstrap = self.text[self.text.index('<script>'):
+                               self.text.index("var storedBrightness")]
+        self.assertIn("theme === 'red' ? '#030000'", bootstrap)
+        self.assertIn("theme === 'light' ? '#eef4fa' : '#070b12'", bootstrap)
 
     def test_jog_pointer_ownership_and_slip_out_stop(self):
         start = self.text.index("document.querySelectorAll('.jog[data-axis]')")
@@ -398,6 +469,20 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn('state.gotoStarting = false;', goto)
         self.assertNotIn('window.confirm', goto)
         self.assertLess(goto.index('mountState.tracking'), goto.index("cmd('mount.goto'"))
+
+    def test_target_actions_keep_goto_left_and_above_results(self):
+        start = self.text.index('<section class="card area-catalog">')
+        end = self.text.index('</section>', start)
+        card = self.text[start:end]
+        self.assertIn('<div class="target-actions">', card)
+        self.assertLess(card.index('id="gotoSelected"'), card.index('id="catalogSearchBtn"'))
+        self.assertLess(card.index('id="catalogSearchBtn"'), card.index('id="catalogResults"'))
+        self.assertLess(card.index('id="catalogResults"'), card.index('id="targetInfo"'))
+        self.assertIn('.target-actions { display: flex; align-items: stretch;', self.text)
+        self.assertIn('.target-actions #gotoSelected { flex: 1 1 auto; min-width: 0; }', self.text)
+        self.assertIn('.target-actions #catalogSearchBtn { flex: 0 0 auto;', self.text)
+        self.assertIn('.target-actions .btn.subtle {', self.text)
+        self.assertIn("$('catalogSearchBtn').classList.toggle('subtle', direct);", self.text)
 
     def test_goto_surfaces_altitude_preflight_errors(self):
         start = self.text.index('async function gotoSelectedTarget()')
@@ -495,6 +580,37 @@ class ControlPageContractTests(unittest.TestCase):
                            self.text.index('function renderMount(')]
         self.assertIn('m.can_set_tracking', render)
         self.assertIn('state.trackingBusy', render)
+
+    def test_mount_corner_has_crosshair_state_button(self):
+        mount_start = self.text.index('<section class="card area-mount">')
+        mount_end = self.text.index('</section>', mount_start)
+        mount = self.text[mount_start:mount_end]
+        heading_end = mount.index('</h2>') + len('</h2>')
+        heading = mount[:heading_end]
+        self.assertEqual(heading.count('id="reticuleBtn"'), 1)
+        self.assertIn('<button id="reticuleBtn" class="reticule-btn" type="button" '
+                      'aria-pressed="false"', heading)
+        self.assertIn('disabled>十字准线</button>', heading)
+        self.assertEqual(self.text.count('id="reticuleBtn"'), 1)
+        self.assertNotIn('Alternative Crosshair', self.text)
+        self.assertNotIn('Single Crosshair', self.text)
+        self.assertIn('.reticule-btn {', self.text)
+        self.assertIn('.reticule-btn[aria-pressed="true"]', self.text)
+        self.assertIn('.reticule-btn:disabled', self.text)
+        start = self.text.index('async function toggleReticule()')
+        end = self.text.index('function boundsFor(', start)
+        block = self.text[start:end]
+        self.assertIn("cmd('sharpcap.reticule.set'", block)
+        self.assertIn('{enabled: enabled}', block)
+        self.assertIn('state.reticule.active !== true', block)
+        self.assertIn('state.reticule.available', block)
+        self.assertNotIn("cmd('mount.", block)
+        self.assertNotIn("cmd('camera.", block)
+        sync = self.text[self.text.index('function syncReticuleButton()'):
+                         self.text.index('function renderReticule(', 0)]
+        self.assertIn("button.setAttribute('aria-pressed'", sync)
+        self.assertIn('!available || state.reticuleBusy', sync)
+        self.assertIn("$('reticuleBtn').addEventListener('click', () => { toggleReticule(); })", self.text)
 
     def test_annotation_refreshes_solve_before_native_trigger(self):
         start = self.text.index('async function annotate()')

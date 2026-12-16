@@ -2,7 +2,7 @@
 
 This guide takes you from a clean Windows computer to a working TouchUI for SharpCap console. TouchUI is a companion to SharpCap: SharpCap keeps control of the camera and image capture, while TouchUI provides a touch-friendly browser console and a Windows launcher.
 
-> **Preview status.** A Windows installer is planned after final validation but is not yet published on GitHub Releases. Until then, use the **Run from source** section below. Real-sky, real-mount, long-run camera, physical iPhone Safari and final installer validation are still in progress; see [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
+> **Preview status.** A Windows installer is planned after final validation but is not yet published on GitHub Releases. Until then, use the **Run from source** section below. Current checks pass on an iOptron HAE 29C EC mount in AA mode with a Sky Simulator camera; real-sky/optics, broader mount coverage, long-run camera, physical iPhone Safari and final installer validation are still in progress. See [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
 
 ## Requirements
 
@@ -60,7 +60,8 @@ SharpCap does not automatically select a camera or connect a mount. Choose your 
 ## First look around the console
 
 - **Camera:** adjust Exposure and Gain, Binning and supported format controls. Writes are verified by readback where supported.
-- **Mount:** use the directional pad (hold to move, release to stop), the dedicated stop buttons, Tracking, and GoTo/Sync for supported mounts. GoTo checks the 30° altitude gate when site data is available. TouchUI never changes Tracking automatically, and manual movement is restricted to validated drivers.
+- **Mount:** use the directional pad (hold to move, release to stop), the dedicated stop buttons, Tracking, and GoTo/Sync for connected ASCOM or ASCOM Alpaca mounts that expose the required capabilities. GoTo checks the 30° altitude gate when site data is available. TouchUI never changes Tracking automatically, and non-ASCOM/native or unsupported mounts are refused.
+- **Crosshair:** use the **Crosshair** button in the corner of the Mount card to toggle SharpCap's native `Alternative Crosshair` overlay on or off. The button reads the current SharpCap reticule state and sends no camera, mount movement or Tracking commands.
 - **Targets:** choose a catalog kind or search by name. Offline catalogs include Messier, OpenNGC deep-sky objects, Bright Star Catalog stars and SharpCap solar-system objects. Targets below 30° or unavailable without site data are disabled.
 - **Live preview:** optional and off by default. Open the card, click **Start preview**, and stop it manually or let it stop when the tab is hidden, the page is closed, or the network drops. Preview is read-only, low-rate and bounded; it does not save frames.
 - **Capture:** click **Capture** in the console header to call SharpCap's native **SaveAsViewed** path. The photo is saved on your computer in the folder SharpCap is configured to use.

@@ -82,9 +82,15 @@ Uncheck **Allow devices on the same LAN** in the launcher. Owned services restar
 
 Read the notice and check the mount physically before issuing another move. The console keeps retrying stop confirmation where safe and reports pending/unconfirmed states instead of claiming success. Disconnecting or losing the network while moving may leave a stop obligation; reconnect and stop again, or use the mount's own controller.
 
+### Crosshair button is disabled or does nothing
+
+- The button needs SharpCap 4.1 with its public `Reticules` collection and both `Alternative Crosshair` and `No Reticule` modes available.
+- If you updated TouchUI while SharpCap or the local service was already running, restart the Gateway and reload `scripts\sharpcap_start.py` in SharpCap so the new commands are in both command allowlists.
+- The button only changes SharpCap's overlay. It never moves the mount or changes Tracking; if the overlay disappears, check SharpCap's own reticule display.
+
 ### Manual movement is disabled
 
-Manual direction-pad movement is restricted to validated mount drivers. Unsupported drivers are refused rather than sending unverified movement commands.
+Manual direction-pad movement requires a connected ASCOM or ASCOM Alpaca mount whose driver supports the requested capability (for example `MoveAxis` for jog). Non-ASCOM/native mount types, disconnected mounts and unsupported capabilities are refused rather than sending unverified movement commands.
 
 ## Preview and capture
 

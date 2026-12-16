@@ -18,14 +18,15 @@ English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 TouchUI for SharpCap is an independent, unofficial companion interface for SharpCap. SharpCap still runs on your Windows computer and handles the camera, live view and image capture. TouchUI adds a large-button browser console and a Windows launcher so you can operate comfortably from a touchscreen, tablet or phone — including in the dark with a red night-vision mode.
 
-> **Preview status.** TouchUI for SharpCap is an early preview candidate. Automated tests and initial Windows checks are passing, while real-sky, real-mount, long camera runs, physical iPhone Safari and final installer validation are still in progress. See the [Release review](docs/RELEASE_REVIEW.md) for current status.
+> **Preview status.** TouchUI for SharpCap is an early preview candidate. Automated tests and initial Windows checks are passing, including the **iOptron HAE 29C EC mount in AA mode** with a simulated **Sky Simulator** camera. Real-sky/optics, broader mount coverage, long camera runs, physical iPhone Safari and final installer validation are still in progress. See the [Release review](docs/RELEASE_REVIEW.md) for current status.
 
 ## What can I do?
 
 | | |
 |---|---|
 | 📷 **Camera** | Adjust exposure, gain and supported camera settings |
-| 🔭 **Mount** | Hold-to-move directional pad, stop button, Tracking and GoTo/Sync controls for supported mounts |
+| 🔭 **Mount** | Hold-to-move directional pad, stop button, Tracking and GoTo/Sync controls for connected ASCOM / ASCOM Alpaca mounts |
+| 🎯 **Crosshair** | Toggle SharpCap's native `Alternative Crosshair` overlay from the Mount card corner; never sends camera, mount or Tracking commands |
 | 🌌 **Targets** | Browse offline Messier, OpenNGC deep-sky, Bright Star Catalog and SharpCap solar-system targets, with a 30° altitude gate when site data is available |
 | 🖼️ **Preview** | Optional low-rate read-only preview, off by default and stopped automatically when hidden, closed or offline |
 | 💾 **Capture** | Save the current SharpCap view to your computer using SharpCap's own save path |
@@ -52,7 +53,7 @@ The Control console on desktop (simulated camera and mount):
 - SharpCap 4.1, 64-bit, with scripting enabled
 - A modern browser: Edge, Chrome or Safari
 
-**Tested so far:** automated and initial Windows checks, SharpCap Test Camera, ZWO ASI585MC desktop checks and an ASCOM OmniSim simulated mount. **Still being field-validated:** real sky and optics, real iOptron mounts, long camera runs, physical iPhone Safari and the final Windows installer. TouchUI never changes mount Tracking, GoTo, Sync or movement on its own.
+**Tested so far:** automated and initial Windows checks, SharpCap Test Camera, ZWO ASI585MC desktop checks, an ASCOM OmniSim simulated mount, and an **iOptron HAE 29C EC mount in AA mode** (with a **Sky Simulator** simulated camera). **Still being field-validated:** real sky and optics, other iOptron models/connection modes/firmware and long-session or disconnect edge cases, long camera runs, physical iPhone Safari and the final Windows installer. TouchUI never changes mount Tracking, GoTo, Sync or movement on its own.
 
 See [Compatibility](docs/COMPATIBILITY.md) for the full list and known limits.
 

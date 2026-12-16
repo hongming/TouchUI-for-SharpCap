@@ -51,7 +51,7 @@ Please report security issues privately to the project maintainer rather than po
 
 - GoTo and Sync require explicit operator action; GoTo checks the 30° altitude gate when site and star-time data are available and blocks targets when site data is unavailable.
 - TouchUI never changes Tracking, GoTo, Sync, Unpark or starts movement automatically.
-- Manual direction-pad movement is restricted to validated driver allowlists; stop controls remain available in the sticky console header and mount card.
+- Connected ASCOM and ASCOM Alpaca mounts are supported by default without vendor allowlists; non-ASCOM/native mounts, disconnected devices and unsupported capabilities are refused. Stop controls remain available in the sticky console header and mount card.
 - Stop feedback distinguishes confirmed stops from pending or unconfirmed states. Do not assume motion stopped until confirmed; check the mount physically when a stop is unconfirmed.
 - SharpCap is never force-closed or injected with a script while running; the launcher only uses SharpCap's documented `/runscript` startup option when launching it.
 - Credentials and user data under `%LOCALAPPDATA%\PocketHC` survive uninstall; the installer is per-user and does not request administrator rights.

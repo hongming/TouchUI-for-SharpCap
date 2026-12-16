@@ -48,11 +48,49 @@ class Provider(object):
         return 'M42 solved'
 
 
+class ReticuleItem(object):
+    def __init__(self, name):
+        self.Name = name
+
+
+class Reticules(object):
+    def __init__(self, names=('No Reticule', 'Circle', 'Alternative Crosshair',
+                              'Single Crosshair'), selected='Circle'):
+        self.items = [ReticuleItem(name) for name in names]
+        self.Count = len(self.items)
+        self._selected = self.by_name(selected)
+        self.IsVisible = self._selected.Name != 'No Reticule'
+
+    def by_name(self, name):
+        for item in self.items:
+            if item.Name == name:
+                return item
+        return None
+
+    def __getitem__(self, index):
+        return self.items[index]
+
+    @property
+    def SelectedReticule(self):
+        return self._selected
+
+    @SelectedReticule.setter
+    def SelectedReticule(self, item):
+        if self.allow_select is False:
+            return
+        self._selected = item
+        self.IsVisible = item.Name != 'No Reticule'
+
+
 class Application(object):
     def __init__(self):
         self.SelectedCamera = object()
         self.DeepSkyAnnotation = Annotation()
         self.PixelPositionProvider = Provider()
+        self.Reticules = Reticules()
+        # Fakes mirror SharpCap's public reticule collection so the controller
+        # can be tested without touching SharpCap or any mount.
+        self.Reticules.allow_select = True
 
 
 class SharpCapFeatureTests(unittest.TestCase):
@@ -127,6 +165,89 @@ class SharpCapFeatureTests(unittest.TestCase):
         with self.assertRaises(BridgeError) as caught:
             controller.start({'mode': 'sideways'})
         self.assertEqual(caught.exception.code, 'invalid_params')
+
+    def test_reticule_status_reads_without_changing_selection(self):
+        controller, app = self.controller()
+        status = controller.reticule_status({})
+        self.assertTrue(status['available'])
+        self.assertFalse(status['active'])
+        self.assertEqual(status['selected'], 'Circle')
+        self.assertTrue(status['visible'])
+        self.assertTrue(status['crosshair_available'])
+        self.assertTrue(status['no_reticule_available'])
+        self.assertEqual(app.Reticules.SelectedReticule.Name, 'Circle')
+        self.assertFalse(hasattr(app, 'Mounts'))
+
+    def test_reticule_toggle_enables_alternative_crosshair_and_restores_no_reticule(self):
+        controller, app = self.controller()
+        enabled = controller.reticule_set({'enabled': True})
+        self.assertTrue(enabled['active'])
+        self.assertEqual(enabled['selected'], 'Alternative Crosshair')
+        self.assertTrue(enabled['visible'])
+        self.assertEqual(app.Reticules.SelectedReticule.Name, 'Alternative Crosshair')
+        self.assertFalse(hasattr(app, 'Mounts'))
+
+        disabled = controller.reticule_set({'enabled': False})
+        self.assertFalse(disabled['active'])
+        self.assertEqual(disabled['selected'], 'No Reticule')
+        self.assertFalse(disabled['visible'])
+        self.assertEqual(app.Reticules.SelectedReticule.Name, 'No Reticule')
+        self.assertFalse(hasattr(app, 'Mounts'))
+
+    def test_reticule_status_reports_active_only_for_visible_alternative_crosshair(self):
+        controller, app = self.controller()
+        app.Reticules.SelectedReticule = app.Reticules.by_name('Single Crosshair')
+        self.assertFalse(controller.reticule_status({})['active'])
+        app.Reticules.SelectedReticule = app.Reticules.by_name('Alternative Crosshair')
+        self.assertTrue(controller.reticule_status({})['active'])
+        app.Reticules.IsVisible = False
+        self.assertFalse(controller.reticule_status({})['active'])
+
+    def test_reticule_set_rejects_bad_parameters(self):
+        controller, app = self.controller()
+        for params in ({}, {'enabled': 1}, {'enabled': 'true'},
+                       {'enabled': True, 'mode': 'Alternative Crosshair'}):
+            with self.assertRaises(BridgeError) as caught:
+                controller.reticule_set(params)
+            self.assertEqual(caught.exception.code, 'invalid_params', params)
+        with self.assertRaises(BridgeError) as caught:
+            controller.reticule_status({'enabled': True})
+        self.assertEqual(caught.exception.code, 'invalid_params')
+        self.assertEqual(app.Reticules.SelectedReticule.Name, 'Circle')
+
+    def test_reticule_commands_report_unavailable_without_reticules(self):
+        app = Application()
+        app.Reticules = None
+        controller, _ = self.controller(app)
+        status = controller.reticule_status({})
+        self.assertFalse(status['available'])
+        self.assertFalse(status['active'])
+        with self.assertRaises(BridgeError) as caught:
+            controller.reticule_set({'enabled': True})
+        self.assertEqual(caught.exception.code, 'unsupported')
+
+    def test_reticule_set_requires_both_alternative_crosshair_and_no_reticule(self):
+        for names, selected, enabled in (
+                (('Circle', 'Single Crosshair'), 'Circle', False),
+                (('Alternative Crosshair',), 'Alternative Crosshair', False),
+                (('No Reticule',), 'No Reticule', True)):
+            app = Application()
+            app.Reticules = Reticules(names=names, selected=selected)
+            app.Reticules.allow_select = True
+            controller, _ = self.controller(app)
+            self.assertFalse(controller.reticule_status({})['available'])
+            with self.assertRaises(BridgeError) as caught:
+                controller.reticule_set({'enabled': enabled})
+            self.assertEqual(caught.exception.code, 'unsupported')
+            self.assertEqual(app.Reticules.SelectedReticule.Name, selected)
+
+    def test_reticule_set_verifies_sharpcap_actually_switched(self):
+        controller, app = self.controller()
+        app.Reticules.allow_select = False
+        with self.assertRaises(BridgeError) as caught:
+            controller.reticule_set({'enabled': True})
+        self.assertEqual(caught.exception.code, 'reticule_failed')
+        self.assertEqual(app.Reticules.SelectedReticule.Name, 'Circle')
 
 
 if __name__ == '__main__':

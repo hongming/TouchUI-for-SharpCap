@@ -1,8 +1,12 @@
-"""Bounded simulator-only mount control with asynchronous task state.
+"""Bounded ASCOM/ASCOM Alpaca mount control with asynchronous task state.
 
-This module deliberately has no .NET imports at module scope so its guard and
-task logic can be unit-tested on CPython.  SharpCap/.NET objects are touched
-only inside callbacks supplied by SharpCapAdapter.invoke.
+Connected ASCOM and ASCOM Alpaca mounts are supported by default.  Known
+drivers retain exact-match jog convention overrides; other connected ASCOM /
+ASCOM Alpaca drivers use the standard SharpCap/ASCOM defaults.  Non-ASCOM
+mounts, disconnected mounts and unsupported capabilities are refused.  This
+module deliberately has no .NET imports at module scope so its guard and task
+logic can be unit-tested on CPython.  SharpCap/.NET objects are touched only
+inside callbacks supplied by SharpCapAdapter.invoke.
 """
 import math
 import threading
@@ -13,10 +17,12 @@ from bridge.core import BridgeError
 
 TERMINAL = ('succeeded', 'failed', 'cancelled')
 GOTO_MIN_ALTITUDE_DEG = 30.0
+SIDEREAL_RATE_DEG_PER_SECOND = 0.004178074623790057
 
-# Explicit driver identity, not a substring match on a display name.  The
-# current ASCOM OmniSim/Alpaca telescope simulator reports this exact tuple.
-SIMULATOR_DRIVERS = (
+# Exact-match overrides for drivers with directly measured MoveAxis quirks.
+# These are not an allowlist: any other connected ASCOM / ASCOM Alpaca mount
+# uses GENERIC_ASCOM_PROFILE below.
+KNOWN_DRIVER_OVERRIDES = (
     {
         'key': 'omnisim',
         'name': 'Alpaca Telescope Simulator',
@@ -42,9 +48,21 @@ SIMULATOR_DRIVERS = (
         # multiple even for this Alpaca proxy: command 3.0 produced a measured
         # 0.01256 deg/s (3 x 0.004178).  Convert the UI's deg/s rate to that
         # unit; verified again with a bounded move before acceptance.
-        'jog_rate_scale': 1.0 / 0.004178074623790057,
+        'jog_rate_scale': 1.0 / SIDEREAL_RATE_DEG_PER_SECOND,
     },
 )
+
+# Default profile for connected ASCOM / ASCOM Alpaca drivers that do not need
+# one of the measured overrides above.  ASCOM MoveAxis rates are expressed in
+# degrees/second and positive axes match the verified -1 UI convention through
+# SharpCap's MountProxy; keep this profile explicit so UI direction and units
+# stay consistent.
+GENERIC_ASCOM_PROFILE = {
+    'key': 'ascom',
+    'jog_axis_sign': -1.0,
+    'jog_rate_mode': 'degrees_per_second',
+    'jog_rate_scale': 1.0 / SIDEREAL_RATE_DEG_PER_SECOND,
+}
 
 
 def _text(obj, name):
@@ -149,7 +167,7 @@ def mount_identity(mount):
         'jog_rate_mode': None,
         'jog_rate_scale': 1.0,
         'allowed': False,
-        'reason': 'No simulator driver identity',
+        'reason': 'No ASCOM/ASCOM Alpaca mount interface',
     }
     if ascom is not None:
         try:
@@ -164,20 +182,24 @@ def mount_identity(mount):
             'driver_version': _text(ascom, 'DriverVersion'),
             'connected': _flag(ascom, 'Connected'),
         })
-        for driver in SIMULATOR_DRIVERS:
+        matched = None
+        for driver in KNOWN_DRIVER_OVERRIDES:
             if (identity['driver_name'] == driver['name'] and
                     identity['driver_description'] == driver['description'] and
-                    (identity['driver_info'] or '').startswith(driver['driver_prefix']) and
-                    (identity['connected'] or identity['sharpcap_connected'])):
-                identity['allowed'] = True
-                identity['driver_key'] = driver.get('key')
-                identity['jog_axis_sign'] = float(driver.get('jog_axis_sign', 1.0))
-                identity['jog_rate_mode'] = driver.get('jog_rate_mode', 'sidereal_multiple')
-                identity['jog_rate_scale'] = float(driver.get('jog_rate_scale', 1.0))
-                identity['reason'] = 'Explicit simulator driver identity matched'
+                    (identity['driver_info'] or '').startswith(driver['driver_prefix'])):
+                matched = driver
                 break
-        if not identity['allowed']:
-            identity['reason'] = 'Connected ASCOM driver is not in the simulator allowlist'
+        if identity['connected'] or identity['sharpcap_connected']:
+            profile = matched or GENERIC_ASCOM_PROFILE
+            identity['allowed'] = True
+            identity['driver_key'] = profile.get('key')
+            identity['jog_axis_sign'] = float(profile.get('jog_axis_sign', -1.0))
+            identity['jog_rate_mode'] = profile.get('jog_rate_mode', 'degrees_per_second')
+            identity['jog_rate_scale'] = float(profile.get('jog_rate_scale', 1.0))
+            identity['reason'] = ('Explicit simulator driver identity matched' if matched
+                                  else 'Connected ASCOM/ASCOM Alpaca mount')
+        else:
+            identity['reason'] = 'ASCOM/ASCOM Alpaca mount is not connected'
     return identity
 
 
@@ -535,7 +557,7 @@ def _rate_multiplier(rate, index):
         pass
     value = _rate_value(rate)
     if value is not None and value > 0:
-        return value / 0.004178074623790057
+        return value / SIDEREAL_RATE_DEG_PER_SECOND
     return float(index + 1)
 
 
@@ -543,9 +565,10 @@ def _jog_command_rate(identity, rate_deg_s, sidereal_multiple):
     """Choose the value the driver's MoveAxis actually expects.
 
     SharpCap's AxisRate exposes both a sidereal multiple and a deg/s value.
-    OmniSim was verified with the sidereal multiple; the Sky Simulator Alpaca
-    driver reports ASCOM MoveAxis semantics and is verified separately in
-    Round 12.  Never copy one driver's convention to the other.
+    OmniSim uses the driver's sidereal multiple directly; the Sky Simulator
+    Alpaca and generic ASCOM profiles convert UI degrees/second through
+    SharpCap's sidereal-multiple MoveAxis convention.  Keep the explicit
+    profiles separate so known driver conventions are not accidentally lost.
     """
     if identity.get('jog_rate_mode') == 'degrees_per_second':
         return float(rate_deg_s) * float(identity.get('jog_rate_scale', 1.0))
@@ -945,7 +968,7 @@ class MountController(object):
             if not (allow_reconnect and same_simulator):
                 raise BridgeError('mount_changed',
                                   'Selected mount changed; refusing to stop another device')
-            # The same verified simulator was reconnected behind new proxy
+            # The same logical ASCOM mount was reconnected behind new proxy
             # objects.  Cancelling its axis is a stop, not a new motion task;
             # record it so the evidence shows a reconnected-device stop.
             jog['stop_on_reconnected_device'] = True
@@ -1087,11 +1110,11 @@ class MountController(object):
     def _jog_rate_entries(self, mount, identity):
         """Read driver rates, or return an explicitly labelled safe fallback.
 
-        The Sky Simulator Alpaca driver advertises CanMoveAxis and accepts
-        MoveAxis in deg/s, but its AxisRates endpoint errors and SharpCap's
-        GetSlewRates returns an empty array.  A single conservative rate is
-        exposed for that case; it is never presented as a driver-advertised
-        rate.
+        Some ASCOM/ASCOM Alpaca drivers advertise CanMoveAxis but report no
+        slew rates (the Sky Simulator Alpaca driver is the tested example).
+        For degrees_per_second profiles a conservative 0.05/0.2 deg/s fallback
+        is exposed and labelled as fallback; it is never presented as a
+        driver-advertised rate.
         """
         entries = []
         for index, rate in enumerate(list(mount.GetSlewRates())):
@@ -1283,7 +1306,7 @@ class MountController(object):
             self.jog_lock.release()
 
     def set_tracking(self, params):
-        """Explicitly set Tracking on an allowlisted, connected simulator.
+        """Explicitly set Tracking on a connected ASCOM/ASCOM Alpaca mount.
 
         This is the only operation that changes Tracking.  GoTo, Sync, Stop and
         jog never change it.  Refuse while a task/jog/slew is active, require

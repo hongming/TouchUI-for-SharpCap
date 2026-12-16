@@ -277,7 +277,7 @@ class PackageIsolationTests(unittest.TestCase):
                         'Hardware Safety', 'Security', 'Packaging',
                         'Known Limitations', 'Contribution Rules'):
             self.assertIn('## ' + heading, agents)
-        self.assertIn('Do not expand real-device allowlists casually', agents)
+        self.assertIn('Support all connected ASCOM/ASCOM Alpaca mounts by default', agents)
         self.assertIn('Never change Tracking automatically', agents)
         self.assertIn('Never default to `0.0.0.0` or silently enable LAN', agents)
         self.assertIn('screenshots', agents)
@@ -411,7 +411,7 @@ sys.modules['System'] = system
 from bridge.control_api import CONTROL_ADAPTER_COMMANDS
 from bridge.core import BridgeError
 from bridge.sharpcap_control import ADAPTER_BUILD, SharpCapControlAdapter
-assert ADAPTER_BUILD == 'pockethc-adapter-20261216e'
+assert ADAPTER_BUILD == 'pockethc-adapter-20261217b'
 
 class ControlValue:
     def __init__(self, value):
@@ -513,6 +513,14 @@ started = adapter.sharpcap_annotation_start({'mode': 'nearby'})
 assert started['started'] is True
 stopped = adapter.sharpcap_annotation_stop({})
 assert stopped['closed'] is True
+reticule_status = adapter.sharpcap_reticule_status({})
+assert reticule_status['available'] is False and reticule_status['active'] is False
+try:
+    adapter.sharpcap_reticule_set({'enabled': True})
+except BridgeError as error:
+    assert error.code == 'unsupported', error.code
+else:
+    raise AssertionError('reticule switch succeeded without SharpCap reticules')
 assert adapter.display_get({})['available'] is True
 
 # Reload only imports Control modules; an accidental observing module is not loaded.
@@ -598,6 +606,12 @@ class GatewayControlTests(unittest.TestCase):
                             {'id': 'x', 'token': 'wrong', 'command': 'ping', 'params': {}})
         self.assertEqual(response['error']['code'], 'unauthorized')
 
+    def test_control_adapter_refreshes_allowlist_on_hot_reload(self):
+        source = (ROOT / 'bridge' / 'sharpcap_control.py').read_text(encoding='utf-8')
+        self.assertIn("if 'bridge.control_api' in sys.modules:", source)
+        self.assertIn("importlib.reload(sys.modules['bridge.control_api'])", source)
+        self.assertIn("self.log_backend_error('reload_adapter')", source)
+
     def test_ping_lists_exact_control_adapter_commands(self):
         status, payload = self.harness.command('ping')
         self.assertEqual(status, 200)
@@ -630,7 +644,9 @@ class GatewayControlTests(unittest.TestCase):
                         'mount.tracking.set', 'mount.jog.rates', 'mount.jog.start',
                         'mount.jog.status', 'mount.jog.heartbeat', 'mount.jog.stop',
                         'sharpcap.annotation.start', 'sharpcap.annotation.status',
-                        'sharpcap.annotation.stop', 'annotation.identify.start',
+                        'sharpcap.annotation.stop',
+                        'sharpcap.reticule.status', 'sharpcap.reticule.set',
+                        'annotation.identify.start',
                         'annotation.identify.status', 'camera.save_viewed',
                         'camera.format.set'):
             status, payload = self.harness.command(command, {})

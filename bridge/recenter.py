@@ -158,7 +158,7 @@ class RecenterController(object):
                     raise BridgeError('mount_not_selected', 'No mount is selected')
                 identity = selected.get('identity') or {}
                 if not identity.get('allowed'):
-                    raise BridgeError('mount_not_allowed', identity.get('reason', 'Mount is not an allowed simulator'))
+                    raise BridgeError('mount_not_allowed', identity.get('reason', 'Mount is not an ASCOM / ASCOM Alpaca mount'))
                 state = selected.get('state') or {}
                 if not state.get('tracking'):
                     raise BridgeError('tracking_required',
