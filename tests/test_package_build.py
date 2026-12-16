@@ -17,6 +17,8 @@ class UnifiedPackageBuildTests(unittest.TestCase):
         targets = {target for _source, target in entries}
         for required in (
                 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'assets/pockethc.svg',
+                'assets/readme/control-desktop.png', 'assets/readme/control-mobile.png',
+                'assets/readme/control-login.png', 'assets/readme/observing-experimental.png',
                 'docs/OBSERVING_EXPERIMENTAL.md', 'docs/RELEASE_REVIEW.md',
                 'bridge/edition.py', 'bridge/gateway_control.py', 'bridge/gateway.py',
                 'bridge/sharpcap_control.py', 'bridge/sharpcap.py',

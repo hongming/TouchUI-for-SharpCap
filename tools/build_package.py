@@ -139,8 +139,12 @@ def scan_package(stage, root):
             issues.append({'path': relative, 'type': 'hidden_path'})
         if any(part in FORBIDDEN_NAMES for part in parts):
             issues.append({'path': relative, 'type': 'credential_or_local_state_name'})
-        if path.suffix.lower() in FORBIDDEN_SUFFIXES:
+        readme_png = (relative.startswith('assets/readme/')
+                      and path.suffix.lower() == '.png')
+        if path.suffix.lower() in FORBIDDEN_SUFFIXES and not readme_png:
             issues.append({'path': relative, 'type': 'forbidden_file_type'})
+        if readme_png and path.read_bytes()[:8] != b'\x89PNG\r\n\x1a\n':
+            issues.append({'path': relative, 'type': 'invalid_readme_screenshot'})
         if path.is_symlink():
             issues.append({'path': relative, 'type': 'symlink'})
             continue

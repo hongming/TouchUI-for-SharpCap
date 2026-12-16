@@ -296,8 +296,12 @@ class PackageIsolationTests(unittest.TestCase):
         svg = (ROOT / 'assets' / 'pockethc.svg').read_bytes()
         self.assertTrue((ROOT / 'assets' / 'pockethc.ico').is_file())
         uri = 'data:image/svg+xml;base64,' + base64.b64encode(svg).decode('ascii')
-        self.assertIn('src="assets/pockethc.svg"',
-                      (ROOT / 'README.md').read_text(encoding='utf-8'))
+        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
+        self.assertIn('src="assets/pockethc.svg"', readme)
+        for shot in ('control-desktop.png', 'control-mobile.png',
+                     'control-login.png', 'observing-experimental.png'):
+            self.assertIn('assets/readme/' + shot, readme)
+            self.assertTrue((ROOT / 'assets' / 'readme' / shot).is_file(), shot)
         for name in ('control_panel.html', 'observing_panel.html', 'live_annotation.html'):
             text = (ROOT / 'bridge' / name).read_text(encoding='utf-8')
             self.assertIn('rel="icon" href="' + uri + '"', text, name)

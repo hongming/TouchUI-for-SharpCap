@@ -96,6 +96,7 @@
 
 - **名称与图标**：对外可见名称统一为 TouchUI for SharpCap；加入横屏触控场景应用图标并集成到安装器、快捷方式与启动器窗口；安装目录、数据目录、token 路径与 `POCKETHC_TOKEN` 等兼容标识保留。
 - **Logo 展示**：将确认的横屏长臂触控 Logo 加入 README 顶部，以及 `/control`、`/observing`、`/live_annotation` 的登录卡片/页头和 favicon（内嵌 SVG data URI），并补充包内测试与打包清单（`assets/pockethc.svg`）。
+- **README 重写与截图**：README 改为面向普通用户的先导结构（Logo、定位、功能亮点、当前构建截图、快速开始、简化版实验性 Observing 入口、安全与兼容、限制与许可）；新增 4 张最新截图到 `assets/readme/`（桌面 `/control`、手机竖屏 `/control`、登录页、Observing 实验性警告页），打包清单纳入截图（66 文件）。
 - **统一产品包**：合并为单一产品包、单一代码库与单一数据目录；默认入口只启动 Control 并提供受控最小实时预览，Observing 随包附带但默认未启用、仅通过手动脚本进入，页面与文档明确标注实验性、不受支持、不保证稳定性。
 - **许可与来源**：项目源代码采用 MIT License；OpenNGC/Messier 派生数据采用 CC BY-SA 4.0，Bright Star Catalog 数据保留上游 Public Domain 声明；恒星专名来源与第三方声明随包记录，内置 CPython/Tcl-Tk 运行时保留许可文件。
 - **构建与验证**：新增统一打包清单与 Windows per-user 安装包准备脚本；实时预览使用更快的 WPF/WIC 编码路径并支持首次预览预热。内部测试、干净统一包测试与浏览器行为测试均通过；正式发布状态仍为候选验收，真实星空、真实 iOptron、真实相机长时间运行、实体 iPhone Safari 与最终生产主机升级验证尚未完成。
