@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>TouchUI for SharpCap 控制台</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%23070b12'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='6'%20fill='none'%20stroke='%2379d7ff'%20stroke-width='2.5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='1.8'%20fill='%2379d7ff'/%3E%3C/svg%3E">
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9IiMwRDFCMkEiLz4KICA8IS0tIHRvdWNoc2NyZWVuIC0tPgogIDxyZWN0IHg9IjE5MCIgeT0iNjYiIHdpZHRoPSIyNjIiIGhlaWdodD0iMTkwIiByeD0iMzQiIGZpbGw9IiMwRDFCMkEiIHN0cm9rZT0iI0Y1RjBFNiIgc3Ryb2tlLXdpZHRoPSIyMiIvPgogIDwhLS0gbmlnaHQgc2t5IC0tPgogIDxwYXRoIGQ9Ik0zNzAgODggUTM3NyAxMjMgNDExIDEzMCBRMzc3IDEzNyAzNzAgMTcyIFEzNjMgMTM3IDMyOSAxMzAgUTM2MyAxMjMgMzcwIDg4IFoiIGZpbGw9IiNGNkI5NEEiLz4KICA8Y2lyY2xlIGN4PSIyNTIiIGN5PSIxMTIiIHI9IjgiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSIyNzIiIGN5PSIyMDgiIHI9IjYiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSI0MjAiIGN5PSIyMDQiIHI9IjUiIGZpbGw9IiNGNUYwRTYiLz4KICA8IS0tIHRvdWNoIHJpcHBsZXMgLS0+CiAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRjZCOTRBIiBzdHJva2Utd2lkdGg9IjE1IiBzdHJva2UtbGluZWNhcD0icm91bmQiPgogICAgPHBhdGggZD0iTTMwNCAxODYgUTI5MiAyMDYgMzAyIDIyOCIvPgogICAgPHBhdGggZD0iTTM2MCAxODYgUTM3MiAyMDYgMzYyIDIyOCIvPgogIDwvZz4KICA8IS0tIHRhcHBpbmcgYXJtIC0tPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjMEQxQjJBIiBzdHJva2Utd2lkdGg9IjQ4Ii8+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjRjVGMEU2IiBzdHJva2Utd2lkdGg9IjMyIi8+CiAgPC9nPgogIDwhLS0gcGVyc29uIHNpbGhvdWV0dGUgLS0+CiAgPGcgZmlsbD0iI0Y1RjBFNiI+CiAgICA8Y2lyY2xlIGN4PSIxNjAiIGN5PSIzMzgiIHI9IjQyIi8+CiAgICA8cGF0aCBkPSJNODAgNDg2IFE4OCA0MTAgMTQ4IDM5OCBMMTg0IDM5OCBRMjQwIDQwNiAyNTAgNDg2IFoiLz4KICA8L2c+Cjwvc3ZnPgo=">
 <style>
   :root {
     color-scheme: dark;
@@ -120,6 +120,8 @@
     padding: 24px;
     box-shadow: var(--shadow);
   }
+  .login-logo { display: block; width: 96px; height: 96px; margin: 0 auto 14px; border-radius: 20px; }
+  .header-logo { width: 34px; height: 34px; border-radius: 9px; flex: none; }
   .login-card h1 { margin: 0 0 6px; font-size: 22px; }
   .login-card p { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .login-card input {
@@ -611,6 +613,7 @@
 
 <section id="login" class="login">
   <div class="login-card">
+    <img class="login-logo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9IiMwRDFCMkEiLz4KICA8IS0tIHRvdWNoc2NyZWVuIC0tPgogIDxyZWN0IHg9IjE5MCIgeT0iNjYiIHdpZHRoPSIyNjIiIGhlaWdodD0iMTkwIiByeD0iMzQiIGZpbGw9IiMwRDFCMkEiIHN0cm9rZT0iI0Y1RjBFNiIgc3Ryb2tlLXdpZHRoPSIyMiIvPgogIDwhLS0gbmlnaHQgc2t5IC0tPgogIDxwYXRoIGQ9Ik0zNzAgODggUTM3NyAxMjMgNDExIDEzMCBRMzc3IDEzNyAzNzAgMTcyIFEzNjMgMTM3IDMyOSAxMzAgUTM2MyAxMjMgMzcwIDg4IFoiIGZpbGw9IiNGNkI5NEEiLz4KICA8Y2lyY2xlIGN4PSIyNTIiIGN5PSIxMTIiIHI9IjgiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSIyNzIiIGN5PSIyMDgiIHI9IjYiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSI0MjAiIGN5PSIyMDQiIHI9IjUiIGZpbGw9IiNGNUYwRTYiLz4KICA8IS0tIHRvdWNoIHJpcHBsZXMgLS0+CiAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRjZCOTRBIiBzdHJva2Utd2lkdGg9IjE1IiBzdHJva2UtbGluZWNhcD0icm91bmQiPgogICAgPHBhdGggZD0iTTMwNCAxODYgUTI5MiAyMDYgMzAyIDIyOCIvPgogICAgPHBhdGggZD0iTTM2MCAxODYgUTM3MiAyMDYgMzYyIDIyOCIvPgogIDwvZz4KICA8IS0tIHRhcHBpbmcgYXJtIC0tPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjMEQxQjJBIiBzdHJva2Utd2lkdGg9IjQ4Ii8+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjRjVGMEU2IiBzdHJva2Utd2lkdGg9IjMyIi8+CiAgPC9nPgogIDwhLS0gcGVyc29uIHNpbGhvdWV0dGUgLS0+CiAgPGcgZmlsbD0iI0Y1RjBFNiI+CiAgICA8Y2lyY2xlIGN4PSIxNjAiIGN5PSIzMzgiIHI9IjQyIi8+CiAgICA8cGF0aCBkPSJNODAgNDg2IFE4OCA0MTAgMTQ4IDM5OCBMMTg0IDM5OCBRMjQwIDQwNiAyNTAgNDg2IFoiLz4KICA8L2c+Cjwvc3ZnPgo=" alt="TouchUI for SharpCap">
     <h1>TouchUI for SharpCap</h1>
     <p>控制与可选只读预览 · 不保存图像</p>
     <label class="language-row" for="languageSelect">
@@ -636,6 +639,7 @@
       <span id="captureText1">拍摄</span><span id="captureText2" class="sr-only">一张</span>
     </button>
     <div class="top-status" role="status" aria-live="polite">
+      <img class="header-logo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9IiMwRDFCMkEiLz4KICA8IS0tIHRvdWNoc2NyZWVuIC0tPgogIDxyZWN0IHg9IjE5MCIgeT0iNjYiIHdpZHRoPSIyNjIiIGhlaWdodD0iMTkwIiByeD0iMzQiIGZpbGw9IiMwRDFCMkEiIHN0cm9rZT0iI0Y1RjBFNiIgc3Ryb2tlLXdpZHRoPSIyMiIvPgogIDwhLS0gbmlnaHQgc2t5IC0tPgogIDxwYXRoIGQ9Ik0zNzAgODggUTM3NyAxMjMgNDExIDEzMCBRMzc3IDEzNyAzNzAgMTcyIFEzNjMgMTM3IDMyOSAxMzAgUTM2MyAxMjMgMzcwIDg4IFoiIGZpbGw9IiNGNkI5NEEiLz4KICA8Y2lyY2xlIGN4PSIyNTIiIGN5PSIxMTIiIHI9IjgiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSIyNzIiIGN5PSIyMDgiIHI9IjYiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSI0MjAiIGN5PSIyMDQiIHI9IjUiIGZpbGw9IiNGNUYwRTYiLz4KICA8IS0tIHRvdWNoIHJpcHBsZXMgLS0+CiAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRjZCOTRBIiBzdHJva2Utd2lkdGg9IjE1IiBzdHJva2UtbGluZWNhcD0icm91bmQiPgogICAgPHBhdGggZD0iTTMwNCAxODYgUTI5MiAyMDYgMzAyIDIyOCIvPgogICAgPHBhdGggZD0iTTM2MCAxODYgUTM3MiAyMDYgMzYyIDIyOCIvPgogIDwvZz4KICA8IS0tIHRhcHBpbmcgYXJtIC0tPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjMEQxQjJBIiBzdHJva2Utd2lkdGg9IjQ4Ii8+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjRjVGMEU2IiBzdHJva2Utd2lkdGg9IjMyIi8+CiAgPC9nPgogIDwhLS0gcGVyc29uIHNpbGhvdWV0dGUgLS0+CiAgPGcgZmlsbD0iI0Y1RjBFNiI+CiAgICA8Y2lyY2xlIGN4PSIxNjAiIGN5PSIzMzgiIHI9IjQyIi8+CiAgICA8cGF0aCBkPSJNODAgNDg2IFE4OCA0MTAgMTQ4IDM5OCBMMTg0IDM5OCBRMjQwIDQwNiAyNTAgNDg2IFoiLz4KICA8L2c+Cjwvc3ZnPgo=" alt="" aria-hidden="true">
       <span id="connPill" class="pill">未连接</span>
       <span id="cameraPill" class="pill">相机未知</span>
       <span id="mountPill" class="pill">底座未知</span>

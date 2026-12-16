@@ -4,6 +4,7 @@ Run from the unpacked package root:
     python -m unittest discover -s tests -t tests -q
 No internal source directory, real Gateway, SharpCap or device is used.
 """
+import base64
 import importlib.util
 import json
 import os
@@ -289,6 +290,20 @@ class PackageIsolationTests(unittest.TestCase):
         self.assertNotIn('/observing', page)
         self.assertIn('/api/live/frame', page)
         self.assertIn('id="livePreviewImage"', page)
+        self._check_logo_usage()
+
+    def _check_logo_usage(self):
+        svg = (ROOT / 'assets' / 'pockethc.svg').read_bytes()
+        self.assertTrue((ROOT / 'assets' / 'pockethc.ico').is_file())
+        uri = 'data:image/svg+xml;base64,' + base64.b64encode(svg).decode('ascii')
+        self.assertIn('src="assets/pockethc.svg"',
+                      (ROOT / 'README.md').read_text(encoding='utf-8'))
+        for name in ('control_panel.html', 'observing_panel.html', 'live_annotation.html'):
+            text = (ROOT / 'bridge' / name).read_text(encoding='utf-8')
+            self.assertIn('rel="icon" href="' + uri + '"', text, name)
+            self.assertIn('src="' + uri + '"', text, name)
+        self.assertNotIn('data:image/svg+xml,%3Csvg',
+                         (ROOT / 'bridge' / 'control_panel.html').read_text(encoding='utf-8'))
         from scripts import launcher_i18n
         self.assertEqual(set(launcher_i18n.EN), set(launcher_i18n.TW))
         self.assertTrue(all(launcher_i18n.EN[key] for key in launcher_i18n.EN))

@@ -1,5 +1,9 @@
 # TouchUI for SharpCap
 
+<p align="center">
+  <img src="assets/pockethc.svg" width="160" height="160" alt="TouchUI for SharpCap logo">
+</p>
+
 **Same SharpCap. A more touch-friendly experience.**
 
 TouchUI for SharpCap is a lightweight, unofficial touch-friendly companion interface built around SharpCap's scripting capabilities. It is designed to make SharpCap more convenient to use on touchscreens, tablets, and smartphones, particularly during visual astronomy sessions.

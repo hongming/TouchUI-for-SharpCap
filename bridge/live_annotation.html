@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>同帧实时标注 · TouchUI for SharpCap</title>
+<link rel="icon" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9IiMwRDFCMkEiLz4KICA8IS0tIHRvdWNoc2NyZWVuIC0tPgogIDxyZWN0IHg9IjE5MCIgeT0iNjYiIHdpZHRoPSIyNjIiIGhlaWdodD0iMTkwIiByeD0iMzQiIGZpbGw9IiMwRDFCMkEiIHN0cm9rZT0iI0Y1RjBFNiIgc3Ryb2tlLXdpZHRoPSIyMiIvPgogIDwhLS0gbmlnaHQgc2t5IC0tPgogIDxwYXRoIGQ9Ik0zNzAgODggUTM3NyAxMjMgNDExIDEzMCBRMzc3IDEzNyAzNzAgMTcyIFEzNjMgMTM3IDMyOSAxMzAgUTM2MyAxMjMgMzcwIDg4IFoiIGZpbGw9IiNGNkI5NEEiLz4KICA8Y2lyY2xlIGN4PSIyNTIiIGN5PSIxMTIiIHI9IjgiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSIyNzIiIGN5PSIyMDgiIHI9IjYiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSI0MjAiIGN5PSIyMDQiIHI9IjUiIGZpbGw9IiNGNUYwRTYiLz4KICA8IS0tIHRvdWNoIHJpcHBsZXMgLS0+CiAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRjZCOTRBIiBzdHJva2Utd2lkdGg9IjE1IiBzdHJva2UtbGluZWNhcD0icm91bmQiPgogICAgPHBhdGggZD0iTTMwNCAxODYgUTI5MiAyMDYgMzAyIDIyOCIvPgogICAgPHBhdGggZD0iTTM2MCAxODYgUTM3MiAyMDYgMzYyIDIyOCIvPgogIDwvZz4KICA8IS0tIHRhcHBpbmcgYXJtIC0tPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjMEQxQjJBIiBzdHJva2Utd2lkdGg9IjQ4Ii8+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjRjVGMEU2IiBzdHJva2Utd2lkdGg9IjMyIi8+CiAgPC9nPgogIDwhLS0gcGVyc29uIHNpbGhvdWV0dGUgLS0+CiAgPGcgZmlsbD0iI0Y1RjBFNiI+CiAgICA8Y2lyY2xlIGN4PSIxNjAiIGN5PSIzMzgiIHI9IjQyIi8+CiAgICA8cGF0aCBkPSJNODAgNDg2IFE4OCA0MTAgMTQ4IDM5OCBMMTg0IDM5OCBRMjQwIDQwNiAyNTAgNDg2IFoiLz4KICA8L2c+Cjwvc3ZnPgo=">
 <style>
   :root {
     --bg: #0b0f17; --panel: #121926; --panel-2: #182234; --line: #2a3850;
@@ -19,7 +20,8 @@
   .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px;
     padding:14px 22px; border-bottom:1px solid var(--line);
     background:linear-gradient(180deg,#101827,#0b0f17); }
-  .brand { font-weight:700; letter-spacing:.2px; }
+  .brand { display:flex; align-items:center; gap:10px; font-weight:700; letter-spacing:.2px; }
+  .brand-logo { width:40px; height:40px; border-radius:10px; flex:none; }
   .brand small { color:var(--muted); font-weight:400; margin-left:10px; }
   .badge { display:inline-flex; align-items:center; gap:8px; padding:6px 10px;
     border:1px solid #5b4a24; border-radius:999px; color:#ffd98a;
@@ -107,7 +109,7 @@
 <body>
 <div class="experimental-banner" role="note">实验性功能 · 未完成 · 不受支持 · 不保证稳定性 · 仅供手动探索</div>
 <header class="topbar">
-  <div class="brand">TouchUI for SharpCap <small>Round 7 · live annotation</small></div>
+  <div class="brand"><img class="brand-logo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9IiMwRDFCMkEiLz4KICA8IS0tIHRvdWNoc2NyZWVuIC0tPgogIDxyZWN0IHg9IjE5MCIgeT0iNjYiIHdpZHRoPSIyNjIiIGhlaWdodD0iMTkwIiByeD0iMzQiIGZpbGw9IiMwRDFCMkEiIHN0cm9rZT0iI0Y1RjBFNiIgc3Ryb2tlLXdpZHRoPSIyMiIvPgogIDwhLS0gbmlnaHQgc2t5IC0tPgogIDxwYXRoIGQ9Ik0zNzAgODggUTM3NyAxMjMgNDExIDEzMCBRMzc3IDEzNyAzNzAgMTcyIFEzNjMgMTM3IDMyOSAxMzAgUTM2MyAxMjMgMzcwIDg4IFoiIGZpbGw9IiNGNkI5NEEiLz4KICA8Y2lyY2xlIGN4PSIyNTIiIGN5PSIxMTIiIHI9IjgiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSIyNzIiIGN5PSIyMDgiIHI9IjYiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSI0MjAiIGN5PSIyMDQiIHI9IjUiIGZpbGw9IiNGNUYwRTYiLz4KICA8IS0tIHRvdWNoIHJpcHBsZXMgLS0+CiAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRjZCOTRBIiBzdHJva2Utd2lkdGg9IjE1IiBzdHJva2UtbGluZWNhcD0icm91bmQiPgogICAgPHBhdGggZD0iTTMwNCAxODYgUTI5MiAyMDYgMzAyIDIyOCIvPgogICAgPHBhdGggZD0iTTM2MCAxODYgUTM3MiAyMDYgMzYyIDIyOCIvPgogIDwvZz4KICA8IS0tIHRhcHBpbmcgYXJtIC0tPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjMEQxQjJBIiBzdHJva2Utd2lkdGg9IjQ4Ii8+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjRjVGMEU2IiBzdHJva2Utd2lkdGg9IjMyIi8+CiAgPC9nPgogIDwhLS0gcGVyc29uIHNpbGhvdWV0dGUgLS0+CiAgPGcgZmlsbD0iI0Y1RjBFNiI+CiAgICA8Y2lyY2xlIGN4PSIxNjAiIGN5PSIzMzgiIHI9IjQyIi8+CiAgICA8cGF0aCBkPSJNODAgNDg2IFE4OCA0MTAgMTQ4IDM5OCBMMTg0IDM5OCBRMjQwIDQwNiAyNTAgNDg2IFoiLz4KICA8L2c+Cjwvc3ZnPgo=" alt="TouchUI for SharpCap"><span>TouchUI for SharpCap <small>Round 7 · live annotation</small></span></div>
   <div class="badge">实时技术验证 · 非正式 GUI · 单帧捕获</div>
 </header>
 

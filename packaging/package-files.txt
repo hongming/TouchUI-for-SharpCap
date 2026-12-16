@@ -6,6 +6,7 @@ LICENSE => LICENSE
 README.md => README.md
 THIRD_PARTY_NOTICES.md => THIRD_PARTY_NOTICES.md
 assets/pockethc.ico => assets/pockethc.ico
+assets/pockethc.svg => assets/pockethc.svg
 bridge/__init__.py => bridge/__init__.py
 bridge/annotation.py => bridge/annotation.py
 bridge/catalog.py => bridge/catalog.py

@@ -16,7 +16,7 @@ class UnifiedPackageBuildTests(unittest.TestCase):
         entries = builder.parse_manifest(builder.DEFAULT_MANIFEST)
         targets = {target for _source, target in entries}
         for required in (
-                'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md',
+                'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'assets/pockethc.svg',
                 'docs/OBSERVING_EXPERIMENTAL.md', 'docs/RELEASE_REVIEW.md',
                 'bridge/edition.py', 'bridge/gateway_control.py', 'bridge/gateway.py',
                 'bridge/sharpcap_control.py', 'bridge/sharpcap.py',
