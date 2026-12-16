@@ -1,0 +1,103 @@
+# Troubleshooting
+
+This page lists common problems and safe recovery steps. TouchUI never force-closes SharpCap and never stops a process it did not start; follow the same rule when recovering manually.
+
+## Before asking for help
+
+- Do not share your long-term credential, the 6-digit connection code, a pairing QR code or a session URL. Logs and screenshots should contain no secrets.
+- Note the launcher status lines, the build marker shown in the launcher's status details, and the last relevant lines from the launcher log directory (`artifacts\launcher` under the TouchUI folder) or the local service event log.
+- Describe whether the problem happens with the local browser, a paired phone, or the experimental Observing module.
+
+## Launcher and startup
+
+### "SharpCap was not found"
+
+- Confirm SharpCap 4.1 64-bit is installed.
+- If SharpCap is installed in a non-standard location, start SharpCap manually, load the script with **Scripting → Run Script →** `scripts\sharpcap_start.py`, then use the launcher's **Start control service** / **Open console** action.
+
+### "SharpCap is running but the bridge is not loaded"
+
+SharpCap is already open without the control script. The launcher will not inject a script into a running SharpCap and will not start a second copy. Either run **Scripting → Run Script →** `scripts\sharpcap_start.py` inside SharpCap, or close SharpCap normally and click **One-click start** again.
+
+### Port 8080 is occupied by another program
+
+- The launcher refuses to start and will not kill the other program.
+- Close the conflicting program, or choose another port when starting the source preview manually (`--port` / `-Port`).
+- Do not kill processes by port. Only stop a process after verifying what it is.
+
+### The launcher reports a build or capability mismatch
+
+A local service from another build or the experimental Observing edition is running. The launcher will not reuse or stop it automatically. Stop that service yourself using its own window or verified process ID, then start the Control service from the launcher.
+
+### The credential is unavailable
+
+- Run `python scripts\windows_prepare.py` (source preview) or reinstall with the Windows installer to initialize `%LOCALAPPDATA%\PocketHC\token`.
+- The token file is never printed by TouchUI. Do not paste its contents into screenshots, issues or chat.
+
+### Logs
+
+- Launcher logs and local service event logs are stored under `artifacts/` (launcher logs under `artifacts/launcher/` in the TouchUI folder).
+- Use **Open log folder** in the launcher's **Run log** section.
+
+## Login and pairing
+
+### The 6-digit code is rejected
+
+- The 6-digit connection code only works from the same computer (loopback client) and a local page origin. It is intentionally not accepted from a phone on the LAN.
+- Use **Show** / **Copy code** in the launcher to confirm the current code. If the code is still rejected, use **Advanced connection options** on the login page to enter the full connection credential from `%LOCALAPPDATA%\PocketHC\token`.
+- After repeated failures the login page returns to the connection screen; re-enter the code.
+
+### "QR pairing expired" or the QR code does not work twice
+
+- Pairing codes are one-time and valid for 10 minutes. Click **Refresh QR code** in the launcher and scan the new code.
+- Reloading or closing the phone page clears the temporary session. Scan a refreshed code to pair again.
+- Make sure the launcher still shows **Allow devices on the same LAN** enabled and the local service is running with LAN access.
+
+### The phone cannot open the paired page
+
+- Confirm phone and computer are on the same Wi-Fi/LAN and not on a guest network with client isolation.
+- Set the Windows network profile to **Private** and allow the Python/TouchUI app on Private networks in Windows Firewall for TCP port `8080`. The launcher never changes firewall rules.
+- Check that the computer's active adapter has the LAN address shown in the pairing link; disable VPN/virtual adapters temporarily if they change the chosen address.
+- Do not forward the port from the internet or enable it on Public networks.
+
+### How do I turn LAN access off?
+
+Uncheck **Allow devices on the same LAN** in the launcher. Owned services restart on `127.0.0.1`; external services must be restarted manually. Refreshing the launcher should show the LAN-off state.
+
+## Camera and mount
+
+### Camera or mount status shows a read failure
+
+- Check that a camera and mount are selected and connected in SharpCap.
+- Refresh the launcher status and the console; confirm the local bridge is online.
+- The console intentionally continues working with partial status: a camera read failure does not fake a confirmed value, and the last confirmed value is kept separate from failed writes.
+
+### GoTo is blocked
+
+- Tracking must be explicitly enabled first; TouchUI will not enable Tracking for you.
+- Targets below 30° altitude, or any target when site location/star time is unavailable, are disabled.
+- Solve + Sync must succeed before a catalog GoTo if the console asks for pointing verification.
+
+### The stop notice says stop is unconfirmed
+
+Read the notice and check the mount physically before issuing another move. The console keeps retrying stop confirmation where safe and reports pending/unconfirmed states instead of claiming success. Disconnecting or losing the network while moving may leave a stop obligation; reconnect and stop again, or use the mount's own controller.
+
+### Manual movement is disabled
+
+Manual direction-pad movement is restricted to validated mount drivers. Unsupported drivers are refused rather than sending unverified movement commands.
+
+## Preview and capture
+
+- **Preview does not start:** open the Live preview card and click **Start preview**; it is off by default. Check that SharpCap has an open camera and that the local bridge is reachable.
+- **Preview stopped by itself:** hidden tabs, page unload, network loss, frame/session limits and stalled sources stop the session. Reopen the card and start again.
+- **Capture did not create a visible file:** capture calls SharpCap's native `SaveAsViewed`; check SharpCap's own save folder/date subfolder settings and SharpCap's notification area.
+
+## Display, language and night modes
+
+- Night settings (theme, brightness, contrast buttons, glove mode) are stored in the current browser only. Clearing site data resets them.
+- Interface language can be changed from the login page or the console's language control; the preference is shared with the launcher on the same computer.
+- If a page looks stuck after a theme change, reload the page; no camera or mount state is changed by display settings.
+
+## Observing (experimental)
+
+If you deliberately started the experimental Observing Gateway manually and the launcher shows a capability mismatch, that is expected: the Observing service reports an internal/experimental edition and the launcher will not reuse or stop it. Stop it yourself and reload the default Control script in SharpCap. See [OBSERVING_EXPERIMENTAL.md](OBSERVING_EXPERIMENTAL.md).

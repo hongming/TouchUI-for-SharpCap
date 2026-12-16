@@ -1,0 +1,67 @@
+# Security
+
+TouchUI for SharpCap is a local-first companion for SharpCap. This page describes the security model, credential handling, optional LAN pairing and the limits of the preview build.
+
+## Reporting a vulnerability
+
+Please report security issues privately to the project maintainer rather than posting credentials, pairing links or exploitable details in a public issue. Do not include tokens, QR codes or session URLs in reports; redact logs before sharing.
+
+## Design goals
+
+- **Loopback by default.** The Control Gateway binds to `127.0.0.1` unless the operator explicitly enables LAN access.
+- **No cloud dependency.** No cloud account, remote service, telemetry or image upload is required.
+- **SharpCap stays in charge.** TouchUI does not automate mount motion or change Tracking on its own.
+- **Least privilege.** No Windows services, scheduled tasks, autostart entries or automatic firewall changes are created.
+- **Owned-process control.** The launcher stops only the local service process it started and verified; it never stops SharpCap, a camera or a mount.
+
+## Network exposure
+
+- Default binding is `127.0.0.1:8080` (source preview can choose another port).
+- LAN access requires both a launcher toggle (**Allow devices on the same LAN**) and starting the Control Gateway with `0.0.0.0 --allow-lan`. Enabling the toggle restarts only a launcher-owned service; an external service must be restarted by its operator.
+- The launcher does not modify Windows Firewall. If you enable LAN access, allow the app only on **Private networks** for TCP port `8080` and never expose the port to the public internet.
+- The local HTTP server does not provide TLS. Use it only on loopback or a trusted private network.
+
+## Credentials
+
+- **Long-term credential:** stored at `%LOCALAPPDATA%\PocketHC\token` (or `POCKETHC_TOKEN`). It is never printed by TouchUI and must not be placed in URLs, logs, screenshots, issues or browser storage.
+- **6-digit connection code:** derived from the long-term credential with a fixed salt (`pockethc-pin:`), intended for convenient local login. It is accepted only from loopback clients with a local origin. For non-loopback clients the gateway does not accept the 6-digit code.
+- **Advanced connection option:** the login page lets an operator enter the full long-term credential manually. This is intended for deliberate advanced use; entering it on an untrusted device or network is not recommended.
+- **Browser storage:** the credential/session stays in page JavaScript memory (`state.token`) and is not written to `localStorage`, `sessionStorage` or cookies. Only display preferences (theme and night-mode settings) are stored in `localStorage`.
+
+## QR pairing for phones
+
+- The launcher requests a pairing code from the Gateway over loopback, authenticated with the full long-term credential (`POST /api/pair/create`). Non-loopback clients cannot create pairing codes.
+- A pairing code has high entropy, is valid for 10 minutes, is one-time, and is kept only in Gateway memory. It is never logged.
+- The QR code contains `http://<lan-ip>:<port>/control#pair=<one-time-code>`. The long-term credential is never part of the QR code or URL.
+- The login page reads the `#pair=` fragment, removes it from the address bar immediately, and redeems it via a same-origin JSON `POST /api/pair/redeem`.
+- Redeeming creates a random temporary session credential valid for up to 2 hours, held in Gateway memory only. Sessions are invalidated by Gateway restart or (depending on configuration) when LAN pairing is disabled. Temporary sessions cannot create further pairing codes.
+- A reloaded or reopened phone page needs a new QR code; the temporary session is not persisted in browser storage.
+- Only share the QR code with trusted devices on your own network and turn LAN access off when finished.
+
+## API and browser boundaries
+
+- `/control` serves the self-contained control page; all command actions go through JSON `POST /api/command` with a whitelist of Control commands.
+- Observing commands, preview-session internals and annotation routes are not registered on the Control Gateway; excluded routes return 404.
+- The optional live preview endpoint `/api/live/frame` requires authentication and a preview session header; frames are bounded and never saved by the Control page.
+- `/api/pair/redeem` requires a valid one-time code and same-origin request. `/api/pair/create` requires a loopback client, same-origin request and the full long-term credential.
+- Health information (`/health`) exposes build, edition, capabilities, feature flags and `lan_enabled`; it does not expose credentials.
+- Static catalogs and documentation are bundled; no external network requests are required by the control page.
+
+## Device safety
+
+- GoTo and Sync require explicit operator action; GoTo checks the 30° altitude gate when site and star-time data are available and blocks targets when site data is unavailable.
+- TouchUI never changes Tracking, GoTo, Sync, Unpark or starts movement automatically.
+- Manual direction-pad movement is restricted to validated driver allowlists; stop controls remain available in the sticky console header and mount card.
+- Stop feedback distinguishes confirmed stops from pending or unconfirmed states. Do not assume motion stopped until confirmed; check the mount physically when a stop is unconfirmed.
+- SharpCap is never force-closed or injected with a script while running; the launcher only uses SharpCap's documented `/runscript` startup option when launching it.
+- Credentials and user data under `%LOCALAPPDATA%\PocketHC` survive uninstall; the installer is per-user and does not request administrator rights.
+
+## Experimental Observing module
+
+Observing ships in the same package but is disabled by default, is not started by the default launcher, and is explicitly unsupported. Its manual entry scripts and experimental APIs are outside the default Control security boundary. See [OBSERVING_EXPERIMENTAL.md](OBSERVING_EXPERIMENTAL.md).
+
+## Known limitations of the preview build
+
+- LAN pairing and device control are still in field validation; physical iPhone Safari acceptance is pending.
+- The local server is plain HTTP; there is no account system or multi-user isolation beyond the credential and pairing model.
+- Do not expose the service to the public internet or run it on untrusted networks.

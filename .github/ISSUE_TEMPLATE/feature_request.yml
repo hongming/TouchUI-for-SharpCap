@@ -1,0 +1,71 @@
+name: Feature request
+description: Suggest an improvement or new capability for TouchUI for SharpCap
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea. TouchUI prioritizes local-first operation, touch comfort in the dark and safe mount/camera behavior. Observing is experimental and not part of the default supported workflow.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem are you trying to solve?
+      description: Describe the observing workflow or difficulty, not just the implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What would you like TouchUI to do?
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds or other designs you have tried.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Control console
+        - Windows launcher
+        - Phone QR pairing / LAN access
+        - Camera controls / capture
+        - Mount controls
+        - Catalog / GoTo
+        - Live preview
+        - Night and touch modes
+        - Observing (experimental)
+        - Installer / packaging
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: testing_help
+    attributes:
+      label: Can you help test this?
+      options:
+        - Yes, automated/simulator testing
+        - Yes, Windows real hardware
+        - Yes, physical phone / Safari
+        - No, suggestion only
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Project constraints
+      options:
+        - label: I understand LAN access must remain opt-in and credentials must never be placed in URLs, logs or screenshots.
+          required: true
+        - label: I understand experimental Observing features are not part of the default startup flow or supported scope.
+          required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mockups, screenshots or examples are welcome. Remove any credentials and private paths.

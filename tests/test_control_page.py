@@ -548,7 +548,7 @@ class ControlPageContractTests(unittest.TestCase):
                            '诊断（默认折叠）', '输入名称查询'):
             self.assertNotIn(old_notice, self.text)
         self.assertIn('.notice:empty, .results:empty { display: none; }', self.text)
-        self.assertIn('控制与可选只读预览 · 不保存图像', self.text)
+        self.assertIn('在浏览器中控制 SharpCap，照片保存在电脑上', self.text)
         for dynamic_hint in ('请先开启 Tracking 再 GoTo',
                              '指向偏差过大，请先解析并同步',
                              '正在采集：参数可能被拒绝'):
@@ -579,12 +579,71 @@ class ControlPageContractTests(unittest.TestCase):
                             self.text.index("window.addEventListener('online'")]
         self.assertIn('stopLivePreviewBeacon()', offline)
         self.assertIn("$('livePreviewCard').addEventListener('toggle'", self.text)
-        self.assertIn('控制与可选只读预览 · 不保存图像', self.text)
+        self.assertIn('在浏览器中控制 SharpCap，照片保存在电脑上', self.text)
 
-    def test_accepts_six_digit_short_code_or_full_token(self):
-        self.assertIn('6 位数字短码或完整 token', self.text)
+    def test_login_uses_plain_language_and_advanced_credential_option(self):
+        login_start = self.text.index('<section id="login"')
+        login_end = self.text.index('</section>', login_start)
+        login = self.text[login_start:login_end]
+        self.assertIn('在浏览器中控制 SharpCap，照片保存在电脑上', login)
+        self.assertIn('placeholder="输入启动器上显示的 6 位连接码"', login)
+        self.assertIn('>连接 SharpCap<', login)
+        self.assertNotIn('不保存图像', self.text)
+        self.assertNotIn('完整 token', login)
+        self.assertNotIn('短码或 token', login)
+        self.assertIn('<summary>高级连接选项</summary>', login)
+        self.assertIn('id="advancedTokenInput"', login)
+        self.assertIn('>使用完整凭证连接<', login)
+        self.assertNotIn(' open', login[:login.index('id="advancedLogin"')])
         self.assertIn(r'/^\d{6}$/.test(value)', self.text)
         self.assertIn('value.length < 16', self.text)
+        self.assertIn("$('advancedConnectBtn').addEventListener('click', connectWithFullCredential)", self.text)
+        self.assertIn("placeholder=\"输入完整连接凭证\"", login)
+
+    def test_astronomy_night_modes_and_browser_only_preferences(self):
+        for needle in (':root[data-theme="red"]',
+                       'filter: brightness(var(--ui-brightness, 1))',
+                       ':root[data-high-contrast="true"]',
+                       ':root[data-glove="true"]',
+                       'data-theme-choice="red"',
+                       'id="displaySheet"',
+                       'id="brightnessRange"',
+                       'id="brightnessRead"',
+                       'id="contrastToggle"',
+                       'id="gloveToggle"',
+                       'id="displayClose"',
+                       "const DISPLAY_KEY = 'sharpcap-control-display'",
+                       "const BRIGHTNESS_KEY = 'sharpcap-control-brightness'",
+                       "getAttribute('data-glove') === 'true'",
+                       'slack + 12'):
+            self.assertIn(needle, self.text)
+        self.assertIn('<div id="displaySheet" class="display-sheet" hidden>', self.text)
+        self.assertNotIn('data-theme="red" data', self.text)
+        self.assertIn('--ui-brightness', self.text)
+        self.assertIn('data-high-contrast', self.text)
+        self.assertIn('data-glove', self.text)
+        sheet = self.text[self.text.index('<div id="displaySheet"'):]
+        sheet = sheet[:sheet.index('</div>\n\n<script>')]
+        for label in ('显示与夜视', '红色夜视', '高对比度大按钮', '戴手套模式',
+                      '整体亮度', '深色', '浅色'):
+            self.assertIn(label, sheet)
+
+    def test_qr_pairing_reads_fragment_once_and_uses_temporary_session(self):
+        self.assertIn("location.hash", self.text)
+        self.assertIn("history.replaceState(null, '', location.pathname + location.search)", self.text)
+        self.assertIn("'/api/pair/redeem'", self.text)
+        self.assertIn(r"/^#pair=([A-Za-z0-9_-]{16,128})$/", self.text)
+        start = self.text.index('async function redeemPairing(')
+        end = self.text.index('async function captureViewedImage()', start)
+        block = self.text[start:end]
+        self.assertIn("pairing_token: pairToken", block)
+        self.assertIn("data.session_token", block)
+        self.assertNotIn('localStorage', block)
+        self.assertNotIn('sessionStorage', block)
+        self.assertLess(self.text.index('history.replaceState'),
+                        self.text.index('redeemPairing(pairMatch[1])'))
+        self.assertIn('二维码配对已失效，请在电脑启动器刷新二维码', self.text)
+        self.assertIn('正在通过二维码配对…', self.text)
 
 
     def test_rate_labels_are_compact_and_toolbar_keeps_select_wide(self):

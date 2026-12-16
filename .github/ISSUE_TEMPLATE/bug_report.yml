@@ -1,0 +1,106 @@
+name: Bug report
+description: Report a problem with TouchUI for SharpCap
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Never include credentials, 6-digit connection codes, pairing QR codes, session URLs or unredacted logs/screenshots with private details. For security issues, use the private reporting process in SECURITY.md instead.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: What went wrong?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps, including what you clicked or typed in the launcher and console.
+      placeholder: |
+        1. Launch ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include any error message shown in the launcher or console.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Control console
+        - Windows launcher
+        - Phone QR pairing / LAN access
+        - Camera controls / capture
+        - Mount controls
+        - Catalog / GoTo
+        - Live preview
+        - Night and touch modes
+        - Observing (experimental)
+        - Installer / packaging
+        - Documentation
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows version
+      placeholder: "Example: Windows 11 24H2 64-bit"
+    validations:
+      required: true
+  - type: input
+    id: sharpcap_version
+    attributes:
+      label: SharpCap version
+      placeholder: "Example: SharpCap 4.1 64-bit"
+  - type: input
+    id: browser
+    attributes:
+      label: Browser / device
+      placeholder: "Example: Edge on desktop, or iPhone Safari"
+  - type: input
+    id: build
+    attributes:
+      label: TouchUI version or build
+      description: Shown in the launcher status details or release manifest.
+  - type: dropdown
+    id: connection_mode
+    attributes:
+      label: Connection mode
+      options:
+        - Local browser on the same computer
+        - Phone / tablet on the same LAN
+        - Observing experimental service
+        - Not applicable
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs or screenshots
+      description: Paste only the relevant lines after removing credentials, connection codes, pairing QR codes, session URLs, IP addresses and personal paths.
+      render: text
+  - type: checkboxes
+    id: secret_safety
+    attributes:
+      label: Secret safety
+      options:
+        - label: I have removed credentials, connection codes, pairing QR codes/session links and private details from logs and screenshots.
+          required: true
+        - label: I understand Observing is experimental and unsupported.
+          required: false

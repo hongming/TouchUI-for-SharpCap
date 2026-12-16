@@ -339,7 +339,7 @@ class BridgeTests(unittest.TestCase):
         with urllib.request.urlopen(url) as response:
             body = response.read().decode('utf-8')
         self.assertIn('id="app"', body)
-        self.assertIn('控制与可选只读预览 · 不保存图像', body)
+        self.assertIn('在浏览器中控制 SharpCap，照片保存在电脑上', body)
         self.assertNotIn('/api/preview', body)
         self.assertIn('/api/live/frame', body)
         self.assertIn('<img id="livePreviewImage"', body)

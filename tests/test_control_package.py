@@ -31,6 +31,8 @@ from bridge.control_api import (CONTROL_ADAPTER_COMMANDS, CONTROL_ALLOWED_COMMAN
 from bridge.core import BridgeError, Router, Server
 from bridge.gateway_core import exchange
 from bridge.mock import MockAdapter
+from bridge.pairing import PairingManager
+from bridge.qr_code import qr_matrix
 
 TOKEN = 'public-control-test-token-0123456789'
 EXCLUDED_COMMANDS = (
@@ -99,15 +101,18 @@ class MockControlAdapter(object):
 
 
 class GatewayHarness(object):
-    def __init__(self, adapter=None, router_allowlist=CONTROL_ALLOWED_COMMANDS):
+    def __init__(self, adapter=None, router_allowlist=CONTROL_ALLOWED_COMMANDS,
+                 allow_lan=False):
         self.temp = tempfile.TemporaryDirectory()
+        self.allow_lan = bool(allow_lan)
         self.adapter = adapter or MockControlAdapter()
         self.bridge = Server(Router(TOKEN, self.adapter, allowed_commands=router_allowlist),
                              port=0).start()
         self.http = ThreadingHTTPServer(
             ('127.0.0.1', 0),
             gateway_control.handler_for(TOKEN, self.bridge.port,
-                                        artifact_directory=self.temp.name))
+                                        artifact_directory=self.temp.name,
+                                        allow_lan=self.allow_lan))
         self.thread = threading.Thread(target=self.http.serve_forever, daemon=True)
         self.thread.start()
         self.base = 'http://127.0.0.1:%s' % self.http.server_port
@@ -227,16 +232,72 @@ class PackageIsolationTests(unittest.TestCase):
         self.assertIn('# TouchUI for SharpCap', readme)
         self.assertIn('**Same SharpCap. A more touch-friendly experience.**', readme)
         self.assertIn('not affiliated with or endorsed by SharpCap', readme)
-        self.assertIn('实时预览方案评估', readme)
-        self.assertIn('%LOCALAPPDATA%\\Programs\\PocketHC', readme)
-        self.assertIn('%LOCALAPPDATA%\\PocketHC\\token', readme)
+        public_docs = ('QUICK_START.md', 'MOBILE_CONNECTION.md', 'COMPATIBILITY.md',
+                       'TROUBLESHOOTING.md', 'SECURITY.md', 'ARCHITECTURE.md',
+                       'DEVELOPMENT.md', 'OBSERVING_EXPERIMENTAL.md', 'RELEASE_REVIEW.md')
+        for doc in public_docs:
+            self.assertTrue((ROOT / 'docs' / doc).is_file(), doc)
+            self.assertIn('docs/' + doc, readme, doc)
+        self.assertIn('README.zh-CN.md', readme)
+        self.assertIn('README.zh-TW.md', readme)
+        quick_start = (ROOT / 'docs' / 'QUICK_START.md').read_text(encoding='utf-8')
+        self.assertIn('%LOCALAPPDATA%\\Programs\\PocketHC', quick_start)
+        self.assertIn('%LOCALAPPDATA%\\PocketHC', quick_start)
         self.assertNotIn("PROJECT_ROOT = r'C:\\PocketHC'", (ROOT / 'scripts' / 'sharpcap_start.py').read_text(encoding='utf-8'))
         self.assertIn('$PSScriptRoot', (ROOT / 'scripts' / 'start_gateway.ps1').read_text(encoding='utf-8'))
-        self.assertEqual((ROOT / 'README.md').read_text(encoding='utf-8').count('SharpCap' + '-Bridge'), 0)
+        for name in ('README.md', 'README.zh-CN.md', 'README.zh-TW.md'):
+            text = (ROOT / name).read_text(encoding='utf-8')
+            self.assertIn('SharpCap', text, name)
+            self.assertIn('assets/pockethc.svg', text, name)
+            self.assertEqual(text.count('SharpCap' + '-Bridge'), 0, name)
+            self.assertNotIn('QYC' + 'B22036', text, name)
+            self.assertNotIn('192.168.' + '100.', text, name)
+        self.assertIn('## About this project', readme)
+        self.assertIn('extensive use of AI coding tools', readme)
+        self.assertIn('independent code reviews are welcome', readme)
+        for name in ('README.zh-CN.md', 'README.zh-TW.md'):
+            text = (ROOT / name).read_text(encoding='utf-8')
+            self.assertIn('Same SharpCap. A more touch-friendly experience.', text, name)
+            for doc in public_docs:
+                self.assertIn('docs/' + doc, text, (name, doc))
+        self.assertIn('AI 编程工具', (ROOT / 'README.zh-CN.md').read_text(encoding='utf-8'))
+        self.assertIn('AI 程式設計工具', (ROOT / 'README.zh-TW.md').read_text(encoding='utf-8'))
+        observing_doc = (ROOT / 'docs' / 'OBSERVING_EXPERIMENTAL.md').read_text(encoding='utf-8')
+        self.assertIn('Experimental · unfinished · unsupported · no stability guarantee · manual exploration only',
+                      observing_doc)
         from bridge.config import token_path
         with tempfile.TemporaryDirectory() as local_app:
             with patch.dict(os.environ, {'LOCALAPPDATA': local_app}):
                 self.assertTrue(token_path().endswith('PocketHC' + os.sep + 'token'))
+
+    def test_contributor_guidance_and_pytest_scope(self):
+        agents = (ROOT / 'AGENTS.md').read_text(encoding='utf-8')
+        for heading in ('Project Overview', 'Repository Map', 'Runtime Environments',
+                        'Architecture', 'Development Workflow', 'Testing',
+                        'Hardware Safety', 'Security', 'Packaging',
+                        'Known Limitations', 'Contribution Rules'):
+            self.assertIn('## ' + heading, agents)
+        self.assertIn('Do not expand real-device allowlists casually', agents)
+        self.assertIn('Never change Tracking automatically', agents)
+        self.assertIn('Never default to `0.0.0.0` or silently enable LAN', agents)
+        self.assertIn('screenshots', agents)
+        self.assertIn('experimental, unfinished, unsupported, disabled-by-default', agents)
+        self.assertIn('all three languages', agents)
+        self.assertIn('simulator tests', agents)
+        self.assertIn('real-hardware verification status', agents)
+        contributing = (ROOT / 'CONTRIBUTING.md').read_text(encoding='utf-8')
+        self.assertIn('Security issues:', contributing)
+        self.assertIn('Pull request expectations', contributing)
+        security = (ROOT / 'SECURITY.md').read_text(encoding='utf-8')
+        self.assertIn('Reporting a vulnerability', security)
+        self.assertIn('docs/SECURITY.md', security)
+        self.assertTrue('do not include' in security.lower() or 'do **not** include' in security)
+        pytest_config = (ROOT / 'pytest.ini').read_text(encoding='utf-8')
+        self.assertIn('testpaths = tests', pytest_config)
+        for name in ('README.md', 'README.zh-CN.md', 'README.zh-TW.md'):
+            readme = (ROOT / name).read_text(encoding='utf-8')
+            self.assertIn('CONTRIBUTING.md', readme, name)
+            self.assertIn('SECURITY.md', readme, name)
 
     def test_public_startup_script_resolves_relative_install_root(self):
         script = (ROOT / 'scripts' / 'sharpcap_start.py').read_text(encoding='utf-8')
@@ -296,12 +357,13 @@ class PackageIsolationTests(unittest.TestCase):
         svg = (ROOT / 'assets' / 'pockethc.svg').read_bytes()
         self.assertTrue((ROOT / 'assets' / 'pockethc.ico').is_file())
         uri = 'data:image/svg+xml;base64,' + base64.b64encode(svg).decode('ascii')
-        readme = (ROOT / 'README.md').read_text(encoding='utf-8')
-        self.assertIn('src="assets/pockethc.svg"', readme)
-        for shot in ('control-desktop.png', 'control-mobile.png',
-                     'control-login.png', 'observing-experimental.png'):
-            self.assertIn('assets/readme/' + shot, readme)
-            self.assertTrue((ROOT / 'assets' / 'readme' / shot).is_file(), shot)
+        for name in ('README.md', 'README.zh-CN.md', 'README.zh-TW.md'):
+            readme = (ROOT / name).read_text(encoding='utf-8')
+            self.assertIn('src="assets/pockethc.svg"', readme, name)
+            for shot in ('control-desktop.png', 'control-mobile.png',
+                         'control-login.png', 'observing-experimental.png'):
+                self.assertIn('assets/readme/' + shot, readme, (name, shot))
+                self.assertTrue((ROOT / 'assets' / 'readme' / shot).is_file(), shot)
         for name in ('control_panel.html', 'observing_panel.html', 'live_annotation.html'):
             text = (ROOT / 'bridge' / name).read_text(encoding='utf-8')
             self.assertIn('rel="icon" href="' + uri + '"', text, name)
@@ -490,12 +552,29 @@ class GatewayControlTests(unittest.TestCase):
                        'shared-producer', 'same-frame-annotation-frame'):
             self.assertNotIn(marker, health['features'])
 
+    def test_lan_pairing_is_disabled_by_default(self):
+        status, _, body = self.harness.request('GET', '/health')
+        self.assertEqual(status, 200)
+        health = json.loads(body.decode('utf-8'))
+        self.assertIs(health.get('lan_enabled'), False)
+        status, _, body = self.harness.request(
+            'POST', '/api/pair/create', {}, bearer=TOKEN)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body.decode('utf-8')).get('code'), 'lan_disabled')
+        status, _, body = self.harness.request(
+            'POST', '/api/pair/redeem', {'pairing_token': 'a' * 24})
+        self.assertEqual(status, 403)
+
     def test_control_page_is_served_without_images_or_observing_links(self):
         status, headers, body = self.harness.request('GET', '/control')
         self.assertEqual(status, 200)
         text = body.decode('utf-8')
         self.assertIn('id="app"', text)
-        self.assertIn('控制与可选只读预览 · 不保存图像', text)
+        self.assertIn('在浏览器中控制 SharpCap，照片保存在电脑上', text)
+        self.assertIn('输入启动器上显示的 6 位连接码', text)
+        self.assertIn('连接 SharpCap', text)
+        self.assertIn('高级连接选项', text)
+        self.assertNotIn('不保存图像', text)
         self.assertNotIn('/api/preview', text)
         self.assertNotIn('/observing', text)
         self.assertIn('/api/live/frame', text)
@@ -706,6 +785,7 @@ class GatewayControlTests(unittest.TestCase):
             self.assertIsNotNone(health)
             self.assertEqual(health['edition'], 'control')
             self.assertEqual(health['capabilities']['observing'], False)
+            self.assertIs(health.get('lan_enabled'), False)
             base = 'http://127.0.0.1:%s' % port
             request = urllib.request.Request(
                 base + '/api/command',
@@ -733,6 +813,141 @@ class GatewayControlTests(unittest.TestCase):
             if not artifacts_existed and (ROOT / 'artifacts').exists():
                 import shutil
                 shutil.rmtree(ROOT / 'artifacts', ignore_errors=True)
+
+
+class GatewayLanPairingTests(unittest.TestCase):
+    def setUp(self):
+        self.harness = GatewayHarness(MockControlAdapter(), allow_lan=True)
+
+    def tearDown(self):
+        self.harness.close()
+
+    def _create(self, bearer=TOKEN, origin=None):
+        status, _, body = self.harness.request(
+            'POST', '/api/pair/create', {}, bearer=bearer, origin=origin)
+        try:
+            payload = json.loads(body.decode('utf-8'))
+        except ValueError:
+            payload = {}
+        return status, payload
+
+    def _redeem(self, code, origin=None):
+        status, _, body = self.harness.request(
+            'POST', '/api/pair/redeem', {'pairing_token': code}, origin=origin)
+        try:
+            payload = json.loads(body.decode('utf-8'))
+        except ValueError:
+            payload = {}
+        return status, payload
+
+    def test_create_requires_loopback_full_token_and_lan_enabled(self):
+        status, _, body = self.harness.request('GET', '/health')
+        self.assertIs(json.loads(body.decode('utf-8')).get('lan_enabled'), True)
+        self.assertEqual(self._create(bearer=None)[0], 401)
+        self.assertEqual(self._create(bearer=short_code(TOKEN))[0], 401)
+        self.assertEqual(self._create(bearer='wrong-token-000000')[0], 401)
+        self.assertEqual(self._create(origin='https://evil.example')[0], 403)
+        status, payload = self._create()
+        self.assertEqual(status, 200)
+        self.assertTrue(payload.get('ok'))
+        code = payload.get('pairing_token')
+        self.assertIsInstance(code, str)
+        self.assertGreaterEqual(len(code), 16)
+        self.assertNotIn(TOKEN, code)
+        self.assertGreater(payload.get('expires_in'), 0)
+
+    def test_redeem_is_one_time_and_session_works_for_commands(self):
+        status, issued = self._create()
+        self.assertEqual(status, 200)
+        code = issued['pairing_token']
+        self.assertEqual(self._redeem(code, origin='https://evil.example')[0], 403)
+        # The rejected cross-origin attempt must not consume the code.
+        origin = self.harness.base
+        status, redeemed = self._redeem(code, origin=origin)
+        self.assertEqual(status, 200)
+        self.assertTrue(redeemed.get('ok'))
+        session = redeemed.get('session_token')
+        self.assertIsInstance(session, str)
+        self.assertGreaterEqual(len(session), 16)
+        self.assertNotEqual(session, TOKEN)
+        self.assertNotEqual(session, code)
+        self.assertNotIn(TOKEN, session)
+        self.assertEqual(self._redeem(code)[0], 401)
+        status, payload = self.harness.command('ping', token=session)
+        self.assertEqual(status, 200)
+        self.assertTrue(payload.get('ok'))
+        # A temporary session cannot mint further pairing codes.
+        self.assertEqual(self._create(bearer=session)[0], 401)
+        self.assertEqual(
+            self.harness.command('ping', token='wrong-session-000000')[0], 401)
+        # The short code keeps working for local loopback clients.
+        self.assertEqual(self.harness.command('ping', token=short_code(TOKEN))[0], 200)
+
+    def test_redeem_requires_lan_enabled(self):
+        status, issued = self._create()
+        self.assertEqual(status, 200)
+        self.harness.allow_lan = False
+        # Existing harness handler still has LAN enabled; verify a fresh default
+        # harness refuses redeem even for a plausible code.
+        other = GatewayHarness(MockControlAdapter())
+        try:
+            status, _, _ = other.request(
+                'POST', '/api/pair/redeem', {'pairing_token': issued['pairing_token']})
+            self.assertEqual(status, 403)
+        finally:
+            other.close()
+
+
+class PairingManagerTests(unittest.TestCase):
+    def test_codes_are_one_time_and_expire(self):
+        now = [1000.0]
+        manager = PairingManager(clock=lambda: now[0], pairing_ttl=600.0,
+                                 session_ttl=7200.0)
+        issued = manager.issue()
+        code = issued['pairing_token']
+        self.assertEqual(issued['expires_in'], 600)
+        self.assertEqual(manager.pending_count(), 1)
+        redeemed = manager.redeem(code)
+        self.assertIsNotNone(redeemed)
+        session = redeemed['session_token']
+        self.assertEqual(redeemed['expires_in'], 7200)
+        self.assertIsNone(manager.redeem(code))
+        self.assertTrue(manager.session_valid(session))
+        now[0] += 7201.0
+        self.assertFalse(manager.session_valid(session))
+        self.assertEqual(manager.session_count(), 0)
+        expired = manager.issue()['pairing_token']
+        now[0] += 601.0
+        self.assertIsNone(manager.redeem(expired))
+        self.assertEqual(manager.pending_count(), 0)
+
+    def test_pending_code_limit_and_invalid_inputs(self):
+        manager = PairingManager(clock=lambda: 0.0)
+        codes = [manager.issue()['pairing_token'] for _ in range(20)]
+        self.assertEqual(manager.pending_count(), 16)
+        self.assertIsNone(manager.redeem(None))
+        self.assertIsNone(manager.redeem('short'))
+        self.assertIsNone(manager.redeem('x' * 24))
+        self.assertFalse(manager.session_valid('short'))
+        valid = [code for code in codes if manager.redeem(code)]
+        self.assertGreaterEqual(len(valid), 1)
+
+
+class QrCodeTests(unittest.TestCase):
+    def test_qr_matrix_is_square_with_finder_patterns(self):
+        url = 'http://192.168.1.20:8080/control#pair=ABCDEFGHIJKLMNOPQRSTUVWX'
+        matrix = qr_matrix(url)
+        size = len(matrix)
+        self.assertGreaterEqual(size, 21)
+        self.assertEqual((size - 21) % 4, 0)
+        self.assertTrue(all(len(row) == size for row in matrix))
+        for x, y in ((0, 0), (size - 7, 0), (0, size - 7)):
+            for dy in range(7):
+                for dx in range(7):
+                    border = dx in (0, 6) or dy in (0, 6)
+                    core = 2 <= dx <= 4 and 2 <= dy <= 4
+                    self.assertEqual(bool(matrix[y + dy][x + dx]), border or core)
+        self.assertEqual(matrix, qr_matrix(url))
 
 
 class LauncherCapabilityTests(unittest.TestCase):

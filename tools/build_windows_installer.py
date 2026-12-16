@@ -215,13 +215,18 @@ def prepare_build_root(build_root, iss_path, version, source_dir=None, runtime_d
                 raise ValueError('Package manifest version %r does not match %r' % (
                     manifest.get('version'), version))
         file_count = sum(1 for item in package_dir.rglob('*') if item.is_file())
-    required = ('README.md', 'LICENSE', 'THIRD_PARTY_NOTICES.md',
+    required = ('README.md', 'README.zh-CN.md', 'README.zh-TW.md',
+                'AGENTS.md', 'CONTRIBUTING.md', 'SECURITY.md', 'pytest.ini',
+                'LICENSE', 'THIRD_PARTY_NOTICES.md',
                 'bridge/gateway_control.py', 'bridge/gateway.py', 'bridge/observing.py',
                 'bridge/observing_panel.html', 'scripts/windows_launcher.py',
                 'scripts/windows_prepare.py', 'scripts/sharpcap_start.py',
                 'scripts/sharpcap_observing_start.py', 'scripts/start_gateway.ps1',
-                'scripts/start_observing_gateway.ps1', 'docs/OBSERVING_EXPERIMENTAL.md',
-                'docs/RELEASE_REVIEW.md')
+                'scripts/start_observing_gateway.ps1',
+                'docs/QUICK_START.md', 'docs/MOBILE_CONNECTION.md',
+                'docs/COMPATIBILITY.md', 'docs/TROUBLESHOOTING.md',
+                'docs/SECURITY.md', 'docs/ARCHITECTURE.md', 'docs/DEVELOPMENT.md',
+                'docs/OBSERVING_EXPERIMENTAL.md', 'docs/RELEASE_REVIEW.md')
     missing = [name for name in required if not (package_dir / name).is_file()]
     if missing:
         raise ValueError('Product package is missing required files: %s' % ', '.join(missing))

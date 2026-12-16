@@ -14,8 +14,18 @@ token
 id_rsa*
 *.ppk
 
-# Internal records (kept out of the published repository)
-docs/
+# Internal records (kept out of the published repository); only public docs are tracked
+docs/*
+!docs/QUICK_START.md
+!docs/MOBILE_CONNECTION.md
+!docs/COMPATIBILITY.md
+!docs/TROUBLESHOOTING.md
+!docs/SECURITY.md
+!docs/ARCHITECTURE.md
+!docs/DEVELOPMENT.md
+!docs/OBSERVING_EXPERIMENTAL.md
+!docs/RELEASE_REVIEW.md
+!docs/LIVE_PREVIEW_EVALUATION.md
 PROJECT_TIMELINE.md
 Sharpcap Bridge-MVP开发任务书.md
 experiments/

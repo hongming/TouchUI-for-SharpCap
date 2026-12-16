@@ -83,6 +83,213 @@
     --capture-fg: #fff;
     --capture-line: #0a6f9e;
   }
+  :root[data-theme="red"] {
+    color-scheme: dark;
+    --bg: #030000;
+    --bg-top: #0b0202;
+    --panel: #0a0202;
+    --panel2: #130404;
+    --line: #3b1010;
+    --text: #d98a8a;
+    --muted: #9c5656;
+    --accent: #ff6b6b;
+    --ok: #d98a8a;
+    --warn: #e28866;
+    --danger: #ff5c5c;
+    --dot: #7a3a3a;
+    --shadow: 0 8px 24px rgba(0,0,0,.55);
+    --input-bg: #070101;
+    --btn-bg: #100303;
+    --btn-active: #260808;
+    --track: #2a0808;
+    --top-bg: rgba(5,0,0,.96);
+    --toast-bg: #1a0505;
+    --thumb-border: #050000;
+    --stop-bg: #a51d1d;
+    --stop-fg: #ffdada;
+    --accent-soft: rgba(255,90,90,.14);
+    --accent-line: rgba(255,90,90,.55);
+    --ok-soft: rgba(217,138,138,.07);
+    --ok-line: rgba(217,138,138,.40);
+    --bad-soft: rgba(255,92,92,.08);
+    --bad-line: rgba(255,92,92,.45);
+    --warn-soft: rgba(226,136,102,.07);
+    --warn-line: rgba(226,136,102,.45);
+    --stop-soft: rgba(255,92,92,.15);
+    --stop-line: rgba(255,92,92,.55);
+    --capture-bg: rgba(110,25,25,.92);
+    --capture-fg: #ffe8e8;
+    --capture-line: rgba(255,110,110,.65);
+  }
+  :root[data-theme="red"] input::placeholder { color: var(--muted); opacity: 1; }
+  :root[data-high-contrast="true"] {
+    --line: rgba(214,230,248,.62);
+    --muted: #c2d2e3;
+    --text: #ffffff;
+    --accent: #a8e6ff;
+    --accent-line: rgba(168,230,255,.85);
+  }
+  :root[data-high-contrast="true"][data-theme="light"] {
+    --line: #6f8499;
+    --muted: #2f4358;
+    --text: #04101c;
+    --accent: #00527d;
+    --accent-line: #00527d;
+    --ok: #0b5d38;
+    --warn: #6b4700;
+    --danger: #8f151b;
+  }
+  :root[data-high-contrast="true"][data-theme="red"] {
+    --line: #8c3030;
+    --muted: #d88484;
+    --text: #ffd0d0;
+    --accent: #ff7a7a;
+    --accent-line: #ff7a7a;
+    --ok: #e09a9a;
+    --warn: #e89070;
+    --danger: #ff6060;
+  }
+  #login, #app, #displaySheet { filter: brightness(var(--ui-brightness, 1)); transition: filter .15s ease; }
+  :root[data-theme="red"] .header-logo,
+  :root[data-theme="red"] .login-logo { filter: grayscale(1) brightness(.68) sepia(1) saturate(8) hue-rotate(-55deg); }
+  :root[data-high-contrast="true"] .btn,
+  :root[data-high-contrast="true"] .top-action,
+  :root[data-high-contrast="true"] .theme-btn,
+  :root[data-high-contrast="true"] .seg-btn,
+  :root[data-high-contrast="true"] .readout-btn,
+  :root[data-high-contrast="true"] .step-btn,
+  :root[data-high-contrast="true"] .jog,
+  :root[data-high-contrast="true"] select,
+  :root[data-high-contrast="true"] input[type="search"],
+  :root[data-high-contrast="true"] input[type="number"],
+  :root[data-high-contrast="true"] details.fold-card > summary {
+    border-width: 2px;
+    font-weight: 750;
+  }
+  :root[data-high-contrast="true"] .btn { min-height: 58px; font-size: 17px; }
+  :root[data-high-contrast="true"] .btn.big { min-height: 64px; font-size: 18px; }
+  :root[data-high-contrast="true"] .top-action { min-height: 64px; font-size: 19px; }
+  :root[data-high-contrast="true"] .theme-btn { min-height: 56px; min-width: 56px; font-size: 14px; }
+  :root[data-high-contrast="true"] .jog,
+  :root[data-high-contrast="true"] .pad .blank { min-height: 78px; }
+  :root[data-high-contrast="true"] .jog { font-size: 17px; }
+  :root[data-high-contrast="true"] .jog svg { width: 30px; height: 30px; }
+  :root[data-high-contrast="true"] .jog small { font-size: 12px; }
+  :root[data-high-contrast="true"] .pill { border-width: 2px; font-size: 13px; padding: 7px 11px; }
+  :root[data-high-contrast="true"] .card h2 { font-size: 19px; }
+  :root[data-high-contrast="true"] details.fold-card > summary { min-height: 64px; font-size: 17px; }
+  :root[data-high-contrast="true"] input[type="range"]::-webkit-slider-runnable-track { height: 12px; }
+  :root[data-high-contrast="true"] input[type="range"]::-webkit-slider-thumb { width: 36px; height: 36px; margin-top: -12px; }
+  :root[data-glove="true"] .btn,
+  :root[data-glove="true"] .top-action,
+  :root[data-glove="true"] .theme-btn,
+  :root[data-glove="true"] .seg-btn,
+  :root[data-glove="true"] .readout-btn,
+  :root[data-glove="true"] .step-btn,
+  :root[data-glove="true"] select,
+  :root[data-glove="true"] input[type="search"],
+  :root[data-glove="true"] input[type="number"],
+  :root[data-glove="true"] details.fold-card > summary {
+    min-height: 64px;
+  }
+  :root[data-glove="true"] .btn { padding: 12px 16px; font-size: 17px; }
+  :root[data-glove="true"] .btn-row { gap: 12px; }
+  :root[data-glove="true"] .stretch-grid { gap: 12px; }
+  :root[data-glove="true"] .mount-toolbar { gap: 10px; }
+  :root[data-glove="true"] .adjust-row { grid-template-columns: 64px minmax(0, 1fr) 64px; gap: 10px; }
+  :root[data-glove="true"] .pad { gap: 12px; max-width: 344px; }
+  :root[data-glove="true"] .jog,
+  :root[data-glove="true"] .pad .blank { min-height: 90px; }
+  :root[data-glove="true"] .jog { padding: 6px; font-size: 17px; }
+  :root[data-glove="true"] .jog svg { width: 30px; height: 30px; }
+  :root[data-glove="true"] input[type="range"] { height: 64px; }
+  :root[data-glove="true"] input[type="range"]::-webkit-slider-runnable-track { height: 12px; }
+  :root[data-glove="true"] input[type="range"]::-webkit-slider-thumb { width: 40px; height: 40px; margin-top: -14px; }
+  :root[data-glove="true"] input[type="range"]::-moz-range-track { height: 12px; }
+  :root[data-glove="true"] input[type="range"]::-moz-range-thumb { width: 38px; height: 38px; }
+  :root[data-glove="true"] .presets { gap: 10px; }
+  :root[data-glove="true"] .presets .btn { min-height: 58px; }
+
+  .display-sheet {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    padding-left: max(16px, env(safe-area-inset-left));
+    padding-right: max(16px, env(safe-area-inset-right));
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
+  .display-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,.62); }
+  .display-panel {
+    position: relative;
+    width: min(440px, 100%);
+    max-height: calc(100vh - 32px);
+    overflow: auto;
+    background: var(--panel);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    padding: 18px;
+    box-shadow: var(--shadow);
+  }
+  .display-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+  .display-head h2 { margin: 0; font-size: 19px; }
+  .display-group { margin: 14px 0; }
+  .display-label { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; color: var(--muted); font-size: 13px; }
+  .display-label strong { color: var(--text); font-variant-numeric: tabular-nums; }
+  .segmented { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .seg-btn {
+    min-height: 48px;
+    padding: 8px 6px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--btn-bg);
+    color: var(--text);
+    font-size: 14px;
+    font-weight: 650;
+  }
+  .seg-btn.active { border-color: var(--accent-line); background: var(--accent-soft); color: var(--accent); }
+  .display-toggle {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 58px;
+    margin: 10px 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel2);
+    cursor: pointer;
+  }
+  .display-toggle input[type="checkbox"] {
+    appearance: none; -webkit-appearance: none;
+    width: 30px; height: 30px; flex: none; margin: 0;
+    display: grid; place-items: center;
+    border-radius: 8px;
+    border: 2px solid var(--line);
+    background: var(--input-bg);
+    accent-color: var(--accent);
+  }
+  .display-toggle input[type="checkbox"]:checked {
+    border-color: var(--accent-line);
+    background: var(--accent-soft);
+  }
+  .display-toggle input[type="checkbox"]:checked::after {
+    content: "✓";
+    color: var(--accent);
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1;
+  }
+  .display-toggle span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .display-toggle strong { font-size: 15px; font-weight: 650; }
+  .display-toggle small { color: var(--muted); font-size: 12px; line-height: 1.4; }
+  .display-note { margin: 12px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
   * { box-sizing: border-box; }
   html, body { min-height: 100%; }
   body {
@@ -136,6 +343,46 @@
     margin-bottom: 12px;
   }
   .login-error { color: var(--danger); font-size: 13px; min-height: 18px; margin: 10px 0 0; }
+  .login-card details.advanced-login {
+    margin-top: 12px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+  }
+  .login-card details.advanced-login summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 44px;
+    padding: 4px 2px;
+    color: var(--muted);
+    font-size: 13px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .login-card details.advanced-login summary::-webkit-details-marker { display: none; }
+  .login-card details.advanced-login summary::after {
+    content: "▸";
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .login-card details.advanced-login[open] summary::after { content: "▾"; }
+  .login-card p.advanced-hint {
+    margin: 2px 0 10px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+  .login-card .advanced-body input {
+    min-height: 46px;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+    font-size: 14px;
+  }
+  .login-card .advanced-connect-btn {
+    width: 100%;
+    min-height: 46px;
+    font-size: 14px;
+  }
 
   .top {
     position: sticky;
@@ -601,11 +848,24 @@
 (function () {
   var theme = null;
   try { theme = localStorage.getItem('sharpcap-control-theme'); } catch (error) {}
-  if (theme !== 'light' && theme !== 'dark') {
+  if (theme !== 'light' && theme !== 'dark' && theme !== 'red') {
     theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches)
       ? 'light' : 'dark';
   }
   document.documentElement.setAttribute('data-theme', theme);
+  try {
+    var storedBrightness = localStorage.getItem('sharpcap-control-brightness');
+    var brightness = (storedBrightness === null || storedBrightness === '')
+      ? 100 : Number(storedBrightness);
+    if (!isFinite(brightness)) brightness = 100;
+    brightness = Math.max(45, Math.min(100, Math.round(brightness)));
+    document.documentElement.style.setProperty('--ui-brightness', String(brightness / 100));
+  } catch (error) {}
+  try {
+    var prefs = JSON.parse(localStorage.getItem('sharpcap-control-display') || '{}');
+    if (prefs && prefs.contrast === true) document.documentElement.setAttribute('data-high-contrast', 'true');
+    if (prefs && prefs.glove === true) document.documentElement.setAttribute('data-glove', 'true');
+  } catch (error) {}
 })();
 </script>
 </head>
@@ -615,7 +875,7 @@
   <div class="login-card">
     <img class="login-logo" src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiB2aWV3Qm94PSIwIDAgNTEyIDUxMiI+CiAgPHJlY3Qgd2lkdGg9IjUxMiIgaGVpZ2h0PSI1MTIiIHJ4PSIxMTIiIGZpbGw9IiMwRDFCMkEiLz4KICA8IS0tIHRvdWNoc2NyZWVuIC0tPgogIDxyZWN0IHg9IjE5MCIgeT0iNjYiIHdpZHRoPSIyNjIiIGhlaWdodD0iMTkwIiByeD0iMzQiIGZpbGw9IiMwRDFCMkEiIHN0cm9rZT0iI0Y1RjBFNiIgc3Ryb2tlLXdpZHRoPSIyMiIvPgogIDwhLS0gbmlnaHQgc2t5IC0tPgogIDxwYXRoIGQ9Ik0zNzAgODggUTM3NyAxMjMgNDExIDEzMCBRMzc3IDEzNyAzNzAgMTcyIFEzNjMgMTM3IDMyOSAxMzAgUTM2MyAxMjMgMzcwIDg4IFoiIGZpbGw9IiNGNkI5NEEiLz4KICA8Y2lyY2xlIGN4PSIyNTIiIGN5PSIxMTIiIHI9IjgiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSIyNzIiIGN5PSIyMDgiIHI9IjYiIGZpbGw9IiNGNUYwRTYiLz4KICA8Y2lyY2xlIGN4PSI0MjAiIGN5PSIyMDQiIHI9IjUiIGZpbGw9IiNGNUYwRTYiLz4KICA8IS0tIHRvdWNoIHJpcHBsZXMgLS0+CiAgPGcgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRjZCOTRBIiBzdHJva2Utd2lkdGg9IjE1IiBzdHJva2UtbGluZWNhcD0icm91bmQiPgogICAgPHBhdGggZD0iTTMwNCAxODYgUTI5MiAyMDYgMzAyIDIyOCIvPgogICAgPHBhdGggZD0iTTM2MCAxODYgUTM3MiAyMDYgMzYyIDIyOCIvPgogIDwvZz4KICA8IS0tIHRhcHBpbmcgYXJtIC0tPgogIDxnIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCI+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjMEQxQjJBIiBzdHJva2Utd2lkdGg9IjQ4Ii8+CiAgICA8cGF0aCBkPSJNMjE0IDQzNiBMMjg2IDMxNiBMMzMwIDIxNCIgc3Ryb2tlPSIjRjVGMEU2IiBzdHJva2Utd2lkdGg9IjMyIi8+CiAgPC9nPgogIDwhLS0gcGVyc29uIHNpbGhvdWV0dGUgLS0+CiAgPGcgZmlsbD0iI0Y1RjBFNiI+CiAgICA8Y2lyY2xlIGN4PSIxNjAiIGN5PSIzMzgiIHI9IjQyIi8+CiAgICA8cGF0aCBkPSJNODAgNDg2IFE4OCA0MTAgMTQ4IDM5OCBMMTg0IDM5OCBRMjQwIDQwNiAyNTAgNDg2IFoiLz4KICA8L2c+Cjwvc3ZnPgo=" alt="TouchUI for SharpCap">
     <h1>TouchUI for SharpCap</h1>
-    <p>控制与可选只读预览 · 不保存图像</p>
+    <p>在浏览器中控制 SharpCap，照片保存在电脑上</p>
     <label class="language-row" for="languageSelect">
       <span>界面语言</span>
       <select id="languageSelect" autocomplete="off">
@@ -625,9 +885,18 @@
       </select>
     </label>
     <input id="tokenInput" type="password" autocomplete="off" autocapitalize="off"
-           spellcheck="false" placeholder="输入 6 位数字短码或完整 token" inputmode="numeric" aria-label="控制台短码或 token">
-    <button id="connectBtn" class="btn primary big" type="button">连接</button>
+           spellcheck="false" placeholder="输入启动器上显示的 6 位连接码" inputmode="numeric" aria-label="启动器上显示的 6 位连接码">
+    <button id="connectBtn" class="btn primary big" type="button">连接 SharpCap</button>
     <p id="loginError" class="login-error" hidden></p>
+    <details class="advanced-login" id="advancedLogin">
+      <summary>高级连接选项</summary>
+      <div class="advanced-body">
+        <p class="advanced-hint">仅用于手动输入完整连接凭证；日常使用只需上方的 6 位连接码。</p>
+        <input id="advancedTokenInput" type="password" autocomplete="off" autocapitalize="off"
+               spellcheck="false" placeholder="输入完整连接凭证" aria-label="完整连接凭证">
+        <button id="advancedConnectBtn" class="btn primary advanced-connect-btn" type="button">使用完整凭证连接</button>
+      </div>
+    </details>
   </div>
 </section>
 
@@ -645,7 +914,7 @@
       <span id="mountPill" class="pill">底座未知</span>
     </div>
     <div class="top-right">
-      <button id="themeBtn" class="theme-btn" type="button" aria-label="切换到浅色主题">浅色</button>
+      <button id="themeBtn" class="theme-btn" type="button" aria-label="显示与夜视设置" title="显示与夜视设置">夜视</button>
       <button id="headerStop" class="top-action stop-btn" type="button" aria-label="停止移动和 GoTo" title="停止移动 / GoTo">
         <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
         <span>停止</span>
@@ -854,6 +1123,37 @@
 
 </section>
 
+<div id="displaySheet" class="display-sheet" hidden>
+  <div id="displayBackdrop" class="display-backdrop"></div>
+  <section class="display-panel" role="dialog" aria-modal="true" aria-labelledby="displayTitle">
+    <div class="display-head">
+      <h2 id="displayTitle">显示与夜视</h2>
+      <button id="displayClose" class="btn" type="button">关闭</button>
+    </div>
+    <div class="display-group">
+      <span class="display-label">主题</span>
+      <div class="segmented" role="group" aria-label="主题">
+        <button class="seg-btn" type="button" data-theme-choice="dark" aria-pressed="true">深色</button>
+        <button class="seg-btn" type="button" data-theme-choice="red" aria-pressed="false">红色夜视</button>
+        <button class="seg-btn" type="button" data-theme-choice="light" aria-pressed="false">浅色</button>
+      </div>
+    </div>
+    <div class="display-group">
+      <label class="display-label" for="brightnessRange">整体亮度 <strong id="brightnessRead">100%</strong></label>
+      <input id="brightnessRange" type="range" min="45" max="100" step="5" value="100" aria-label="整体亮度">
+    </div>
+    <label class="display-toggle">
+      <input id="contrastToggle" type="checkbox">
+      <span><strong>高对比度大按钮</strong><small>更亮的边界与文字，更大的触控按钮</small></span>
+    </label>
+    <label class="display-toggle">
+      <input id="gloveToggle" type="checkbox">
+      <span><strong>戴手套模式</strong><small>扩大按钮、方向键与滑块的触控区域</small></span>
+    </label>
+    <p class="display-note">夜视设置只保存在本机浏览器，不会上传，也不会改变相机或底座状态。</p>
+  </section>
+</div>
+
 <script>
 (() => {
   'use strict';
@@ -864,8 +1164,6 @@
   "TouchUI for SharpCap 控制台": "TouchUI for SharpCap Control",
   "控制台": "Control",
   "界面语言": "Language",
-  "输入 6 位数字短码或完整 token": "Enter 6-digit code or full token",
-  "控制台短码或 token": "Console code or token",
   "连接": "Connect",
   "拍摄一张并保存当前显示画面": "Capture and save the current displayed image",
   "保存当前显示画面（含显示拉伸）": "Save the current displayed image (with stretch)",
@@ -987,8 +1285,6 @@
   "已自动拉伸": "Auto stretch applied",
   "已恢复默认显示": "Default display restored",
   "请求超时：Gateway 无响应": "Request timed out: Gateway not responding",
-  "认证失败，请重新输入短码或 token": "Authentication failed; enter the code or token again",
-  "认证失效或短码/token 错误，请重新输入。": "Session expired or code/token is incorrect. Enter it again.",
   "底座不可移动：未选择或不在允许列表": "Mount cannot move: none selected or not allowed",
   "底座正在移动；请先松开或按停止，等待归零后再移动。": "Mount is moving; release or press Stop and wait until idle.",
   "当前没有可用速度": "No speed available",
@@ -1037,12 +1333,13 @@
   "历元未知": "Epoch unknown",
   "已 Park": "Parked",
   "速度不可用": "Speed unavailable",
-  "请输入 6 位数字短码，或至少 16 个字符的完整 token。": "Enter a 6-digit code or a full token of at least 16 characters.",
   "相机读取失败": "Camera read failed",
   "底座读取失败": "Mount read failed",
   "相机状态读取失败：{message}": "Camera status read failed: {message}",
   "底座状态读取失败：{message}": "Mount status read failed: {message}",
   "连接失败": "Connection failed",
+  "二维码配对已失效，请在电脑启动器刷新二维码": "QR pairing expired. Refresh the QR code in the desktop launcher.",
+  "正在通过二维码配对…": "Pairing via QR code…",
   "正在采集，先结束采集": "Capturing; stop capture first",
   "底座移动中，等停止后再拍": "Mount is moving; wait until it stops",
   "保存中…": "Saving…",
@@ -1115,7 +1412,6 @@
   "停止请求超时": "Stop request timed out",
   "底座未确认停止": "Mount stop could not be confirmed",
   "{label} 写入未确认：设备未返回读回值": "{label} write unconfirmed: device returned no readback",
-  "控制与可选只读预览 · 不保存图像": "Control with optional read-only preview · No images stored",
   "实时预览": "Live preview",
   "未开启": "Off",
   "打开后可手动开始低频只读预览；默认关闭。": "Open this card and start a low-rate read-only preview manually; off by default.",
@@ -1132,14 +1428,37 @@
   "已停止": "Stopped",
   "预览失败：{message}": "Preview failed: {message}",
   "预览已停止：{message}": "Preview stopped: {message}",
-  "帧 {age} ms · 曝光 {exposure} ms · 剩余 {remaining} 帧": "Frame {age} ms · exposure {exposure} ms · {remaining} left"
+  "帧 {age} ms · 曝光 {exposure} ms · 剩余 {remaining} 帧": "Frame {age} ms · exposure {exposure} ms · {remaining} left",
+  "连接 SharpCap": "Connect SharpCap",
+  "在浏览器中控制 SharpCap，照片保存在电脑上": "Control SharpCap in your browser; photos are saved on your computer",
+  "输入启动器上显示的 6 位连接码": "Enter the 6-digit connection code shown in the launcher",
+  "启动器上显示的 6 位连接码": "6-digit connection code shown in the launcher",
+  "高级连接选项": "Advanced connection options",
+  "仅用于手动输入完整连接凭证；日常使用只需上方的 6 位连接码。": "Only for entering the full connection credential manually; for everyday use, just enter the 6-digit code above.",
+  "输入完整连接凭证": "Enter full connection credential",
+  "完整连接凭证": "Full connection credential",
+  "使用完整凭证连接": "Connect with full credential",
+  "请输入启动器上显示的 6 位连接码。": "Enter the 6-digit connection code shown in the launcher.",
+  "请输入完整的连接凭证（至少 16 个字符）。": "Enter the full connection credential (at least 16 characters).",
+  "认证失败，请重新输入连接码": "Authentication failed; enter the connection code again",
+  "认证失效或连接码错误，请重新输入。": "Session expired or the connection code is incorrect. Enter it again.",
+  "显示与夜视": "Display & night vision",
+  "显示与夜视设置": "Display and night-vision settings",
+  "夜视": "Night",
+  "关闭": "Close",
+  "主题": "Theme",
+  "红色夜视": "Red night vision",
+  "整体亮度": "Overall brightness",
+  "高对比度大按钮": "High-contrast large buttons",
+  "更亮的边界与文字，更大的触控按钮": "Brighter borders and text, larger touch targets",
+  "戴手套模式": "Glove mode",
+  "扩大按钮、方向键与滑块的触控区域": "Enlarge touch areas for buttons, directional pad, and sliders",
+  "夜视设置只保存在本机浏览器，不会上传，也不会改变相机或底座状态。": "Night-vision settings are stored only in this browser; they are not uploaded and never change the camera or mount."
 },
     'zh-TW': {
   "TouchUI for SharpCap 控制台": "TouchUI for SharpCap 控制台",
   "控制台": "控制台",
   "界面语言": "介面語言",
-  "输入 6 位数字短码或完整 token": "輸入 6 位數字短碼或完整 token",
-  "控制台短码或 token": "控制台短碼或 token",
   "连接": "連接",
   "拍摄一张并保存当前显示画面": "拍攝一張並儲存目前顯示畫面",
   "保存当前显示画面（含显示拉伸）": "儲存目前顯示畫面（含顯示拉伸）",
@@ -1261,8 +1580,6 @@
   "已自动拉伸": "已自動拉伸",
   "已恢复默认显示": "已恢復預設顯示",
   "请求超时：Gateway 无响应": "請求逾時：Gateway 無回應",
-  "认证失败，请重新输入短码或 token": "認證失敗，請重新輸入短碼或 token",
-  "认证失效或短码/token 错误，请重新输入。": "認證失效或短碼/token 錯誤，請重新輸入。",
   "底座不可移动：未选择或不在允许列表": "底座不可移動：未選擇或不在允許清單",
   "底座正在移动；请先松开或按停止，等待归零后再移动。": "底座正在移動；請先放開或按停止，等待歸零後再移動。",
   "当前没有可用速度": "目前沒有可用速度",
@@ -1311,12 +1628,13 @@
   "历元未知": "曆元未知",
   "已 Park": "已 Park",
   "速度不可用": "速度不可用",
-  "请输入 6 位数字短码，或至少 16 个字符的完整 token。": "請輸入 6 位數字短碼，或至少 16 個字元的完整 token。",
   "相机读取失败": "相機讀取失敗",
   "底座读取失败": "底座讀取失敗",
   "相机状态读取失败：{message}": "相機狀態讀取失敗：{message}",
   "底座状态读取失败：{message}": "底座狀態讀取失敗：{message}",
   "连接失败": "連線失敗",
+  "二维码配对已失效，请在电脑启动器刷新二维码": "QR 碼配對已失效，請在電腦啟動器重新整理 QR 碼。",
+  "正在通过二维码配对…": "正在透過 QR 碼配對…",
   "正在采集，先结束采集": "正在擷取，先結束擷取",
   "底座移动中，等停止后再拍": "底座移動中，等停止後再拍",
   "保存中…": "儲存中…",
@@ -1389,7 +1707,6 @@
   "停止请求超时": "停止請求逾時",
   "底座未确认停止": "底座未確認停止",
   "{label} 写入未确认：设备未返回读回值": "{label} 寫入未確認：裝置未傳回讀回值",
-  "控制与可选只读预览 · 不保存图像": "控制與可選唯讀預覽 · 不儲存圖像",
   "实时预览": "即時預覽",
   "未开启": "未開啟",
   "打开后可手动开始低频只读预览；默认关闭。": "開啟後可手動開始低頻唯讀預覽；預設關閉。",
@@ -1406,7 +1723,32 @@
   "已停止": "已停止",
   "预览失败：{message}": "預覽失敗：{message}",
   "预览已停止：{message}": "預覽已停止：{message}",
-  "帧 {age} ms · 曝光 {exposure} ms · 剩余 {remaining} 帧": "畫面 {age} ms · 曝光 {exposure} ms · 剩餘 {remaining} 影格"
+  "帧 {age} ms · 曝光 {exposure} ms · 剩余 {remaining} 帧": "畫面 {age} ms · 曝光 {exposure} ms · 剩餘 {remaining} 影格",
+  "连接 SharpCap": "連接 SharpCap",
+  "在浏览器中控制 SharpCap，照片保存在电脑上": "在瀏覽器中控制 SharpCap，照片儲存在電腦上",
+  "输入启动器上显示的 6 位连接码": "輸入啟動器上顯示的 6 位連接碼",
+  "启动器上显示的 6 位连接码": "啟動器上顯示的 6 位連接碼",
+  "高级连接选项": "進階連線選項",
+  "仅用于手动输入完整连接凭证；日常使用只需上方的 6 位连接码。": "僅用於手動輸入完整連線憑證；日常使用只需上方的 6 位連接碼。",
+  "输入完整连接凭证": "輸入完整連線憑證",
+  "完整连接凭证": "完整連線憑證",
+  "使用完整凭证连接": "使用完整憑證連接",
+  "请输入启动器上显示的 6 位连接码。": "請輸入啟動器上顯示的 6 位連接碼。",
+  "请输入完整的连接凭证（至少 16 个字符）。": "請輸入完整的連線憑證（至少 16 個字元）。",
+  "认证失败，请重新输入连接码": "認證失敗，請重新輸入連接碼",
+  "认证失效或连接码错误，请重新输入。": "認證失效或連接碼錯誤，請重新輸入。",
+  "显示与夜视": "顯示與夜視",
+  "显示与夜视设置": "顯示與夜視設定",
+  "夜视": "夜視",
+  "关闭": "關閉",
+  "主题": "主題",
+  "红色夜视": "紅色夜視",
+  "整体亮度": "整體亮度",
+  "高对比度大按钮": "高對比大按鈕",
+  "更亮的边界与文字，更大的触控按钮": "更亮的邊界與文字，更大的觸控按鈕",
+  "戴手套模式": "戴手套模式",
+  "扩大按钮、方向键与滑块的触控区域": "擴大按鈕、方向鍵與滑塊的觸控區域",
+  "夜视设置只保存在本机浏览器，不会上传，也不会改变相机或底座状态。": "夜視設定只儲存在本機瀏覽器，不會上傳，也不會變更相機或底座狀態。"
 }
   };
 
@@ -1505,7 +1847,7 @@
     localizeDom(document.body);
     syncCatalogKindUi();
     syncLanguageControls();
-    applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+    applyTheme(document.documentElement.getAttribute('data-theme'));
     renderStopNotice();
     if (opts.refresh !== false && changed) {
       const solveNote = $('solveNote');
@@ -1529,21 +1871,90 @@
 
   const $ = (id) => document.getElementById(id);
   const THEME_KEY = 'sharpcap-control-theme';
+  const DISPLAY_KEY = 'sharpcap-control-display';
+  const BRIGHTNESS_KEY = 'sharpcap-control-brightness';
+
+  function normalizeTheme(theme) {
+    return theme === 'light' || theme === 'red' ? theme : 'dark';
+  }
+
+  function clampBrightness(value) {
+    if (value === null || value === '' || typeof value === 'undefined') return 100;
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 100;
+    return Math.max(45, Math.min(100, Math.round(number)));
+  }
+
+  const displaySettings = { contrast: false, glove: false, brightness: 100 };
+  try {
+    const stored = JSON.parse(localStorage.getItem(DISPLAY_KEY) || '{}');
+    if (stored && stored.contrast === true) displaySettings.contrast = true;
+    if (stored && stored.glove === true) displaySettings.glove = true;
+  } catch (error) {}
+  try {
+    displaySettings.brightness = clampBrightness(localStorage.getItem(BRIGHTNESS_KEY));
+  } catch (error) {}
+
+  function syncDisplayControls() {
+    const range = $('brightnessRange');
+    const read = $('brightnessRead');
+    if (range) range.value = String(displaySettings.brightness);
+    if (read) read.textContent = displaySettings.brightness + '%';
+    const contrast = $('contrastToggle');
+    if (contrast) contrast.checked = displaySettings.contrast;
+    const glove = $('gloveToggle');
+    if (glove) glove.checked = displaySettings.glove;
+    const theme = normalizeTheme(document.documentElement.getAttribute('data-theme'));
+    document.querySelectorAll('[data-theme-choice]').forEach((button) => {
+      const active = button.getAttribute('data-theme-choice') === theme;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+  }
+
+  function applyDisplaySettings() {
+    const root = document.documentElement;
+    root.style.setProperty('--ui-brightness', String(displaySettings.brightness / 100));
+    root.setAttribute('data-high-contrast', displaySettings.contrast ? 'true' : 'false');
+    root.setAttribute('data-glove', displaySettings.glove ? 'true' : 'false');
+    syncDisplayControls();
+  }
+
+  function saveDisplaySettings() {
+    try {
+      localStorage.setItem(DISPLAY_KEY, JSON.stringify({
+        contrast: displaySettings.contrast, glove: displaySettings.glove
+      }));
+      localStorage.setItem(BRIGHTNESS_KEY, String(displaySettings.brightness));
+    } catch (error) {}
+  }
 
   function applyTheme(theme) {
-    document.documentElement.setAttribute('data-theme', theme);
-    const button = $('themeBtn');
-    if (!button) return;
-    button.textContent = theme === 'light' ? t('深色') : t('浅色');
-    button.setAttribute('aria-label', theme === 'light' ? t('切换到深色主题') : t('切换到浅色主题'));
+    document.documentElement.setAttribute('data-theme', normalizeTheme(theme));
+    syncDisplayControls();
   }
 
   function setTheme(theme) {
     applyTheme(theme);
-    try { localStorage.setItem(THEME_KEY, theme); } catch (error) {}
+    try { localStorage.setItem(THEME_KEY, normalizeTheme(theme)); } catch (error) {}
   }
 
-  applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+  function openDisplaySheet() {
+    const sheet = $('displaySheet');
+    if (!sheet) return;
+    syncDisplayControls();
+    sheet.hidden = false;
+    const close = $('displayClose');
+    if (close) close.focus();
+  }
+
+  function closeDisplaySheet() {
+    const sheet = $('displaySheet');
+    if (sheet) sheet.hidden = true;
+  }
+
+  applyTheme(document.documentElement.getAttribute('data-theme'));
+  applyDisplaySettings();
 
   function paramState() {
     return {
@@ -1824,7 +2235,7 @@
     try { data = await response.json(); } catch (error) { data = {}; }
     if (response.status === 401) {
       authLost();
-      throw Object.assign(new Error(t('认证失败，请重新输入短码或 token')), {code: 'unauthorized'});
+      throw Object.assign(new Error(t('认证失败，请重新输入连接码')), {code: 'unauthorized'});
     }
     if (!response.ok || !data.ok) {
       const error = data.error || {};
@@ -1849,6 +2260,7 @@
 
   function authLost() {
     try { stopLivePreviewBeacon(); } catch (error) {}
+    try { closeDisplaySheet(); } catch (error) {}
     state.connected = false;
     state.token = '';
     state.captureBusy = false;
@@ -1861,7 +2273,7 @@
     $('app').hidden = true;
     $('login').hidden = false;
     $('loginError').hidden = false;
-    $('loginError').textContent = t('认证失效或短码/token 错误，请重新输入。');
+    $('loginError').textContent = t('认证失效或连接码错误，请重新输入。');
   }
 
   function setPill(id, text, kind) {
@@ -3284,15 +3696,8 @@
     }, 1000);
   }
 
-  async function connect() {
-    const input = $('tokenInput');
-    const value = input.value.trim();
+  async function enterWithCredential(value, input) {
     $('loginError').hidden = true;
-    if (!/^\d{6}$/.test(value) && value.length < 16) {
-      $('loginError').hidden = false;
-      $('loginError').textContent = t('请输入 6 位数字短码，或至少 16 个字符的完整 token。');
-      return;
-    }
     $('connectBtn').disabled = true;
     state.token = value;
     try {
@@ -3302,7 +3707,7 @@
       if (cameraFailed && mountFailed) throw values.camera.error;
       state.connected = true;
       updateFeatureButtons();
-      input.value = '';
+      if (input) input.value = '';
       $('login').hidden = true;
       $('app').hidden = false;
       setPill('connPill', t('已连接'), cameraFailed ? 'warn' : 'ok');
@@ -3311,13 +3716,68 @@
       if (cameraFailed) toast(t('相机状态读取失败：{message}', {message: values.camera.error.message}), 'warn');
       if (mountFailed) toast(t('底座状态读取失败：{message}', {message: values.mount.error.message}), 'warn');
       startPolling();
+      return true;
     } catch (error) {
       state.token = '';
       $('loginError').hidden = false;
       $('loginError').textContent = error.message || t('连接失败');
+      return false;
     } finally {
       $('connectBtn').disabled = false;
     }
+  }
+
+  async function connect() {
+    const input = $('tokenInput');
+    const value = input.value.trim();
+    $('loginError').hidden = true;
+    if (!/^\d{6}$/.test(value) && value.length < 16) {
+      $('loginError').hidden = false;
+      $('loginError').textContent = t('请输入启动器上显示的 6 位连接码。');
+      return;
+    }
+    await enterWithCredential(value, input);
+  }
+
+  async function connectWithFullCredential() {
+    const input = $('advancedTokenInput');
+    const value = input.value.trim();
+    $('loginError').hidden = true;
+    if (value.length < 16) {
+      $('loginError').hidden = false;
+      $('loginError').textContent = t('请输入完整的连接凭证（至少 16 个字符）。');
+      return;
+    }
+    await enterWithCredential(value, input);
+  }
+
+  async function redeemPairing(pairToken) {
+    $('login').hidden = false;
+    $('app').hidden = true;
+    $('loginError').hidden = false;
+    $('loginError').textContent = t('正在通过二维码配对…');
+    $('connectBtn').disabled = true;
+    let redeemed = null;
+    try {
+      const response = await fetch('/api/pair/redeem', {
+        method: 'POST', cache: 'no-store',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({pairing_token: pairToken})
+      });
+      let data = null;
+      try { data = await response.json(); } catch (error) {}
+      if (!response.ok || !data || data.ok !== true ||
+          typeof data.session_token !== 'string' || data.session_token.length < 16) {
+        throw new Error('pairing');
+      }
+      redeemed = data.session_token;
+    } catch (error) {
+      $('connectBtn').disabled = false;
+      $('loginError').hidden = false;
+      $('loginError').textContent = t('二维码配对已失效，请在电脑启动器刷新二维码');
+      return;
+    }
+    await enterWithCredential(redeemed, null);
   }
 
   async function captureViewedImage() {
@@ -4314,6 +4774,10 @@
     $('tokenInput').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') connect();
     });
+    $('advancedConnectBtn').addEventListener('click', connectWithFullCredential);
+    $('advancedTokenInput').addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') connectWithFullCredential();
+    });
 
     bindParamRange('Exposure');
     bindParamRange('Gain');
@@ -4376,8 +4840,10 @@
         if (!pointer || pointer.pointerId !== event.pointerId || pointer.button !== button) return;
         const rect = button.getBoundingClientRect();
         const slack = 8;
-        if (event.clientX < rect.left - slack || event.clientX > rect.right + slack ||
-            event.clientY < rect.top - slack || event.clientY > rect.bottom + slack) {
+        const allowedSlack = document.documentElement.getAttribute('data-glove') === 'true'
+          ? slack + 12 : slack;
+        if (event.clientX < rect.left - allowedSlack || event.clientX > rect.right + allowedSlack ||
+            event.clientY < rect.top - allowedSlack || event.clientY > rect.bottom + allowedSlack) {
           releaseJogPointer(event.pointerId);
         }
       });
@@ -4415,8 +4881,29 @@
     $('jogStop').addEventListener('click', () => stopMotion(true));
     $('headerStop').addEventListener('click', () => stopMotion(true));
     $('captureBtn').addEventListener('click', () => { captureViewedImage(); });
-    $('themeBtn').addEventListener('click', () => {
-      setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+    $('themeBtn').addEventListener('click', openDisplaySheet);
+    $('displayClose').addEventListener('click', closeDisplaySheet);
+    $('displayBackdrop').addEventListener('click', closeDisplaySheet);
+    document.querySelectorAll('[data-theme-choice]').forEach((button) => {
+      button.addEventListener('click', () => setTheme(button.getAttribute('data-theme-choice')));
+    });
+    $('brightnessRange').addEventListener('input', () => {
+      displaySettings.brightness = clampBrightness($('brightnessRange').value);
+      applyDisplaySettings();
+      saveDisplaySettings();
+    });
+    $('contrastToggle').addEventListener('change', () => {
+      displaySettings.contrast = Boolean($('contrastToggle').checked);
+      applyDisplaySettings();
+      saveDisplaySettings();
+    });
+    $('gloveToggle').addEventListener('change', () => {
+      displaySettings.glove = Boolean($('gloveToggle').checked);
+      applyDisplaySettings();
+      saveDisplaySettings();
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && !$('displaySheet').hidden) closeDisplaySheet();
     });
     for (const id of ['languageSelect', 'languageSelectApp']) {
       const select = $(id);
@@ -4521,6 +5008,16 @@
   bindUi();
   applyLanguage(uiLanguage, {refresh: false});
   setInterval(checkUiLanguage, 2000);
+
+  // QR pairing: consume the one-time code from the URL fragment, strip it
+  // from the address bar immediately, then exchange it for a temporary
+  // in-memory session credential. The long-term token never enters the URL.
+  const pairHash = String(location.hash || '');
+  if (pairHash) {
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (error) {}
+    const pairMatch = pairHash.match(/^#pair=([A-Za-z0-9_-]{16,128})$/);
+    if (pairMatch) redeemPairing(pairMatch[1]);
+  }
 })();
 </script>
 </body>

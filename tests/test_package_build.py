@@ -16,9 +16,14 @@ class UnifiedPackageBuildTests(unittest.TestCase):
         entries = builder.parse_manifest(builder.DEFAULT_MANIFEST)
         targets = {target for _source, target in entries}
         for required in (
-                'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'assets/pockethc.svg',
+                'LICENSE', 'README.md', 'README.zh-CN.md', 'README.zh-TW.md',
+                'AGENTS.md', 'CONTRIBUTING.md', 'SECURITY.md', 'pytest.ini',
+                'THIRD_PARTY_NOTICES.md', 'assets/pockethc.svg',
                 'assets/readme/control-desktop.png', 'assets/readme/control-mobile.png',
                 'assets/readme/control-login.png', 'assets/readme/observing-experimental.png',
+                'docs/QUICK_START.md', 'docs/MOBILE_CONNECTION.md',
+                'docs/COMPATIBILITY.md', 'docs/TROUBLESHOOTING.md',
+                'docs/SECURITY.md', 'docs/ARCHITECTURE.md', 'docs/DEVELOPMENT.md',
                 'docs/OBSERVING_EXPERIMENTAL.md', 'docs/RELEASE_REVIEW.md',
                 'bridge/edition.py', 'bridge/gateway_control.py', 'bridge/gateway.py',
                 'bridge/sharpcap_control.py', 'bridge/sharpcap.py',
@@ -48,7 +53,7 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 'experimental': True, 'supported': False,
                 'manual_entry': 'scripts/start_observing_gateway.ps1'})
             self.assertEqual(manifest['build_markers'], {
-                'gateway': 'pockethc-control-20261216e',
+                'gateway': 'pockethc-control-20261216f',
                 'adapter': 'pockethc-adapter-20261216e',
                 'observing_gateway': 'internal-observing-20261216e',
                 'observing_adapter': 'sharpcap-features-20261216e'})
@@ -63,8 +68,47 @@ class UnifiedPackageBuildTests(unittest.TestCase):
             self.assertIn("OBSERVING_EXPERIMENTAL = True", edition)
             self.assertIn("OBSERVING_SUPPORTED = False", edition)
             readme = (built / 'README.md').read_text(encoding='utf-8')
-            self.assertIn('实验性功能 · 未完成 · 不受支持 · 不保证稳定性 · 仅供手动探索', readme)
+            self.assertIn('Experimental · unfinished · unsupported · no stability guarantee · manual exploration only', readme)
+            self.assertIn('not affiliated with or endorsed by SharpCap', readme)
+            self.assertIn('## About this project', readme)
+            self.assertIn('extensive use of AI coding tools', readme)
+            self.assertNotIn('internal-acceptance-only', readme)
+            self.assertNotIn('build e', readme)
+            self.assertIn('实验性功能 · 未完成 · 不受支持 · 不保证稳定性 · 仅供手动探索',
+                          (built / 'README.zh-CN.md').read_text(encoding='utf-8'))
+            self.assertIn('實驗性功能 · 未完成 · 不受支援 · 不保證穩定性 · 僅供手動探索',
+                          (built / 'README.zh-TW.md').read_text(encoding='utf-8'))
+            self.assertIn('Experimental · unfinished · unsupported · no stability guarantee · manual exploration only',
+                          (built / 'docs' / 'OBSERVING_EXPERIMENTAL.md').read_text(encoding='utf-8'))
+            self.assertIn('internal-acceptance-only',
+                          (built / 'docs' / 'RELEASE_REVIEW.md').read_text(encoding='utf-8'))
+            for name in ('README.md', 'README.zh-CN.md', 'README.zh-TW.md'):
+                localized = (built / name).read_text(encoding='utf-8')
+                self.assertIn('src="assets/pockethc.svg"', localized, name)
+                for shot in ('control-desktop.png', 'control-mobile.png',
+                             'control-login.png', 'observing-experimental.png'):
+                    self.assertIn('assets/readme/' + shot, localized, (name, shot))
             self.assertTrue((built / 'scripts' / 'sharpcap_observing_start.py').is_file())
+            self.assertIn('testpaths = tests',
+                          (built / 'pytest.ini').read_text(encoding='utf-8'))
+            self.assertIn('Hardware Safety', (built / 'AGENTS.md').read_text(encoding='utf-8'))
+            self.assertIn('Reporting a vulnerability',
+                          (built / 'SECURITY.md').read_text(encoding='utf-8'))
+            self.assertIn('Pull request expectations',
+                          (built / 'CONTRIBUTING.md').read_text(encoding='utf-8'))
+
+    def test_repository_automation_files_are_present(self):
+        for template in ('bug_report.yml', 'hardware_compatibility.yml',
+                         'feature_request.yml'):
+            path = ROOT / '.github' / 'ISSUE_TEMPLATE' / template
+            text = path.read_text(encoding='utf-8')
+            self.assertIn('name:', text, template)
+            self.assertIn('body:', text, template)
+            self.assertIn('required: true', text, template)
+        workflow = (ROOT / '.github' / 'workflows' / 'tests.yml').read_text(encoding='utf-8')
+        self.assertIn('python -m pytest -q', workflow)
+        self.assertIn('tools/control_behavior_test.py', workflow)
+        self.assertIn('unittest discover -s tests -t tests -q', workflow)
 
 
 if __name__ == '__main__':

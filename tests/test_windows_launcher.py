@@ -308,6 +308,135 @@ class BackendTests(unittest.TestCase):
         self.assertIn('--host 127.0.0.1', joined)
         self.assertNotIn('--preview-fps', joined)
 
+    def test_allow_lan_command_is_explicit_opt_in(self):
+        default = self.backend()
+        joined_default = ' '.join(default.gateway_command())
+        self.assertIn('--host 127.0.0.1', joined_default)
+        self.assertNotIn('--allow-lan', joined_default)
+        enabled = self.backend(allow_lan=True)
+        joined_enabled = ' '.join(enabled.gateway_command())
+        self.assertIn('--host 0.0.0.0', joined_enabled)
+        self.assertIn('--allow-lan', joined_enabled)
+        self.assertNotIn(TOKEN, joined_enabled)
+
+    def test_set_allow_lan_restarts_only_owned_gateway(self):
+        self.net['open'] = True
+        external = self.backend()
+        refused = external.set_allow_lan(True)
+        self.assertFalse(refused['ok'])
+        self.assertEqual(refused['action'], 'external_gateway')
+        self.assertEqual(self.spawn_calls, [])
+
+        self.net['open'] = False
+        idle = self.backend()
+        updated = idle.set_allow_lan(True)
+        self.assertTrue(updated['ok'])
+        self.assertEqual(updated['action'], 'updated')
+        self.assertTrue(idle.allow_lan)
+
+    def test_set_allow_lan_restarts_owned_gateway_with_new_binding(self):
+        processes = []
+        state = {'lan': False, 'open': False}
+
+        class ClosingProcess(FakeProcess):
+            def terminate(self):
+                state['open'] = False
+                super(ClosingProcess, self).terminate()
+
+        def spawn(*args, **kwargs):
+            self.spawn_calls.append((args, kwargs))
+            process = ClosingProcess(pid=5000 + len(processes))
+            processes.append(process)
+            state['open'] = True
+            state['lan'] = '--allow-lan' in args[0]
+            return process
+
+        def health_getter(host, port, timeout):
+            if not state['open']:
+                return {'json': None, 'error': 'refused', 'connected': False}
+            return {'json': {'gateway': 'up', 'build': 'test-build',
+                             'edition': 'control',
+                             'capabilities': {'control': True, 'observing': False},
+                             'features': ['control-panel', 'control-only', 'lan-pairing'],
+                             'lan_enabled': state['lan']},
+                    'error': None, 'connected': True}
+
+        backend = self.backend(
+            spawn_factory=spawn, health_getter=health_getter,
+            tcp_probe=lambda host, port, timeout=0: state['open'],
+            listener_lookup=lambda port: (processes[-1].pid
+                                          if state['open'] and processes else None))
+        started = backend.start_gateway()
+        self.assertTrue(started['ok'], started)
+        self.assertFalse(started['gateway']['lan_enabled'])
+        self.assertEqual(len(self.spawn_calls), 1)
+        self.assertNotIn('--allow-lan', self.spawn_calls[0][0][0])
+
+        toggled = backend.set_allow_lan(True)
+        self.assertTrue(toggled['ok'], toggled)
+        self.assertEqual(toggled['action'], 'restarted')
+        self.assertTrue(toggled['gateway']['lan_enabled'])
+        self.assertEqual(len(self.spawn_calls), 2)
+        self.assertIn('--allow-lan', self.spawn_calls[1][0][0])
+        self.assertIn('--host', self.spawn_calls[1][0][0])
+        self.assertEqual(self.spawn_calls[1][0][0][
+            self.spawn_calls[1][0][0].index('--host') + 1], '0.0.0.0')
+        self.assertEqual(processes[0].terminated, 1)
+
+    def test_create_pairing_link_contains_only_one_time_code(self):
+        self.net['open'] = True
+        self.health_override = {
+            'json': {'gateway': 'up', 'build': 'test-build', 'edition': 'control',
+                     'capabilities': {'control': True, 'observing': False},
+                     'features': ['control-panel', 'control-only', 'lan-pairing'],
+                     'lan_enabled': True},
+            'error': None, 'connected': True}
+        calls = []
+        pair_code = 'PAIRCODE_0123456789abcdef'
+
+        def pair_request(host, port, token, timeout):
+            calls.append((host, port, token, timeout))
+            return {'status': 200, 'connected': True, 'error': None,
+                    'json': {'ok': True, 'pairing_token': pair_code,
+                             'expires_in': 600}}
+
+        backend = self.backend(
+            allow_lan=True, lan_address_finder=lambda: '192.168.1.50',
+            pair_request_fn=pair_request)
+        result = backend.create_pairing_link()
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(result['url'],
+                         'http://192.168.1.50:8080/control#pair=' + pair_code)
+        self.assertNotIn(TOKEN, result['url'])
+        self.assertEqual(result['expires_in'], 600)
+        self.assertEqual(calls, [('127.0.0.1', 8080, TOKEN, 4.0)])
+
+    def test_create_pairing_link_refuses_when_lan_disabled_or_no_address(self):
+        self.net['open'] = True
+        disabled = self.backend(allow_lan=True)
+        result = disabled.create_pairing_link()
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['action'], 'lan_disabled')
+
+        self.health_override = {
+            'json': {'gateway': 'up', 'build': 'test-build', 'edition': 'control',
+                     'capabilities': {'control': True, 'observing': False},
+                     'features': ['control-panel', 'control-only', 'lan-pairing'],
+                     'lan_enabled': True},
+            'error': None, 'connected': True}
+        no_address = self.backend(allow_lan=True, lan_address_finder=lambda: None)
+        result = no_address.create_pairing_link()
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['action'], 'no_lan_address')
+
+        bad_gateway = self.backend(
+            allow_lan=True, lan_address_finder=lambda: '192.168.1.50',
+            pair_request_fn=lambda *args: {'status': 403, 'connected': True,
+                                           'error': 'HTTP 403', 'json': None})
+        result = bad_gateway.create_pairing_link()
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['action'], 'pair_create_failed')
+
     def test_gateway_command_prefers_bundled_runtime(self):
         backend = self.backend()
         self.assertEqual(backend.gateway_command()[0], launcher.sys.executable)
@@ -648,6 +777,7 @@ class FakeLauncherBackend(object):
         self.sharpcap_script = self.root / 'scripts' / 'sharpcap_start.py'
         self.capabilities = {'observing': True} if capabilities is None else dict(capabilities)
         self.snapshot = snapshot or make_snapshot()
+        self.allow_lan = False
         self.calls = []
         self.start_all_result = {'ok': True, 'action': 'ready', 'message': 'started'}
         self.start_gateway_result = {'ok': True, 'action': 'started', 'message': 'gateway started'}
@@ -668,6 +798,21 @@ class FakeLauncherBackend(object):
     def stop_owned_gateway(self):
         self.calls.append('stop_owned_gateway')
         return dict(self.stop_result)
+
+    def set_allow_lan(self, enabled):
+        self.calls.append(('set_allow_lan', bool(enabled)))
+        self.allow_lan = bool(enabled)
+        gateway = self.snapshot.setdefault('gateway', {})
+        if gateway.get('health_ok'):
+            gateway['lan_enabled'] = bool(enabled)
+        return {'ok': True, 'action': 'updated',
+                'message': 'LAN setting updated'}
+
+    def create_pairing_link(self):
+        self.calls.append('create_pairing_link')
+        return {'ok': True, 'action': 'created',
+                'url': 'http://192.168.1.50:8080/control#pair=PAIRCODE_0123456789abcdef',
+                'expires_in': 600, 'host': '192.168.1.50', 'port': 8080}
 
     def page_url(self):
         return 'http://127.0.0.1:8080/control'
@@ -1009,6 +1154,32 @@ class LauncherUiTests(unittest.TestCase):
         bbox = app.canvas.bbox('all')
         self.assertIsNotNone(bbox)
         self.assertGreater(bbox[3], height)
+
+
+    def test_lan_opt_in_and_pairing_dialog_keep_secret_out_of_log(self):
+        snapshot = make_snapshot(sharpcap=True, bridge=True, gateway=True)
+        snapshot['gateway']['lan_enabled'] = False
+        app, backend = self.new_app(snapshot=snapshot)
+        self.assertFalse(bool(app.allow_lan_var.get()))
+        self.assertEqual(str(app.pair_button.cget('state')), 'disabled')
+        app._toggle_section('advanced', force=True)
+        app.allow_lan_var.set(True)
+        app._on_lan_toggled()
+        self.wait_idle(app)
+        self.assertIn(('set_allow_lan', True), backend.calls)
+        self.assertTrue(bool(app.allow_lan_var.get()))
+        self.assertEqual(str(app.pair_button.cget('state')), 'normal')
+
+        app.show_pairing_qr()
+        self.wait_idle(app)
+        self.assertTrue(self.wait_for(lambda: app.pairing_window is not None))
+        self.assertGreater(len(app._pair_canvas.find_all()), 10)
+        log_text = app.log_box.get('1.0', 'end')
+        self.assertNotIn(TOKEN, log_text)
+        self.assertNotIn('PAIRCODE_0123456789abcdef', log_text)
+        self.assertNotIn('pair=', log_text)
+        app._close_pairing_dialog()
+        self.assertIsNone(app.pairing_window)
 
 
 if __name__ == '__main__':

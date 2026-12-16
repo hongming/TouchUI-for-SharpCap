@@ -1,0 +1,66 @@
+name: Tests
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests-linux:
+    name: Tests on Ubuntu (system Python + Tk)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Tk, Xvfb and Chrome prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk xvfb
+      - name: Run test suite
+        run: xvfb-run -a python3 -m pytest -q
+      - name: Run browser behavior tests
+        run: xvfb-run -a python3 tools/control_behavior_test.py
+
+  tests-windows:
+    name: Tests on Windows / Python ${{ matrix.python-version }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version:
+          - "3.11"
+          - "3.13"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install test dependencies
+        run: python -m pip install --upgrade pip pytest
+      - name: Run test suite
+        run: python -m pytest -q
+      - name: Run browser behavior tests
+        run: python tools/control_behavior_test.py
+
+  clean-package:
+    name: Clean package tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build source package
+        run: python tools/build_package.py --out dist/TouchUI-for-SharpCap
+      - name: Run clean-package tests
+        run: |
+          cp -R dist/TouchUI-for-SharpCap /tmp/TouchUI-clean-package
+          cd /tmp/TouchUI-clean-package
+          python -m unittest discover -s tests -t tests -q

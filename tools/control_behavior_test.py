@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 PAGE_PATH = ROOT / 'bridge' / 'control_panel.html'
 FAKE_TOKEN = 'test-token-fake-not-a-real-credential'
+FAKE_LOGIN_CODE = '123456'
 
 
 class FakeCommandError(Exception):
@@ -137,11 +138,17 @@ class FakeBackend:
         ]
         self._lease = 0
         self._job = 0
+        self.pair_codes = set()
+        self.pair_sessions = set()
+        self.pair_redemptions = 0
 
     def reset(self):
         with self.lock:
             self.log = []
             self.hooks = {}
+            self.pair_codes = set()
+            self.pair_sessions = set()
+            self.pair_redemptions = 0
             self.camera = fake_camera()
             self.mount = fake_mount()
             self.jog = fake_idle_jog()
@@ -469,6 +476,29 @@ class FakeHandler(BaseHTTPRequestHandler):
         if path == '/api/ui-language':
             self._send(200, {'ok': True, 'language': 'zh-CN'})
             return
+        if path == '/api/pair/redeem':
+            try:
+                request = json.loads(raw.decode('utf-8'))
+            except Exception:
+                self._send(400, {'ok': False, 'error': 'bad_json'})
+                return
+            code = request.get('pairing_token') if isinstance(request, dict) else None
+            backend = self.server.backend
+            with backend.lock:
+                valid = isinstance(code, str) and code in backend.pair_codes
+                if valid:
+                    backend.pair_codes.discard(code)
+                    backend.pair_redemptions += 1
+                    session = 'fake-session-%032d' % backend.pair_redemptions
+                    backend.pair_sessions.add(session)
+                else:
+                    session = None
+            if not valid:
+                self._send(401, {'ok': False, 'error': {'code': 'pairing_invalid',
+                                                        'message': 'Pairing code is invalid or expired'}})
+                return
+            self._send(200, {'ok': True, 'session_token': session, 'expires_in': 7200})
+            return
         if path != '/api/command':
             self._send(404, {'error': 'not found'})
             return
@@ -477,7 +507,11 @@ class FakeHandler(BaseHTTPRequestHandler):
         except Exception:
             self._send(400, {'ok': False, 'error': {'code': 'bad_json', 'message': 'bad json'}})
             return
-        if request.get('token') != FAKE_TOKEN:
+        backend = self.server.backend
+        with backend.lock:
+            valid_session = request.get('token') in backend.pair_sessions
+        if (request.get('token') != FAKE_TOKEN and
+                request.get('token') != FAKE_LOGIN_CODE and not valid_session):
             self._send(401, {'ok': False, 'error': {'code': 'unauthorized', 'message': 'Unauthorized'}})
             return
         result = self.server.backend.execute(
@@ -966,6 +1000,9 @@ def make_scenarios(harness, browser, backend, server):
     attach_catalog_scenarios(scenarios)
     attach_camera_scenarios(scenarios)
     attach_preview_scenarios(scenarios)
+    attach_pairing_scenarios(scenarios)
+    attach_plain_login_scenarios(scenarios)
+    attach_night_scenarios(scenarios)
     return scenarios
 
 
@@ -2102,6 +2139,161 @@ def attach_preview_scenarios(scenarios):
         assert h.evaluate("document.getElementById('livePreviewStop').disabled") is True
         assert b.count('mount.goto') == 0 and b.count('mount.stop') == 0, b.commands()
         assert b.count('mount.tracking.set') == 0
+
+
+def attach_night_scenarios(scenarios):
+    @scenarios.test('1H: red night mode, brightness, big-button contrast and glove settings persist')
+    def night_modes():
+        h = scenarios.h
+        b = scenarios.backend
+        h.open_fresh()
+        h.evaluate("try { localStorage.clear(); } catch (error) {}")
+        h.open_fresh()
+        b.reset()
+        h.login()
+        assert h.evaluate("document.documentElement.getAttribute('data-high-contrast')") == 'false'
+        assert h.evaluate("document.documentElement.getAttribute('data-glove')") == 'false'
+        assert h.evaluate("document.documentElement.style.getPropertyValue('--ui-brightness')") == '1'
+        assert h.evaluate("document.getElementById('displaySheet').hidden") is True
+
+        h.click('#themeBtn')
+        h.wait_js("document.getElementById('displaySheet').hidden === false")
+        display_text = h.evaluate("document.getElementById('displaySheet').innerText")
+        for label in ('显示与夜视', '红色夜视', '整体亮度', '高对比度大按钮', '戴手套模式'):
+            assert label in display_text, (label, display_text)
+
+        h.click('[data-theme-choice="red"]')
+        h.wait_js("document.documentElement.getAttribute('data-theme') === 'red' && "
+                  "localStorage.getItem('sharpcap-control-theme') === 'red'")
+        assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#ff6b6b'
+
+        h.evaluate("(function(){var r=document.getElementById('brightnessRange');"
+                   "r.value='65'; r.dispatchEvent(new Event('input', {bubbles:true}));})()")
+        h.wait_js("document.getElementById('brightnessRead').textContent === '65%' && "
+                  "document.documentElement.style.getPropertyValue('--ui-brightness') === '0.65'")
+        app_filter = h.evaluate("getComputedStyle(document.getElementById('app')).filter")
+        assert 'brightness' in app_filter, app_filter
+        login_filter = h.evaluate("getComputedStyle(document.getElementById('login')).filter")
+        assert 'brightness' in login_filter, login_filter
+
+        h.click('#contrastToggle')
+        h.wait_js("document.documentElement.getAttribute('data-high-contrast') === 'true'")
+        h.click('#gloveToggle')
+        h.wait_js("document.documentElement.getAttribute('data-glove') === 'true'")
+        stored = h.evaluate("localStorage.getItem('sharpcap-control-display')")
+        assert '"contrast":true' in stored and '"glove":true' in stored, stored
+        assert h.evaluate("parseFloat(getComputedStyle(document.querySelector('.jog[data-axis]')).minHeight)") >= 90
+        assert h.evaluate("getComputedStyle(document.querySelector('.btn')).borderTopWidth") == '2px'
+
+        h.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}))")
+        h.wait_js("document.getElementById('displaySheet').hidden === true")
+
+        # Persisted preferences apply before login on the next visit.
+        h.open_fresh()
+        h.wait_js("document.readyState === 'complete' && "
+                  "document.documentElement.getAttribute('data-theme') === 'red' && "
+                  "document.getElementById('login').hidden === false")
+        assert h.evaluate("document.documentElement.getAttribute('data-high-contrast')") == 'true'
+        assert h.evaluate("document.documentElement.getAttribute('data-glove')") == 'true'
+        assert h.evaluate("document.documentElement.style.getPropertyValue('--ui-brightness')") == '0.65'
+        saved = h.evaluate(
+            "(function(){var out=[];try{for(var i=0;i<localStorage.length;i++){"
+            "var k=localStorage.key(i);out.push(k+'='+localStorage.getItem(k));}}catch(e){}return out.join('|');})()")
+        assert FAKE_TOKEN not in saved and 'fake-session' not in saved, saved
+        h.evaluate("try { localStorage.clear(); } catch (error) {}")
+
+
+def attach_plain_login_scenarios(scenarios):
+    @scenarios.test('1G: plain-language login uses the 6-digit code; advanced credential still works')
+    def plain_language_login():
+        h = scenarios.h
+        b = scenarios.backend
+        h.open_fresh()
+        b.reset()
+        login_text = h.evaluate("document.getElementById('login').innerText")
+        assert '在浏览器中控制 SharpCap，照片保存在电脑上' in login_text, login_text
+        assert '连接 SharpCap' in login_text, login_text
+        assert '高级连接选项' in login_text, login_text
+        assert '不保存图像' not in login_text, login_text
+        assert 'token' not in login_text.lower(), login_text
+        assert '短码' not in login_text, login_text
+        assert h.evaluate("document.getElementById('advancedLogin').open") is False
+        assert h.evaluate("document.getElementById('tokenInput').placeholder") == '输入启动器上显示的 6 位连接码'
+        assert h.evaluate("document.getElementById('connectBtn').textContent") == '连接 SharpCap'
+
+        # Primary flow: six-digit code, no technical wording.
+        h.evaluate("document.getElementById('tokenInput').value = %s;"
+                   "document.getElementById('connectBtn').click();" %
+                   json.dumps(FAKE_LOGIN_CODE))
+        h.wait_js("!document.getElementById('app').hidden && "
+                  "document.getElementById('login').hidden === true",
+                  timeout=6, timeout_message='6-digit code login did not complete')
+        assert b.count('camera.get') >= 1, b.commands()
+
+        # Invalid primary input shows plain-language guidance.
+        h.open_fresh()
+        b.reset()
+        h.evaluate("document.getElementById('tokenInput').value = '12';"
+                   "document.getElementById('connectBtn').click();")
+        h.wait_js("document.getElementById('loginError').hidden === false && "
+                  "document.getElementById('loginError').textContent.indexOf('6 位连接码') >= 0")
+        error_text = h.text('loginError')
+        assert 'token' not in error_text.lower() and '短码' not in error_text, error_text
+
+        # Advanced option still accepts the full credential.
+        h.evaluate("document.getElementById('advancedLogin').open = true;"
+                   "document.getElementById('advancedTokenInput').value = %s;"
+                   "document.getElementById('advancedConnectBtn').click();" %
+                   json.dumps(FAKE_TOKEN))
+        h.wait_js("!document.getElementById('app').hidden && "
+                  "document.getElementById('login').hidden === true",
+                  timeout=6, timeout_message='Advanced credential login did not complete')
+        assert b.count('camera.get') >= 1, b.commands()
+
+
+def attach_pairing_scenarios(scenarios):
+    @scenarios.test('1F: QR fragment pairs once, strips the address and never stores the token')
+    def qr_pairing():
+        h = scenarios.h
+        b = scenarios.backend
+        h.open_fresh()
+        b.reset()
+        code = 'PAIRCODE_test_0123456789a'
+        with b.lock:
+            b.pair_codes.add(code)
+        h.run_number += 1
+        search = '?run=%d' % h.run_number
+        h.cdp.call('Page.navigate', {
+            'url': h.server.base_url + '/control' + search + '#pair=' + code})
+        h.wait_js(
+            "!document.getElementById('app').hidden && "
+            "document.getElementById('login').hidden === true",
+            timeout=6, timeout_message='QR pairing did not complete login')
+        h.wait_js("location.hash === '' && !location.href.includes('pair=') && "
+                  "location.search === %s" % json.dumps(search), timeout=3,
+                  timeout_message='Pairing fragment was not stripped')
+        assert b.pair_redemptions == 1, b.pair_redemptions
+        assert b.count('camera.get') >= 1, b.commands()
+        stored = h.evaluate(
+            "(function(){var out=[];try{for(var i=0;i<localStorage.length;i++){"
+            "var k=localStorage.key(i);out.push(k+'='+localStorage.getItem(k));}}"
+            "catch(e){out.push('error:'+e.name);}return {items:out, session:sessionStorage.length};})()")
+        joined = ' '.join(stored.get('items') or [])
+        assert FAKE_TOKEN not in joined and code not in joined and 'fake-session' not in joined, stored
+        assert stored.get('session') == 0, stored
+
+        # The same link cannot pair a second time; the login screen reports expiry.
+        h.run_number += 1
+        search = '?run=%d' % h.run_number
+        h.cdp.call('Page.navigate', {
+            'url': h.server.base_url + '/control' + search + '#pair=' + code})
+        h.wait_js(
+            "document.getElementById('app').hidden === true && "
+            "document.getElementById('login').hidden === false && "
+            "document.getElementById('loginError').textContent.indexOf('二维码配对已失效') >= 0",
+            timeout=6, timeout_message='Reused pairing code was not rejected')
+        h.wait_js("location.hash === '' && !location.href.includes('pair=')", timeout=3)
+        assert b.pair_redemptions == 1, b.pair_redemptions
 
 
 def main():

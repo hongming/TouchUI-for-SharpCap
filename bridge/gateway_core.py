@@ -195,7 +195,7 @@ class GatewayEventLog:
 def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
                 build='unknown', features=(), edition=None, capabilities=None,
                 allowed_commands=None, exchange_fn=None, extension=None,
-                default_directory=None):
+                default_directory=None, allow_lan=False, pairing_manager=None):
     if events is None:
         directory = artifact_directory or default_directory or (
             Path(__file__).resolve().parents[1] / 'artifacts')
@@ -204,6 +204,7 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
     feature_list = list(features)
     capability_map = None if capabilities is None else dict(capabilities)
     allowed = None if allowed_commands is None else frozenset(allowed_commands)
+    lan_enabled = bool(allow_lan)
 
     class Handler(BaseHTTPRequestHandler):
         # Small replies must not wait for Nagle.
@@ -221,10 +222,35 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
             self.end_headers()
             self.wfile.write(data)
 
-        def client_allows_short_code(self):
+        def client_is_loopback(self):
             host = (self.client_address or ('',))[0]
             return (host in ('127.0.0.1', '::1') or
                     host.startswith('::ffff:127.'))
+
+        def client_allows_short_code(self):
+            return self.client_is_loopback()
+
+        def same_origin_ok(self):
+            origin = self.headers.get('Origin') if getattr(self, 'headers', None) else None
+            if not origin:
+                return True
+            try:
+                origin_parts = urlsplit(origin)
+                host = self.headers.get('Host') or ''
+                return bool(host) and origin_parts.netloc.lower() == host.lower()
+            except ValueError:
+                return False
+
+        def full_token_authorized(self):
+            header = self.headers.get('Authorization', '')
+            if not header.startswith('Bearer '):
+                return False
+            candidate = header[7:]
+            try:
+                return hmac.compare_digest(candidate.encode('utf-8'),
+                                           token.encode('utf-8'))
+            except Exception:
+                return False
 
         def short_code_origin_ok(self):
             headers = getattr(self, 'headers', None)
@@ -240,10 +266,59 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
         def credential_ok(self, candidate):
             if not isinstance(candidate, str):
                 return False
-            if hmac.compare_digest(candidate.encode('utf-8'), token.encode('utf-8')):
+            try:
+                if hmac.compare_digest(candidate.encode('utf-8'), token.encode('utf-8')):
+                    return True
+            except Exception:
+                return False
+            if (lan_enabled and pairing_manager is not None and
+                    pairing_manager.session_valid(candidate)):
                 return True
             return (self.client_allows_short_code() and self.short_code_origin_ok()
                     and token_matches(candidate, token))
+
+        def handle_pair_create(self):
+            if not lan_enabled or pairing_manager is None:
+                return self.reply(403, {'ok': False, 'code': 'lan_disabled',
+                                        'error': 'LAN pairing is not enabled'})
+            if not self.client_is_loopback():
+                return self.reply(403, {'ok': False, 'code': 'loopback_required',
+                                        'error': 'Pairing codes can only be created locally'})
+            if not self.same_origin_ok():
+                return self.reply(403, {'ok': False, 'code': 'cross_origin',
+                                        'error': 'Cross-origin pairing creation refused'})
+            if not self.full_token_authorized():
+                return self.reply(401, {'ok': False, 'error': 'Unauthorized'})
+            issued = pairing_manager.issue()
+            events.log('pairing_code_issued', expires_in=issued['expires_in'])
+            return self.reply(200, {'ok': True, 'pairing_token': issued['pairing_token'],
+                                    'expires_in': issued['expires_in']})
+
+        def handle_pair_redeem(self):
+            if not lan_enabled or pairing_manager is None:
+                return self.reply(403, {'ok': False, 'code': 'lan_disabled',
+                                        'error': 'LAN pairing is not enabled'})
+            if not self.same_origin_ok():
+                return self.reply(403, {'ok': False, 'code': 'cross_origin',
+                                        'error': 'Cross-origin pairing refused'})
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 4096:
+                    return self.reply(413, {'ok': False, 'error': 'Invalid request size'})
+                request = json.loads(self.rfile.read(length).decode('utf-8'))
+                if not isinstance(request, dict):
+                    raise ValueError('Request must be an object')
+            except (ValueError, UnicodeError):
+                return self.reply(400, {'ok': False, 'error': 'Invalid JSON'})
+            redeemed = pairing_manager.redeem(request.get('pairing_token'))
+            if redeemed is None:
+                events.log('pairing_failed')
+                return self.reply(401, {'ok': False,
+                                        'error': {'code': 'pairing_invalid',
+                                                  'message': 'Pairing code is invalid or expired'}})
+            events.log('pairing_redeemed', expires_in=redeemed['expires_in'])
+            return self.reply(200, {'ok': True, 'session_token': redeemed['session_token'],
+                                    'expires_in': redeemed['expires_in']})
 
         def authorized(self):
             header = self.headers.get('Authorization', '')
@@ -279,6 +354,7 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
                     body['edition'] = edition
                 if capability_map is not None:
                     body['capabilities'] = capability_map
+                body['lan_enabled'] = lan_enabled
                 return self.reply(200, body)
             if self.path in ('/control', '/control/'):
                 return self.serve_control_page()
@@ -289,15 +365,7 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
             return self.reply(404, {'error': 'Not found'})
 
         def ui_language_origin_ok(self):
-            origin = self.headers.get('Origin') if getattr(self, 'headers', None) else None
-            if not origin:
-                return True
-            try:
-                origin_parts = urlsplit(origin)
-                host = self.headers.get('Host') or ''
-                return bool(host) and origin_parts.netloc.lower() == host.lower()
-            except ValueError:
-                return False
+            return self.same_origin_ok()
 
         def handle_ui_language(self):
             if not self.ui_language_origin_ok():
@@ -324,6 +392,10 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
 
         def do_POST(self):
             self.connection.settimeout(15)
+            if self.path == '/api/pair/create':
+                return self.handle_pair_create()
+            if self.path == '/api/pair/redeem':
+                return self.handle_pair_redeem()
             if extension is not None and extension.handle_post(self, self.path):
                 return
             if self.path == '/api/ui-language':

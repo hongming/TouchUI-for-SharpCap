@@ -1,35 +1,36 @@
-# Observing（实验性高级模块）
+# Observing (experimental advanced module)
 
-> **警告：实验性功能 · 未完成 · 不受支持 · 不保证稳定性 · 仅供手动探索。**
-> Observing 与默认 Control 入口在同一个产品包和同一个代码库中，但默认不启用、
-> 不由启动器启动、不在默认 Gateway 上暴露 `/observing`。请勿将其视为正式支持功能。
+> **Warning: Experimental · unfinished · unsupported · no stability guarantee · manual exploration only.**
+> Observing lives in the same product package and codebase as the default Control entry point, but it is disabled by default, is not started by the launcher, and is not exposed on the default Gateway (`/observing` is not registered there). Do not treat it as a supported feature.
 
-## 默认边界
+## Default boundaries
 
-- 安装器/一键启动/启动器默认只加载 `scripts\sharpcap_start.py`（Control 适配器）。
-- 默认启动器只启动 `bridge.gateway_control`（Control-only Gateway，默认端口 8080）。
-- 默认 Gateway 不注册 `/observing`、`/annotation`、`/api/preview*` 等 Observing 路由或内部 Observing 命令。
-- Observing 页面和内部标注页面顶部显示实验性警告；界面与文档均不承诺稳定性或后续兼容性。
-- 同一个 token、同一个数据目录：`%LOCALAPPDATA%\PocketHC\token`（或环境变量 `POCKETHC_TOKEN`）。
+- The installer, One-click start and launcher load only `scripts\sharpcap_start.py` (the Control adapter).
+- The default launcher starts only `bridge.gateway_control` (the Control-only Gateway, default port 8080).
+- The default Gateway does not register Observing routes such as `/observing`, `/annotation`, `/api/preview*`, or internal Observing commands.
+- The Observing page and internal annotation page show an experimental warning at the top; neither the UI nor these docs promise stability or future compatibility.
+- Observing uses the same credential file and data directory: `%LOCALAPPDATA%\PocketHC\token` (or `POCKETHC_TOKEN`).
 
-## 手动进入步骤（Windows 安装包）
+## Manual entry steps (Windows package)
 
-1. 先停止/关闭默认启动器启动的 Control Gateway（默认 8080），或在下方使用端口 8081 避免冲突。
-2. 在 SharpCap 中执行 **Scripting → Run Script**，选择安装目录下的
-   `scripts\sharpcap_observing_start.py`（**不是**默认的 `scripts\sharpcap_start.py`）。
-   该脚本会替换 SharpCap 内的适配器为实验性 Observing 适配器。
-3. 在安装目录打开命令行运行实验性 Observing Gateway（默认只监听 `127.0.0.1:8081`）：
+1. Stop or close the default Control Gateway started by the launcher (default port 8080), or use port 8081 below to avoid a conflict.
+2. In SharpCap choose **Scripting → Run Script** and select `scripts\sharpcap_observing_start.py` from the install directory (**not** the default `scripts\sharpcap_start.py`). This replaces SharpCap's in-process adapter with the experimental Observing adapter.
+3. Open a terminal in the install directory and start the experimental Observing Gateway (defaults to `127.0.0.1:8081` only):
 
    ```bat
    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start_observing_gateway.ps1 -Port 8081
    ```
 
-   手动解压包没有内置运行时，可使用 `python -m bridge.gateway --host 127.0.0.1 --port 8081 --bridge-port 8765`。
-4. 浏览器打开 `http://127.0.0.1:8081/observing`，使用与 Control 相同的 6 位短码或完整 token 登录。
+   For a manually extracted source package without a bundled runtime, use `python -m bridge.gateway --host 127.0.0.1 --port 8081 --bridge-port 8765`.
+4. Open `http://127.0.0.1:8081/observing` in a browser and sign in with the same 6-digit code or full credential used for Control.
 
-## 说明
+## Notes
 
-- 实验性 Observing Gateway 的 `/health` 仍报告 edition `internal` / capabilities `observing: true`；默认启动器会将其视为能力不匹配，不会自动复用或停止它。
-- Observing 适配器包含 Control 适配器不具备的预览、标注、静帧、模式切换等命令；需要回到默认 Control 时，请关闭并重新打开 SharpCap，让默认启动器重新加载 `scripts\sharpcap_start.py`。
-- 任何局域网暴露仍需操作者明确批准（`-AllowLan`）并自行处理防火墙；默认仅回环。
-- 不提供稳定性、性能、兼容性或长期维护承诺；真实星空、真实 iOptron、长时间运行与实体手机 Safari 等现场验收通过前，整体包仍保持候选验收状态。
+- The experimental Observing Gateway reports edition `internal` / capabilities `observing: true` on `/health`. The default launcher treats this as a capability mismatch and will not automatically reuse or stop it.
+- The Observing adapter includes preview, annotation, still capture, mode switching and other commands that the Control adapter does not have. To return to the default Control mode, close and reopen SharpCap so the default launcher loads `scripts\sharpcap_start.py` again.
+- Any LAN exposure still requires explicit operator approval (`-AllowLan`) and manual firewall configuration; the default is loopback only.
+- No stability, performance, compatibility or long-term maintenance commitment is provided. The overall package remains a candidate preview until field validation (real sky, real iOptron mount, long-running camera, physical iPhone Safari, final installer) is complete. See [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
+
+<p align="center">
+  <img src="../assets/readme/observing-experimental.png" width="460" alt="Observing experimental module login and warning">
+</p>

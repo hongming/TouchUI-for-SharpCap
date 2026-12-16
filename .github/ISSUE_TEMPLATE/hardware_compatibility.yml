@@ -1,0 +1,89 @@
+name: Hardware compatibility report
+description: Report how TouchUI works with your camera, mount, touch device or phone browser
+title: "[Hardware]: "
+labels:
+  - hardware
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Real-world compatibility reports help the project decide what can be supported. Please do not include credentials, connection codes, pairing QR codes/session links, private network details or full serial numbers. Only test with equipment you can supervise safely.
+  - type: dropdown
+    id: hardware_type
+    attributes:
+      label: Hardware or setup
+      options:
+        - Camera
+        - Mount
+        - Camera + mount together
+        - Windows touch device / tablet
+        - Phone browser / QR pairing
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: Manufacturer and model
+      placeholder: "Example: ZWO ASI585MC, iOptron HEM15, Microsoft Surface"
+    validations:
+      required: true
+  - type: input
+    id: connection
+    attributes:
+      label: Connection / driver
+      placeholder: "Example: ZWO native driver, ASCOM driver name, simulator, built-in browser"
+    validations:
+      required: true
+  - type: input
+    id: sharpcap
+    attributes:
+      label: SharpCap version
+      placeholder: "Example: SharpCap 4.1.14325 64-bit"
+  - type: input
+    id: windows_browser
+    attributes:
+      label: Windows version and browser/phone
+      placeholder: "Example: Windows 11 24H2, Edge 131 / iPhone 16 Safari"
+    validations:
+      required: true
+  - type: textarea
+    id: worked
+    attributes:
+      label: What worked?
+      description: List features you tried, such as exposure/gain, Binning, capture, live preview, direction-pad hold-to-move, stop, Tracking, GoTo or Sync.
+    validations:
+      required: true
+  - type: textarea
+    id: failed
+    attributes:
+      label: What did not work or was unexpected?
+      description: Include exact messages and whether stop or motion was confirmed.
+    validations:
+      required: true
+  - type: dropdown
+    id: safety_setup
+    attributes:
+      label: How was mount motion tested?
+      options:
+        - No mount motion used
+        - Simulator only (for example OmniSim)
+        - Real mount, supervised, small moves
+        - Real mount, not moved
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Redacted logs or screenshots
+      description: Remove credentials, connection codes, pairing QR codes/session links, IP addresses and personal paths before posting.
+      render: text
+  - type: checkboxes
+    id: safety_confirm
+    attributes:
+      label: Confirmations
+      options:
+        - label: I removed credentials, connection codes, pairing QR codes/session links and private network details.
+          required: true
+        - label: I did not leave mount motion running and did not expand any device allowlist to make this test work.
+          required: true

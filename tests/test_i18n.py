@@ -167,6 +167,16 @@ class ControlPageTranslationTests(unittest.TestCase):
             self.assertTrue(self.table['en'][key].strip())
             self.assertTrue(self.table['zh-TW'][key].strip())
 
+    def test_night_mode_translations_present(self):
+        for key, en_value in (('红色夜视', 'Red night vision'),
+                              ('整体亮度', 'Overall brightness'),
+                              ('高对比度大按钮', 'High-contrast large buttons'),
+                              ('戴手套模式', 'Glove mode'),
+                              ('显示与夜视', 'Display & night vision'),
+                              ('夜视', 'Night')):
+            self.assertEqual(self.table['en'].get(key), en_value)
+            self.assertTrue(self.table['zh-TW'].get(key))
+
     def test_english_copy_avoids_chinese_in_dictionary(self):
         # Technical UI tokens may appear, but translated English values should be English.
         for key, value in self.table['en'].items():

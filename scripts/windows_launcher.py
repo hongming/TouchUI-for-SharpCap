@@ -6,8 +6,10 @@ and Gateway status, and can start SharpCap with the fixed Bridge script via
 SharpCap's documented /runscript option for a one-click startup.  It does not
 display video, control the camera or mount, embed a browser, change firewall
 settings, or stop a process it did not create (including SharpCap).  The
-default page is the no-image /control panel; the existing live-view /observing
-page remains available unchanged.
+default page is the no-image /control panel and default Gateway binding is
+loopback only; optional LAN access requires an explicit launcher toggle and
+shows a one-time pairing QR code that never contains the long-term token.
+The existing live-view /observing page remains available unchanged.
 
 Standard-library tkinter is used for the window so the launcher has no new
 runtime dependency.  psutil (already present on the linked Windows host) is
@@ -31,6 +33,7 @@ import uuid
 import webbrowser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -254,6 +257,62 @@ def http_json(host, port, timeout=2.0, path='/health'):
                 'error': type(error).__name__}
 
 
+def http_post_json(host, port, path, payload, token=None, timeout=3.0):
+    """POST a small JSON body (optionally Bearer-authenticated) without logging it."""
+    url = 'http://%s:%d%s' % (host, int(port), path)
+    data = json.dumps(payload if payload is not None else {}).encode('utf-8')
+    headers = {'Accept': 'application/json', 'Content-Type': 'application/json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + str(token)
+    try:
+        request = Request(url, data=data, method='POST', headers=headers)
+        with urlopen(request, timeout=timeout) as response:
+            body = response.read(64 * 1024)
+            return {'connected': True, 'status': response.status,
+                    'json': json.loads(body.decode('utf-8')), 'error': None}
+    except HTTPError as error:
+        return {'connected': True, 'status': error.code, 'json': None,
+                'error': 'HTTP %s' % error.code}
+    except URLError as error:
+        reason = getattr(error, 'reason', error)
+        return {'connected': False, 'status': None, 'json': None,
+                'error': type(reason).__name__}
+    except (OSError, ValueError, UnicodeError) as error:
+        return {'connected': False, 'status': None, 'json': None,
+                'error': type(error).__name__}
+
+
+def create_pair_request(host, port, token, timeout=4.0):
+    return http_post_json(host, port, '/api/pair/create', {}, token=token,
+                          timeout=timeout)
+
+
+def detect_lan_address():
+    """Best-effort local IPv4 address for sharing a LAN pairing link."""
+    for target in (('10.255.255.255', 1), ('192.168.1.1', 80), ('8.8.8.8', 80)):
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+                sock.settimeout(0.2)
+                sock.connect(target)
+                address = sock.getsockname()[0]
+            if address and not address.startswith(('127.', '169.254.', '0.')):
+                return address
+        except OSError:
+            continue
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            address = info[4][0]
+            if address and not address.startswith(('127.', '169.254.', '0.')):
+                return address
+    except OSError:
+        pass
+    return None
+
+
+def host_is_loopback(host):
+    return host in ('127.0.0.1', 'localhost', '::1')
+
+
 def _tail(path, lines=20):
     try:
         data = Path(path).read_bytes()[-8192:]
@@ -276,7 +335,9 @@ class LauncherBackend(object):
                  sharpcap_exe_finder=find_sharpcap_exe,
                  sharpcap_script=None, language=None, capabilities=None,
                  gateway_module=None, gateway_source=None, expected_edition=None,
-                 include_preview_fps=None):
+                 include_preview_fps=None, allow_lan=False,
+                 lan_address_finder=detect_lan_address,
+                 pair_request_fn=create_pair_request):
         self.root = Path(root)
         self.language = normalize_ui_language(
             language if language is not None else load_ui_language())
@@ -308,6 +369,9 @@ class LauncherBackend(object):
                                 else self.root.joinpath(*SHARPCAP_SCRIPT_PARTS))
         self.capabilities = (dict(capabilities) if capabilities is not None
                              else {'observing': bool(OBSERVING)})
+        self.allow_lan = bool(allow_lan)
+        self.lan_address_finder = lan_address_finder
+        self.pair_request_fn = pair_request_fn
         self._lock = threading.RLock()
         self._owned = None
 
@@ -365,6 +429,7 @@ class LauncherBackend(object):
                   'expected_build': self.expected_build,
                   'build_matches': False, 'capability_matches': True,
                   'edition': None, 'capabilities': None, 'features': [],
+                  'lan_enabled': False,
                   'pid': None, 'owned': False,
                   'owned_pid': self._owned['pid'] if self._owned else None,
                   'error': None}
@@ -381,6 +446,7 @@ class LauncherBackend(object):
                           edition=body.get('edition'),
                           capabilities=body.get('capabilities'),
                           features=body.get('features') or [],
+                          lan_enabled=bool(body.get('lan_enabled')),
                           capability_matches=self._capability_matches(body))
         else:
             result.update(occupied_by_other=True,
@@ -448,11 +514,79 @@ class LauncherBackend(object):
 
     # -- actions ----------------------------------------------------------
     def gateway_command(self):
+        bind_host = '0.0.0.0' if self.allow_lan else self.host
         command = [resolve_python_executable(self.root), '-u', '-m', self.gateway_module,
-                   '--host', self.host, '--port', str(self.port)]
+                   '--host', bind_host, '--port', str(self.port)]
+        if self.allow_lan:
+            command.append('--allow-lan')
         if self.include_preview_fps:
             command += ['--preview-fps', '%g' % PREVIEW_FPS]
         return command
+
+    def set_allow_lan(self, enabled, timeout=20.0):
+        """Apply the opt-in LAN setting; restart only a Gateway we own."""
+        desired = bool(enabled)
+        with self._lock:
+            current = self._probe_gateway()
+            restart_needed = bool(current.get('health_ok') and
+                                  bool(current.get('lan_enabled')) != desired)
+            if restart_needed and not current.get('owned'):
+                return {'ok': False, 'action': 'external_gateway',
+                        'gateway': current,
+                        'message': self._t('运行中的 Gateway 不是本启动器启动的；请由操作者重启它以应用局域网设置。启动器不会自动结束它。')}
+            if restart_needed and current.get('owned'):
+                stopped = self.stop_owned_gateway()
+                if not stopped.get('ok'):
+                    return stopped
+            self.allow_lan = desired
+            if restart_needed and current.get('owned'):
+                started = self.start_gateway(timeout=timeout)
+                if not started.get('ok'):
+                    return started
+                message = (self._t('已开启“允许同一局域网设备连接”；本启动器启动的 Gateway 已重启。')
+                           if desired else
+                           self._t('已关闭“允许同一局域网设备连接”；本启动器启动的 Gateway 已重启。'))
+                return {'ok': True, 'action': 'restarted',
+                        'gateway': started.get('gateway'), 'message': message}
+            return {'ok': True, 'action': 'updated', 'gateway': current,
+                    'message': self._t('局域网访问设置已更新；将在下次启动 Gateway 时生效。')}
+
+    def create_pairing_link(self, timeout=4.0):
+        """Issue a one-time pairing code and build a QR link containing only it."""
+        with self._lock:
+            current = self._probe_gateway()
+            if not current.get('health_ok'):
+                return {'ok': False, 'action': 'gateway_not_running',
+                        'message': self._t('Gateway 未运行；请先启动 Gateway。')}
+            if not current.get('lan_enabled'):
+                return {'ok': False, 'action': 'lan_disabled',
+                        'message': self._t('请先开启“允许同一局域网设备连接”，再显示配对二维码。')}
+            if not self.token:
+                return {'ok': False, 'action': 'token_unavailable',
+                        'message': self._t('无法读取现有 token，未生成配对二维码。')}
+            address = self.lan_address_finder()
+            if not address:
+                return {'ok': False, 'action': 'no_lan_address',
+                        'message': self._t('未找到本机局域网地址；请确认电脑已连接路由器 Wi-Fi 或网线。')}
+            response = self.pair_request_fn(self.host, self.port, self.token, timeout)
+            body = response.get('json') or {}
+            pairing_token = body.get('pairing_token')
+            if (response.get('status') != 200 or body.get('ok') is not True or
+                    not isinstance(pairing_token, str) or
+                    not 16 <= len(pairing_token) <= 128):
+                return {'ok': False, 'action': 'pair_create_failed',
+                        'message': self._t('无法生成配对二维码；请确认 Gateway 已允许局域网连接，并查看运行日志。')}
+            try:
+                expires_in = int(body.get('expires_in') or 600)
+            except (TypeError, ValueError):
+                expires_in = 600
+            if expires_in <= 0:
+                expires_in = 600
+            url = 'http://%s:%d/control#pair=%s' % (address, self.port,
+                                                    quote(pairing_token, safe=''))
+            return {'ok': True, 'action': 'created', 'url': url,
+                    'expires_in': expires_in, 'host': address,
+                    'port': self.port}
 
     def _redact(self, text):
         text = str(text or '')
@@ -801,6 +935,11 @@ class LauncherApp(object):
         self._auto_expanded_abnormal = False
         self._pin_feedback_key = None
         self._pin_feedback_after = None
+        self._pair_expiry_after = None
+        self.pairing_window = None
+        self._pair_canvas = None
+        self._pair_expiry_label = None
+        self._pair_qr_size = 0
         self._pump_after = None
         self._section_expanded = {'status': False, 'advanced': False, 'log': False}
         self._wrap_labels = []
@@ -1006,6 +1145,23 @@ class LauncherApp(object):
                                                command=self.start_gateway,
                                                style='Secondary.TButton')
         self.start_gateway_button.pack(anchor='w')
+        self.allow_lan_var = tk.BooleanVar(
+            value=bool(getattr(self.backend, 'allow_lan', False)))
+        self.allow_lan_toggle = ttk.Checkbutton(
+            advanced_content, text='允许同一局域网设备连接',
+            variable=self.allow_lan_var, command=self._on_lan_toggled,
+            style='Panel.TCheckbutton')
+        self.allow_lan_toggle.pack(anchor='w', pady=(int(round(8 * scale)), 0))
+        self.lan_hint = ttk.Label(
+            advanced_content,
+            text='默认仅本机访问（127.0.0.1）。开启后，同一局域网内的手机可通过一次性二维码临时连接；Windows 防火墙需由用户另行允许，启动器不会自动修改防火墙。',
+            style='PanelMuted.TLabel', justify='left')
+        self.lan_hint.pack(fill='x', pady=(int(round(4 * scale)), 0))
+        self._wrap_labels.append((self.lan_hint, 2 * self._pad + int(round(48 * scale))))
+        self.pair_button = ttk.Button(advanced_content, text='显示手机配对二维码',
+                                      command=self.show_pairing_qr,
+                                      style='Secondary.TButton')
+        self.pair_button.pack(anchor='w', pady=(int(round(4 * scale)), 0))
         self.observing_button = None
         if launcher_features(self.backend).get('observing'):
             self.observing_button = ttk.Button(advanced_content, text='打开观测页',
@@ -1325,6 +1481,12 @@ class LauncherApp(object):
                          not gateway.get('occupied_by_other') and
                          not gateway.get('health_ok'))
             self.start_gateway_button.configure(state='normal' if can_start else 'disabled')
+        if getattr(self, 'allow_lan_toggle', None) is not None:
+            self.allow_lan_toggle.configure(state='disabled' if busy else 'normal')
+        if getattr(self, 'pair_button', None) is not None:
+            self.pair_button.configure(
+                state='normal' if (not busy and gateway.get('health_ok') and
+                                   gateway.get('lan_enabled')) else 'disabled')
         if getattr(self, 'observing_button', None) is not None:
             self.observing_button.configure(
                 state='normal' if (not busy and gateway.get('health_ok')) else 'disabled')
@@ -1434,7 +1596,14 @@ class LauncherApp(object):
         else:
             text = self._t('未运行')
             color = '#95a3b4'
+        if gateway.get('health_ok') and gateway.get('lan_enabled'):
+            text += self._t(' · 局域网已开启')
         self.status_labels['gateway'].configure(text=text, foreground=color)
+        if getattr(self, 'allow_lan_var', None) is not None:
+            if gateway.get('health_ok'):
+                self.allow_lan_var.set(bool(gateway.get('lan_enabled')))
+            else:
+                self.allow_lan_var.set(bool(getattr(self.backend, 'allow_lan', False)))
         try:
             expected = gateway.get('expected_build') or getattr(self.backend, 'expected_build', '?') or '?'
             current = gateway.get('build') or '—'
@@ -1552,6 +1721,193 @@ class LauncherApp(object):
         self.set_busy(False, result.get('message', ''))
         self.refresh()
 
+    def _on_lan_toggled(self):
+        if self.busy:
+            self.allow_lan_var.set(bool(getattr(self.backend, 'allow_lan', False)))
+            return
+        desired = bool(self.allow_lan_var.get())
+        self.set_busy(True, '正在应用局域网访问设置…', kind='lan')
+        self.log_key('正在应用局域网访问设置…')
+        self._run(lambda: self.backend.set_allow_lan(desired), self._on_lan_result)
+
+    def _on_lan_result(self, result):
+        message = result.get('message') or result.get('action')
+        if message:
+            self.log(message)
+        if not result.get('ok') and not self.smoke:
+            from tkinter import messagebox
+            messagebox.showwarning(self._t('局域网访问设置'),
+                                   message or self._t('操作失败'))
+        self.set_busy(False, result.get('message', ''))
+        self.refresh()
+
+    def show_pairing_qr(self):
+        if self.busy:
+            return
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if not gateway.get('health_ok'):
+            if not self.smoke:
+                from tkinter import messagebox
+                messagebox.showwarning(self._t('配对二维码'),
+                                       self._t('Gateway 未运行；请先启动 Gateway。'))
+            return
+        if not gateway.get('lan_enabled'):
+            if not self.smoke:
+                from tkinter import messagebox
+                messagebox.showwarning(self._t('配对二维码'),
+                                       self._t('请先开启“允许同一局域网设备连接”，再显示配对二维码。'))
+            return
+        self.set_busy(True, '正在生成配对二维码…', kind='pair')
+        self.log_key('正在生成配对二维码…')
+        self._run(self.backend.create_pairing_link, self._on_pairing_link)
+
+    def refresh_pairing_qr(self):
+        if self.busy:
+            return
+        self.set_busy(True, '正在生成配对二维码…', kind='pair')
+        self.log_key('正在生成配对二维码…')
+        self._run(self.backend.create_pairing_link, self._on_pairing_link)
+
+    def _on_pairing_link(self, result):
+        message = result.get('message') or result.get('action')
+        if message and not result.get('ok'):
+            self.log(message)
+        self.set_busy(False, result.get('message', ''))
+        if not result.get('ok'):
+            if not self.smoke:
+                from tkinter import messagebox
+                messagebox.showwarning(self._t('配对二维码'),
+                                       result.get('message') or self._t('操作失败'))
+            return
+        try:
+            expires_in = max(1, int(result.get('expires_in') or 600))
+        except (TypeError, ValueError):
+            expires_in = 600
+        self.log_key('已生成一次性配对二维码（{minutes} 分钟内有效）；长期 token 未放入二维码。',
+                     minutes=max(1, int(round(expires_in / 60.0))))
+        self._open_pairing_dialog(result.get('url'), expires_in)
+
+    def _cancel_pair_timer(self):
+        handle = getattr(self, '_pair_expiry_after', None)
+        if handle:
+            try:
+                self.root.after_cancel(handle)
+            except Exception:
+                pass
+        self._pair_expiry_after = None
+
+    def _close_pairing_dialog(self):
+        self._cancel_pair_timer()
+        win = getattr(self, 'pairing_window', None)
+        self.pairing_window = None
+        self._pair_canvas = None
+        self._pair_expiry_label = None
+        if win is not None:
+            try:
+                win.destroy()
+            except Exception:
+                pass
+
+    def _mark_pairing_expired(self):
+        self._pair_expiry_after = None
+        if getattr(self, 'pairing_window', None) is None:
+            return
+        try:
+            if not self.pairing_window.winfo_exists():
+                return
+            if self._pair_canvas is not None:
+                self._pair_canvas.delete('all')
+                size = self._pair_qr_size or 240
+                self._pair_canvas.create_text(
+                    size / 2.0, size / 2.0, text=self._t('已过期'),
+                    fill='#11161d', font=('Microsoft YaHei UI', 14, 'bold'))
+            if self._pair_expiry_label is not None:
+                self._pair_expiry_label.configure(
+                    text=self._t('二维码已过期，请点击“刷新二维码”。'))
+        except Exception:
+            pass
+
+    def _build_pairing_dialog(self):
+        import tkinter as tk
+        from tkinter import ttk
+        win = tk.Toplevel(self.root)
+        win.title(self._t('手机扫码配对'))
+        win.transient(self.root)
+        win.configure(bg='#11161d')
+        win.resizable(False, False)
+        frame = ttk.Frame(win, padding=int(round(18 * self._scale)))
+        frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text=self._t('用手机相机扫描二维码'),
+                  style='Title.TLabel').pack(anchor='w')
+        canvas = tk.Canvas(frame, bg='#ffffff', highlightthickness=0, bd=0)
+        canvas.pack(pady=(int(round(12 * self._scale)), int(round(12 * self._scale))))
+        ttk.Label(
+            frame,
+            text=self._t('1. 手机与这台电脑连接同一个 Wi-Fi 或局域网。\n2. 用手机相机扫描二维码并打开链接，页面会自动完成临时配对。\n3. 配对码只能使用一次，过期后请点“刷新二维码”。'),
+            style='Muted.TLabel', justify='left').pack(anchor='w')
+        expiry_label = ttk.Label(frame, text='', style='Status.TLabel')
+        expiry_label.pack(anchor='w', pady=(int(round(8 * self._scale)), 0))
+        ttk.Label(
+            frame,
+            text=self._t('如果手机打不开页面：请确认手机和电脑在同一局域网，并在 Windows 防火墙中允许 Python / TouchUI 在专用网络访问该端口；启动器不会自动修改防火墙。'),
+            style='Muted.TLabel', justify='left',
+            wraplength=int(round(340 * self._scale))).pack(
+                anchor='w', pady=(int(round(8 * self._scale)), 0))
+        buttons = ttk.Frame(frame, style='TFrame')
+        buttons.pack(fill='x', pady=(int(round(14 * self._scale)), 0))
+        ttk.Button(buttons, text=self._t('刷新二维码'),
+                   command=self.refresh_pairing_qr,
+                   style='Secondary.TButton').pack(side='left')
+        ttk.Button(buttons, text=self._t('关闭'),
+                   command=self._close_pairing_dialog,
+                   style='Secondary.TButton').pack(side='right')
+        win.protocol('WM_DELETE_WINDOW', self._close_pairing_dialog)
+        self.pairing_window = win
+        self._pair_canvas = canvas
+        self._pair_expiry_label = expiry_label
+
+    def _draw_pairing_qr(self, url):
+        from bridge.qr_code import qr_matrix
+        matrix = qr_matrix(url)
+        canvas = self._pair_canvas
+        canvas.delete('all')
+        count = len(matrix)
+        quiet = 4
+        total = count + quiet * 2
+        cell = max(2, int(280 // total))
+        size = cell * total
+        self._pair_qr_size = size
+        canvas.configure(width=size, height=size)
+        for y, row in enumerate(matrix):
+            for x, value in enumerate(row):
+                if value:
+                    x0 = (quiet + x) * cell
+                    y0 = (quiet + y) * cell
+                    canvas.create_rectangle(x0, y0, x0 + cell, y0 + cell,
+                                            fill='#000000', outline='')
+
+    def _open_pairing_dialog(self, url, expires_in, allow_refresh=True):
+        if not url:
+            return
+        try:
+            if self.pairing_window is not None and not self.pairing_window.winfo_exists():
+                self._close_pairing_dialog()
+            if self.pairing_window is None:
+                self._build_pairing_dialog()
+            self._cancel_pair_timer()
+            self._draw_pairing_qr(url)
+            minutes = max(1, int(round(expires_in / 60.0)))
+            self._pair_expiry_label.configure(
+                text=self._t('二维码 {minutes} 分钟内有效（一次性临时配对，不是长期 token）',
+                             minutes=minutes))
+            self.pairing_window.update_idletasks()
+            self.pairing_window.lift()
+            if allow_refresh:
+                self._pair_expiry_after = self.root.after(
+                    int(expires_in * 1000), self._mark_pairing_expired)
+        except Exception as error:
+            self.log_key('无法显示配对二维码：{type}', type=type(error).__name__)
+
     def open_page(self):
         gateway = (self.snapshot or {}).get('gateway') or {}
         if not gateway.get('health_ok'):
@@ -1589,7 +1945,7 @@ class LauncherApp(object):
             webbrowser.open(directory.as_uri())
 
     def _cancel_callbacks(self):
-        for attr in ('_pump_after', '_pin_feedback_after'):
+        for attr in ('_pump_after', '_pin_feedback_after', '_pair_expiry_after'):
             handle = getattr(self, attr, None)
             if handle:
                 try:
