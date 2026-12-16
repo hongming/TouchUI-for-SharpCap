@@ -3,6 +3,7 @@ import threading
 import time
 
 from bridge.core import BridgeError, Router, Server
+from bridge.edition import TOKEN_ENV_VAR
 
 
 class MockAdapter:
@@ -33,13 +34,10 @@ class MockAdapter:
     def describe(self, root):
         return {'root': root, 'members': sorted(self.controls) if root == 'controls' else ['Mock only']}
 
-    def preview_snapshot(self):
-        raise BridgeError('unsupported', 'Mock backend does not provide camera images')
-
 
 if __name__ == '__main__':
-    server = Server(Router(os.environ.get('SHARPCAP_BRIDGE_TOKEN'), MockAdapter())).start()
-    print('Mock Bridge listening on 127.0.0.1:%s' % server.port)
+    server = Server(Router(os.environ.get(TOKEN_ENV_VAR), MockAdapter())).start()
+    print('Mock adapter listening on 127.0.0.1:%s' % server.port)
     try:
         while True:
             time.sleep(1)

@@ -1,23 +1,24 @@
 param(
     [int]$Port = 8080,
     [string]$BindHost = '127.0.0.1',
-    [double]$PreviewFps = 12.0,
     [switch]$AllowLan
 )
 $ErrorActionPreference = 'Stop'
-$root = 'C:\SharpCap-Bridge'
-if (-not (Test-Path $root)) { throw "Project directory not found: $root" }
+$root = Split-Path -Parent $PSScriptRoot
+if (-not (Test-Path (Join-Path $root 'bridge'))) { throw "Project directory not found: $root" }
 Set-Location $root
 # Local loopback remains the default.  -AllowLan is an explicit, separate
-# choice for a field LAN trial; it also requires a firewall decision by the
-# operator.  Do not enable it silently.
-$gatewayArgs = @('-u', '-m', 'bridge.gateway', '--host', $BindHost, '--port', "$Port")
+# choice; it also requires a firewall decision by the operator.
+$gatewayArgs = @('-u', '-m', 'bridge.gateway_control', '--host', $BindHost, '--port', "$Port")
 if ($AllowLan) {
     if ($BindHost -eq '127.0.0.1') { $gatewayArgs[4] = '0.0.0.0' }
     $gatewayArgs += '--allow-lan'
 }
-$gatewayArgs += '--preview-fps'
-$gatewayArgs += "$PreviewFps"
-# Run this script in a retained terminal or SSH session. Windows detaches
-# child processes poorly here; do not use Start-Process for a durable service.
-python @gatewayArgs
+# Prefer the per-user bundled runtime installed by TouchUI for SharpCap Setup, then fall
+# back to a system Python on PATH for manually extracted packages.
+$pythonExe = 'python'
+$bundledPython = Join-Path $root 'runtime\python\python.exe'
+if (Test-Path -LiteralPath $bundledPython) { $pythonExe = $bundledPython }
+# Run this script in a retained terminal or SSH session. Do not use
+# Start-Process for a durable service.
+& $pythonExe @gatewayArgs

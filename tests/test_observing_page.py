@@ -21,6 +21,94 @@ class ObservingPageContractTests(unittest.TestCase):
         self.assertNotIn('stopPreview(true)', block)
         self.assertNotIn('preview.session.stop', block)
 
+    def test_goto_surfaces_altitude_preflight_errors(self):
+        start = self.text.index('async function gotoSelectedTarget()')
+        end = self.text.index('function pollGoto(', start)
+        block = self.text[start:end]
+        self.assertIn("'below_horizon'", block)
+        self.assertIn("'site_unavailable'", block)
+        self.assertIn('目标高度角低于安全限位，已拒绝 GoTo', block)
+        self.assertIn('无法读取底座站点位置或恒星时，已拒绝 GoTo', block)
+
+    def test_solar_system_search_and_dynamic_goto_refresh(self):
+        self.assertIn('value="solar-system"', self.text)
+        self.assertIn('太阳系（SharpCap）', self.text)
+        self.assertIn('搜索 M42、NGC 7000、Vega、HR…', self.text)
+        self.assertNotIn('Hipparcos', self.text)
+        self.assertIn('async function queryCatalogSearch(', self.text)
+        self.assertIn("kinds: ['solar-system']", self.text)
+        start = self.text.index('async function gotoSelectedTarget()')
+        end = self.text.index('function pollGoto(', start)
+        block = self.text[start:end]
+        self.assertIn("cmdRetryRead('catalog.query', {id: target.id, kinds: ['solar-system'], limit: 1}, 2)", block)
+        self.assertIn('dynamic_refresh_failed', block)
+        self.assertLess(block.index("cmdRetryRead('catalog.query'"),
+                        block.index("cmd('mount.goto'"))
+        self.assertIn('position_time_utc', block)
+        self.assertIn('动态 · 计算于', self.text)
+
+    def test_direct_messier_and_solar_lists_gate_selection_by_altitude(self):
+        for needle in ("function isDirectListKind(", 'function syncCatalogKindUi()',
+                       'with_altitude: true', "limit: 200, kinds: ['messier']",
+                       "q: '', limit: 100, kinds: ['solar-system']",
+                       "limit: 20000, kinds: [kind], with_altitude: true",
+                       'function catalogTargetName(',
+                       "['messier', 'deep-sky', 'star', 'solar-system']",
+                       'function targetAltitudeBlocked(', 'above_min_altitude !== true',
+                       'button.disabled = true', 'id="catalogVisibility"',
+                       '目标低于高度角阈值，不能选中', '低于 '):
+            self.assertIn(needle, self.text)
+        query = self.text[self.text.index('async function queryCatalogSearch('):
+                          self.text.index('async function catalogSearch()')]
+        self.assertIn("{limit: 200, kinds: ['messier'], with_altitude: true}", query)
+        self.assertIn("{q: '', limit: 100, kinds: ['solar-system'], with_altitude: true}", query)
+        self.assertIn("{q: '', limit: 20000, kinds: [kind], with_altitude: true}", query)
+        start = self.text.index("$('catalogKind').addEventListener('change'")
+        end = self.text.index("const viewport = $('viewport');", start)
+        block = self.text[start:end]
+        self.assertIn('syncCatalogKindUi()', block)
+        self.assertLess(block.index('syncCatalogKindUi()'),
+                        block.index("if (isDirectListKind($('catalogKind').value)) catalogSearch()"))
+        show = self.text[self.text.index('function showTarget(target)'):
+                         self.text.index('function isDirectListKind(')]
+        self.assertIn('if (targetAltitudeBlocked(target))', show)
+        render = self.text[self.text.index('function renderCatalog(result)'):
+                           self.text.index('function addDiag(line)')]
+        self.assertIn('const blocked = targetAltitudeBlocked(target);', render)
+        self.assertIn('if (blocked) {', render)
+        self.assertIn('button.disabled = true;', render)
+        self.assertIn("if (blocked) return;", render)
+
+    def test_mount_verification_rows_sit_at_bottom_of_mount_card(self):
+        start = self.text.index('<section id="panel-mount"')
+        end = self.text.index('</section>', start)
+        card = self.text[start:end]
+        verify = card.index('<div class="mount-verify">')
+        self.assertGreater(verify, card.index('id="mountNote"'))
+        self.assertGreater(card.index('id="mountState"'), verify)
+        self.assertGreater(card.index('id="mountSite"'), card.index('id="mountState"'))
+        self.assertLess(card.index('id="mountName"'), card.index('id="trackingBtn"'))
+        self.assertLess(card.index('id="trackingBtn"'), card.index('id="jogState"'))
+
+    def test_read_only_site_location_is_displayed(self):
+        self.assertIn('id="mountSite"', self.text)
+        self.assertIn('<span>站点位置</span>', self.text)
+        start = self.text.index('function renderMountSite(')
+        end = self.text.index('function renderMount(', start)
+        block = self.text[start:end]
+        self.assertIn('site.selected', block)
+        self.assertIn('site.available', block)
+        self.assertIn('latitude_deg', block)
+        self.assertIn('longitude_deg', block)
+        self.assertIn('site_source', block)
+        self.assertIn("'N' : 'S'", block)
+        self.assertIn("'E' : 'W'", block)
+        self.assertNotIn('<input id="mountSite"', self.text.lower())
+        mount_start = self.text.index('function renderMount(')
+        render_block = self.text[mount_start:mount_start + 12000]
+        self.assertIn('renderMountSite(snapshot.site)', render_block)
+        self.assertIn('renderMountSite(null)', render_block)
+
     def test_live_view_optimizations_present(self):
         self.assertIn('X-Frame-Age', self.text)
         self.assertIn('A heartbeat repeats the same publish sequence', self.text)

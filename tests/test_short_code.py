@@ -55,7 +55,7 @@ class ShortCodeTests(unittest.TestCase):
 
     def test_gateway_forwards_full_token_after_short_code_login(self):
         text = Path(__file__).resolve().parents[1].joinpath(
-            'bridge', 'gateway.py').read_text(encoding='utf-8')
+            'bridge', 'gateway_core.py').read_text(encoding='utf-8')
         self.assertIn("forward['token'] = token", text)
 
 

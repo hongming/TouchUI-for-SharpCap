@@ -53,6 +53,8 @@ class FakeAscom(object):
         self.CanSetTracking = True
         self.EquatorialSystem = 'Topocentric'
         self.AlignmentMode = 'GermanPolar'
+        self.SiteLatitude = 0.0
+        self.SiteLongitude = 0.0
         for key, value in overrides.items():
             setattr(self, key, value)
 
@@ -145,6 +147,7 @@ class FakeMount(object):
         self.Connected = True
         self.RA = 16.5
         self.Dec = -19.8
+        self.SiderealTime = 6.0
         self.Epoch = FakeEpochType.JNOW
         self.Parked = False
         self.Tracking = True
@@ -444,6 +447,164 @@ class MountTests(unittest.TestCase):
         self.assertEqual(mount.start_calls, [])
         self.assertEqual(mount.sync_calls, [])
 
+    def test_target_altitude_formula_at_known_geometry(self):
+        self.assertAlmostEqual(mount_module.target_altitude_deg(0, 0, 0, 0), 90.0, places=6)
+        self.assertAlmostEqual(mount_module.target_altitude_deg(6, 0, 0, 0), 0.0, places=6)
+        self.assertAlmostEqual(mount_module.target_altitude_deg(12, 0, 0, 0), -90.0, places=6)
+        self.assertAlmostEqual(mount_module.target_altitude_deg(0, 45, 45, 0), 90.0, places=6)
+
+    def test_below_horizon_goto_is_refused_before_driver_call(self):
+        controller, mount = self.controller()
+        mount.SiderealTime = 6.0
+        with self.assertRaises(BridgeError) as raised:
+            controller.start({'ra_hours': 12.0, 'dec_deg': 0.0, 'epoch': 'JNOW'})
+        self.assertEqual(raised.exception.code, 'below_horizon')
+        self.assertIn('30', str(raised.exception))
+        self.assertEqual(mount.start_calls, [])
+        self.assertFalse(mount.Slewing)
+        self.assertTrue(mount.Tracking)
+        self.assertEqual(controller.status({})['state'], 'idle')
+
+    def test_goto_refuses_missing_or_invalid_site_location(self):
+        for override in ({'SiteLatitude': None}, {'SiteLongitude': None},
+                         {'SiteLatitude': 91.0}, {'SiteLongitude': -181.0},
+                         {'SiteLatitude': float('nan')}):
+            mount = FakeMount(ascom=FakeAscom(**override))
+            controller, _ = self.controller(mount)
+            with self.assertRaises(BridgeError) as raised:
+                controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+            self.assertEqual(raised.exception.code, 'site_unavailable', override)
+            self.assertEqual(mount.start_calls, [])
+
+    def test_goto_refuses_missing_or_invalid_sidereal_time(self):
+        for value in (None, -0.1, 24.1, float('nan')):
+            mount = FakeMount()
+            mount.SiderealTime = value
+            controller, _ = self.controller(mount)
+            with self.assertRaises(BridgeError) as raised:
+                controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+            self.assertEqual(raised.exception.code, 'site_unavailable', value)
+            self.assertEqual(mount.start_calls, [])
+
+    def test_goto_preflight_accepts_application_sidereal_time_fallback(self):
+        mount = FakeMount()
+        mount.SiderealTime = None
+        controller, mount = self.controller(mount)
+        controller.application.SiderealTime = 6.0
+        started = controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        self.assertEqual(started['preflight']['sidereal_time_source'], 'application')
+        self.assertGreater(started['preflight']['target_altitude_deg'], 80.0)
+
+    def test_goto_preflight_accepts_mount_proxy_site_fallback(self):
+        ascom = FakeAscom(SiteLatitude=None, SiteLongitude=None)
+        mount = FakeMount(ascom=ascom)
+        mount.Latitude = 0.0
+        mount.Longitude = 0.0
+        controller, _ = self.controller(mount)
+        started = controller.start({'ra_hours': 5.5, 'dec_deg': -5.25})
+        self.assertEqual(started['preflight']['site_source'], 'mount-proxy')
+        self.assertEqual(started['preflight']['site_latitude_deg'], 0.0)
+
+    def test_status_includes_read_only_site_location(self):
+        mount = FakeMount(ascom=FakeAscom(SiteLatitude=31.215, SiteLongitude=121.39))
+        controller, _ = self.controller(mount)
+        status = controller.status({})
+        site = status['mount']['site']
+        self.assertTrue(site['selected'])
+        self.assertTrue(site['available'])
+        self.assertEqual(site['latitude_deg'], 31.215)
+        self.assertEqual(site['longitude_deg'], 121.39)
+        self.assertEqual(site['site_source'], 'ascom-mount')
+        self.assertEqual(mount.start_calls, [])
+        self.assertEqual(mount.sync_calls, [])
+        self.assertEqual(mount.stop_calls, 0)
+        self.assertEqual(mount.move_axis_calls, [])
+        self.assertTrue(mount.Tracking)
+        self.assertFalse(mount.Slewing)
+
+    def test_site_location_falls_back_to_mount_proxy_without_motion(self):
+        mount = FakeMount(ascom=FakeAscom(SiteLatitude=None, SiteLongitude=None))
+        mount.Latitude = -33.8688
+        mount.Longitude = 151.2093
+        site = mount_module.read_mount_snapshot(FakeApplication(mount))['site']
+        self.assertTrue(site['available'])
+        self.assertEqual(site['latitude_deg'], -33.8688)
+        self.assertEqual(site['longitude_deg'], 151.2093)
+        self.assertEqual(site['site_source'], 'mount-proxy')
+        self.assertEqual(mount.start_calls, [])
+        self.assertEqual(mount.move_axis_calls, [])
+        self.assertTrue(mount.Tracking)
+
+    def test_site_location_unavailable_does_not_break_mount_status(self):
+        for override in ({'SiteLatitude': None}, {'SiteLatitude': 91.0},
+                         {'SiteLongitude': float('nan')}):
+            mount = FakeMount(ascom=FakeAscom(**override))
+            controller, _ = self.controller(mount)
+            status = controller.status({})
+            site = status['mount']['site']
+            self.assertTrue(site['selected'])
+            self.assertFalse(site['available'], override)
+            self.assertEqual(site['error'], 'site_unavailable')
+            self.assertEqual(status['state'], 'idle')
+            self.assertEqual(status['mount']['state']['epoch'], 'JNOW')
+            self.assertEqual(mount.start_calls, [])
+            self.assertEqual(mount.stop_calls, 0)
+
+    def test_site_location_without_selected_mount_is_unavailable(self):
+        snapshot = mount_module.read_mount_snapshot(FakeApplication(None))
+        self.assertFalse(snapshot['selected'])
+        self.assertFalse(snapshot['site']['selected'])
+        self.assertFalse(snapshot['site']['available'])
+        self.assertEqual(snapshot['site']['error'], 'mount_not_selected')
+
+    def test_status_visibility_matches_goto_preflight_conversion(self):
+        controller, mount = self.controller()
+        status = controller.status({'visibility_targets': [
+            {'id': 'up', 'ra_hours': 5.5, 'dec_deg': -5.25},
+            {'id': 'down', 'ra_hours': 17.5, 'dec_deg': 0.0},
+        ]})
+        visibility = status['visibility']
+        self.assertTrue(visibility['available'])
+        self.assertEqual(visibility['minimum_altitude_deg'], 30.0)
+        self.assertEqual(visibility['site_source'], 'ascom-mount')
+        self.assertEqual(visibility['sidereal_time_source'], 'mount')
+        up, down = visibility['targets']
+        # FakePosition.AdjustToEpoch adds 0.5h/0.5deg: (6.0h, -4.75deg).
+        expected_up = mount_module.target_altitude_deg(6.0, -4.75, 0.0, 6.0)
+        self.assertAlmostEqual(up['altitude_deg'], round(expected_up, 3), places=3)
+        self.assertGreater(up['altitude_deg'], 30.0)
+        self.assertTrue(up['above_min_altitude'])
+        self.assertLess(down['altitude_deg'], 30.0)
+        self.assertFalse(down['above_min_altitude'])
+        self.assertEqual(mount.start_calls, [])
+        self.assertEqual(mount.sync_calls, [])
+        self.assertEqual(mount.stop_calls, 0)
+        self.assertEqual(mount.move_axis_calls, [])
+
+    def test_status_visibility_reports_unavailable_site_without_failing(self):
+        mount = FakeMount(ascom=FakeAscom(SiteLatitude=None, SiteLongitude=None))
+        mount.SiderealTime = None
+        controller, _ = self.controller(mount)
+        status = controller.status({'visibility_targets': [
+            {'id': 'M42', 'ra_hours': 5.5, 'dec_deg': -5.4}]})
+        self.assertEqual(status['state'], 'idle')
+        visibility = status['visibility']
+        self.assertFalse(visibility['available'])
+        self.assertEqual(visibility['error']['code'], 'site_unavailable')
+        self.assertFalse(visibility['targets'][0]['above_min_altitude'])
+        self.assertIsNone(visibility['targets'][0]['altitude_deg'])
+        self.assertEqual(mount.start_calls, [])
+
+    def test_status_visibility_rejects_invalid_targets(self):
+        controller, _ = self.controller()
+        for targets, code in (
+                ({'id': 'bad'}, 'invalid_params'),
+                ([{'ra_hours': 24.0, 'dec_deg': 0.0}], 'out_of_range'),
+                ([{'ra_hours': 1.0, 'dec_deg': 0.0, 'extra': 1}], 'invalid_params')):
+            with self.assertRaises(BridgeError) as raised:
+                controller.status({'visibility_targets': targets})
+            self.assertEqual(raised.exception.code, code, targets)
+
     def test_status_with_unknown_job_is_not_found(self):
         controller, _ = self.controller()
         with self.assertRaises(BridgeError) as raised:
@@ -459,6 +620,12 @@ class MountTests(unittest.TestCase):
         self.assertEqual(started['target']['epoch'], 'JNOW')
         self.assertEqual(len(FakePosition.adjustments), 1)
         self.assertEqual(mount.start_calls[0][0].RightAscension, 6.0)
+        self.assertGreater(started['preflight']['target_altitude_deg'], 80.0)
+        self.assertEqual(started['preflight']['minimum_altitude_deg'], 30.0)
+        self.assertEqual(started['preflight']['site_source'], 'ascom-mount')
+        self.assertEqual(started['preflight']['sidereal_time_source'], 'mount')
+        self.assertEqual(started['preflight']['site_latitude_deg'], 0.0)
+        self.assertEqual(started['preflight']['site_longitude_deg'], 0.0)
 
         # A completed native task is not completion while the mount still says
         # it is slewing.
@@ -814,6 +981,116 @@ class MountTests(unittest.TestCase):
         self.assertTrue(self._wait_for(lambda: controller.jog is None))
         self.assertIn((0, 0.0), mount.move_axis_calls)
         self.assertGreaterEqual(mount.stop_calls, 1)
+
+
+    def test_concurrent_stop_and_jog_stop_do_not_deadlock_ui_dispatcher(self):
+        """mount.stop must not take jog_lock inside the SharpCap UI callback.
+
+        Reproduction of the real deadlock: jog_stop holds jog_lock while
+        waiting for the single UI dispatcher, while mount.stop's callback runs
+        on that dispatcher and used to acquire jog_lock in _clear_jog().
+        """
+        import queue
+
+        class SingleThreadDispatcher(object):
+            def __init__(self):
+                self.requests = queue.Queue()
+                self.condition = threading.Condition()
+                self.enqueued = 0
+                self.thread = threading.Thread(
+                    target=self._run, name='fake-sharpcap-dispatcher', daemon=True)
+                self.thread.start()
+
+            def _run(self):
+                while True:
+                    item = self.requests.get()
+                    if item is None:
+                        return
+                    callback, done = item
+                    try:
+                        done['result'] = callback()
+                    except BaseException as error:
+                        done['error'] = error
+                    finally:
+                        done['event'].set()
+
+            def count(self):
+                with self.condition:
+                    return self.enqueued
+
+            def wait_for_count(self, expected, timeout=1.0):
+                with self.condition:
+                    return self.condition.wait_for(
+                        lambda: self.enqueued >= expected, timeout)
+
+            def invoke(self, callback):
+                done = {'event': threading.Event()}
+                with self.condition:
+                    self.enqueued += 1
+                    self.condition.notify_all()
+                self.requests.put((callback, done))
+                if not done['event'].wait(2.0):
+                    raise TimeoutError('SharpCap dispatcher invoke timed out')
+                if 'error' in done:
+                    raise done['error']
+                return done['result']
+
+            def shutdown(self):
+                self.requests.put(None)
+                self.thread.join(timeout=2.0)
+
+        dispatcher = SingleThreadDispatcher()
+        controller_box = {}
+        result = {}
+        jog_stop_done = threading.Event()
+        hook_state = {'fired': False}
+        lease_box = {}
+
+        class CoordinatedMount(FakeMount):
+            def Stop(self):
+                super(CoordinatedMount, self).Stop()
+                if hook_state['fired']:
+                    return
+                hook_state['fired'] = True
+                controller = controller_box['controller']
+                lease_id = lease_box['lease_id']
+                started_at = dispatcher.count()
+
+                def run_jog_stop():
+                    try:
+                        result['jog_stop'] = controller.jog_stop({'lease_id': lease_id})
+                    except BaseException as error:
+                        result['jog_stop_error'] = error
+                    finally:
+                        jog_stop_done.set()
+
+                threading.Thread(target=run_jog_stop,
+                                 name='test-jog-stop', daemon=True).start()
+                if not dispatcher.wait_for_count(started_at + 1, timeout=1.0):
+                    raise RuntimeError('jog_stop did not reach the dispatcher')
+
+        mount = CoordinatedMount()
+        controller = mount_module.MountController(
+            FakeApplication(mount), dispatcher.invoke)
+        controller_box['controller'] = controller
+        try:
+            started = controller.jog_start({'axis': 'ra', 'direction': 1,
+                                            'rate_index': 0, 'lease_seconds': 5.0})
+            lease_box['lease_id'] = started['lease_id']
+            # Keep the lease watchdog out of this deterministic interleaving.
+            with controller.jog_lock:
+                controller.jog['deadline'] = time.monotonic() + 60.0
+                controller.jog['next_health_check'] = time.monotonic() + 60.0
+            stopped = controller.stop({})
+            self.assertTrue(stopped['stopped'])
+            self.assertTrue(jog_stop_done.wait(2.0), 'jog_stop did not finish')
+            self.assertNotIn('jog_stop_error', result)
+            self.assertTrue(result['jog_stop']['stopped'])
+            self.assertIsNone(controller.jog)
+            self.assertEqual(mount.move_axis_calls[-1], (0, 0.0))
+        finally:
+            controller.close()
+            dispatcher.shutdown()
 
 
 if __name__ == '__main__':

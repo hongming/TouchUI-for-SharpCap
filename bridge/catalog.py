@@ -7,8 +7,8 @@ files in bridge/catalog_data:
     M102 = NGC 5866 choice.
   * Deep-sky: OpenNGC entries (excluding Messier and duplicate/nonexistent
     entries).
-  * Stars: the complete Hipparcos catalogue (118,218 entries), with positions
-    propagated from ICRS J1991.25 to J2000 using catalogue proper motions.
+  * Stars: the Yale Bright Star Catalog v5 JSON conversion (9,096 HR entries,
+    J2000 coordinates) from aduboisforge/Bright-Star-Catalog-JSON.
 
 The data is static and local: queries never use the network or private
 SharpCap APIs.  Coordinates are suitable for target lookup and GoTo, not
@@ -24,13 +24,14 @@ from bridge.core import BridgeError
 
 CATALOG_NAME = 'ScopeSidecar static catalog v1'
 CATALOG_LICENSE = ('Messier and deep-sky data: OpenNGC (CC BY-SA 4.0). '
-                   'Star data: ESA Hipparcos catalogue via HEASARC. '
-                   'Star proper names: IAU WGSN.')
-MAX_LIMIT = 100
+                   'Star data: Yale Bright Star Catalog v5 via '
+                   'aduboisforge/Bright-Star-Catalog-JSON (public domain). '
+                   'Star proper names: project-curated common aliases.')
+MAX_LIMIT = 20000
 KINDS = ('messier', 'deep-sky', 'star')
 SOURCES = {'messier': 'Messier / OpenNGC',
            'deep-sky': 'OpenNGC',
-           'star': 'Hipparcos'}
+           'star': 'Bright Star Catalog (HR)'}
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'catalog_data')
 _LOCK = threading.Lock()
@@ -59,14 +60,39 @@ def _search_key(text):
     return _SEARCH_NOISE.sub('', text.lower())
 
 
+_KIND_ORDER = {'messier': 0, 'deep-sky': 1, 'star': 2}
+_DEEP_SKY_PREFIX_ORDER = {'NGC': 0, 'IC': 1}
+_DESIGNATION_RE = re.compile(r'^([A-Za-z]+)\s*(\d+)(.*)$')
+
+
+def _designation_sort_key(identifier, kind, order_id):
+    """Order direct lists by catalog kind and natural designation number."""
+    kind_rank = _KIND_ORDER.get(kind, 99)
+    if kind == 'star':
+        match = re.match(r'^HR\s*(\d+)$', order_id, re.IGNORECASE)
+        number = int(match.group(1)) if match else 10 ** 9
+        return (kind_rank, 0, 'hr', number, '', order_id.casefold())
+    match = _DESIGNATION_RE.match(order_id)
+    if match:
+        prefix, number_text, suffix = match.groups()
+        prefix_rank = (_DEEP_SKY_PREFIX_ORDER.get(prefix.upper(), 2)
+                       if kind == 'deep-sky' else 0)
+        return (kind_rank, prefix_rank, prefix.casefold(), int(number_text),
+                suffix.casefold(), order_id.casefold())
+    return (kind_rank, 99, order_id.casefold(), 10 ** 9, '', order_id.casefold())
+
+
 def _add(entries, counts, identifier, name, type_name, kind, ra_deg, dec_deg,
-         mag, aliases):
+         mag, aliases, order_id=None, designation=None):
     aliases = tuple(aliases)
     # Retain field boundaries with a non-alphanumeric sentinel so a query
     # cannot match across fields or inside a longer numeric designation.
     haystack = _search_key('\x1f'.join([identifier, name, type_name] + list(aliases)))
+    order_id = identifier if order_id is None else order_id
+    designation = identifier if designation is None else designation
+    sort_key = _designation_sort_key(identifier, kind, order_id)
     entries.append((identifier, name, type_name, kind, ra_deg, dec_deg,
-                    mag, aliases, haystack))
+                    mag, aliases, haystack, sort_key, designation))
     counts[kind] += 1
 
 
@@ -88,26 +114,27 @@ def _load_all():
     for row in _read_tsv('star_names.tsv.gz'):
         if len(row) != 4:
             raise ValueError('Malformed star-name row')
-        hip = int(row[0])
-        named_stars[hip] = (row[1], row[2],
-                            tuple(row[3].split('|')) if row[3] else ())
-    for row in _read_tsv('hipparcos.tsv.gz'):
+        hr = int(row[0])
+        named_stars[hr] = (row[1], row[2],
+                           tuple(row[3].split('|')) if row[3] else ())
+    for row in _read_tsv('stars.tsv.gz'):
         if len(row) != 4:
-            raise ValueError('Malformed Hipparcos row')
-        hip = int(row[0])
+            raise ValueError('Malformed Bright Star Catalog row')
+        hr = int(row[0])
         mag = float(row[3]) if row[3] else None
-        named = named_stars.get(hip)
+        named = named_stars.get(hr)
         if named is None:
-            identifier = 'HIP%d' % hip
-            name = 'HIP %d' % hip
+            identifier = 'HR%d' % hr
+            name = 'HR %d' % hr
             aliases = ()
         else:
             identifier, name, aliases = named
-            hip_aliases = ['HIP %d' % hip, 'HIP%d' % hip]
-            aliases = tuple(list(aliases) + [item for item in hip_aliases
+            hr_aliases = ['HR %d' % hr, 'HR%d' % hr]
+            aliases = tuple(list(aliases) + [item for item in hr_aliases
                                              if item not in aliases])
         _add(entries, counts, identifier, name, 'Star', 'star',
-             float(row[1]), float(row[2]), mag, aliases)
+             float(row[1]), float(row[2]), mag, aliases,
+             order_id='HR%d' % hr, designation='HR %d' % hr)
     return entries, counts
 
 
@@ -178,8 +205,6 @@ def query(params):
             raise BridgeError('out_of_range', 'Catalog center is outside RA/Dec range')
         if not 0.01 <= radius <= 10.0:
             raise BridgeError('out_of_range', 'radius_deg must be 0.01..10')
-    elif not str(params.get('q', '')).strip():
-        raise BridgeError('invalid_params', 'Search text or a field center is required')
     limit = params.get('limit', 40)
     if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= MAX_LIMIT:
         raise BridgeError('invalid_params', 'limit must be an integer 1..%d' % MAX_LIMIT)
@@ -192,6 +217,11 @@ def query(params):
             raise BridgeError('invalid_params',
                               'kinds must contain messier, deep-sky and/or star')
         kinds = set(kinds)
+    if not has_center and not str(params.get('q', '')).strip():
+        # Any explicit static catalog kind may be loaded as a direct,
+        # designation-ordered list without search text.
+        if kinds is None:
+            raise BridgeError('invalid_params', 'Search text or a field center is required')
     _ensure_loaded()
     found = []
     numeric_pattern = None
@@ -226,12 +256,11 @@ def query(params):
             999.0 if item[0][6] is None else item[0][6],
             item[0][1]))
     else:
-        found.sort(key=lambda item: (
-            999.0 if item[0][6] is None else item[0][6],
-            item[0][1]))
+        found.sort(key=lambda item: item[0][9])
     targets = []
     for entry, separation, _rank in found[:limit]:
-        identifier, name, type_name, kind, obj_ra, obj_dec, mag, aliases, _fields = entry
+        (identifier, name, type_name, kind, obj_ra, obj_dec, mag, aliases,
+         _fields, _sort_key, designation) = entry
         target = {
             'id': identifier,
             'name': name,
@@ -243,6 +272,7 @@ def query(params):
             'epoch': 'J2000',
             'source': SOURCES[kind],
             'aliases': list(aliases),
+            'designation': designation,
         }
         if mag is not None:
             target['mag'] = mag

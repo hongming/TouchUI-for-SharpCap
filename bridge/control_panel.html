@@ -1,9 +1,10 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-ui-language="zh-CN">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>SharpCap 控制台</title>
+<title>TouchUI for SharpCap 控制台</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2032%2032'%3E%3Crect%20width='32'%20height='32'%20rx='8'%20fill='%23070b12'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='6'%20fill='none'%20stroke='%2379d7ff'%20stroke-width='2.5'/%3E%3Ccircle%20cx='16'%20cy='16'%20r='1.8'%20fill='%2379d7ff'/%3E%3C/svg%3E">
 <style>
   :root {
     color-scheme: dark;
@@ -24,10 +25,10 @@
     --btn-bg: #0b1521;
     --btn-active: #17283b;
     --track: #1b2a3c;
-    --top-bg: rgba(10,15,23,.92);
+    --top-bg: rgba(10,15,23,.94);
     --toast-bg: #142236;
     --thumb-border: #0b1521;
-    --stop-bg: rgba(170,35,45,.92);
+    --stop-bg: rgba(170,35,45,.94);
     --stop-fg: #fff;
     --accent-soft: rgba(121,215,255,.14);
     --accent-line: rgba(121,215,255,.55);
@@ -42,6 +43,7 @@
     --capture-bg: rgba(16,72,100,.94);
     --capture-fg: #eaf8ff;
     --capture-line: rgba(121,215,255,.7);
+    scroll-padding-top: 92px;
   }
   :root[data-theme="light"] {
     color-scheme: light;
@@ -62,7 +64,7 @@
     --btn-bg: #f1f6fb;
     --btn-active: #e2edf8;
     --track: #d4e0ec;
-    --top-bg: rgba(255,255,255,.94);
+    --top-bg: rgba(255,255,255,.96);
     --toast-bg: #ffffff;
     --thumb-border: #ffffff;
     --stop-bg: #b4232a;
@@ -87,15 +89,22 @@
     margin: 0;
     background: radial-gradient(circle at 50% 0%, var(--bg-top) 0%, var(--bg) 55%);
     color: var(--text);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    font-size: 15px;
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
     -webkit-text-size-adjust: 100%;
-    padding-bottom: calc(84px + env(safe-area-inset-bottom));
+    padding-bottom: calc(24px + env(safe-area-inset-bottom));
   }
   [hidden] { display: none !important; }
-  button, input, select { font: inherit; }
-  button { cursor: pointer; touch-action: manipulation; }
-  button:disabled { opacity: .38; cursor: default; }
+  button, input, select, summary { font: inherit; color: inherit; min-width: 0; }
+  button { cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  button:disabled { opacity: .42; cursor: default; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+  }
 
   .login {
     min-height: 100vh;
@@ -115,6 +124,7 @@
   .login-card p { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.6; }
   .login-card input {
     width: 100%;
+    min-height: 52px;
     padding: 14px;
     border-radius: 12px;
     border: 1px solid var(--line);
@@ -126,19 +136,47 @@
   .login-error { color: var(--danger); font-size: 13px; min-height: 18px; margin: 10px 0 0; }
 
   .top {
+    position: sticky;
+    top: 0;
+    z-index: 30;
     display: grid;
-    grid-template-columns: minmax(64px, 1fr) auto minmax(64px, 1fr);
+    grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: center;
-    gap: 10px;
-    max-width: 1440px;
-    margin: 0 auto;
-    padding: 8px 10px 0;
+    gap: 8px;
+    padding: calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 8px calc(10px + env(safe-area-inset-left));
+    background: var(--top-bg);
+    border-bottom: 1px solid var(--line);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
   }
-  .pills { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; min-width: 0; }
+  .top-status { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+  .top-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .top-action {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 56px;
+    padding: 0 14px;
+    border-radius: 14px;
+    border: 1px solid var(--line);
+    font-size: 17px;
+    font-weight: 750;
+    white-space: nowrap;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .top-action svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .capture-btn { color: var(--capture-fg); background: var(--capture-bg); border: 2px solid var(--capture-line); }
+  .stop-btn { color: var(--stop-fg); background: var(--stop-bg); border: 2px solid var(--stop-line); }
+  .top-action.stop-btn { min-height: 64px; min-width: 64px; padding: 0 12px; }
+  .stop-btn svg { fill: currentColor; stroke: none; }
+  .top-action:active { transform: scale(.97); }
+  .top-action[aria-busy="true"] { opacity: .62; }
   .theme-btn {
-    justify-self: start;
-    min-height: 42px;
-    padding: 8px 12px;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 8px 10px;
     border-radius: 12px;
     border: 1px solid var(--line);
     background: var(--btn-bg);
@@ -147,71 +185,17 @@
     white-space: nowrap;
   }
   .pill {
-    display: inline-flex; align-items: center; gap: 6px;
+    display: inline-flex; align-items: center; gap: 5px;
     border: 1px solid var(--line); border-radius: 999px;
-    padding: 6px 10px; font-size: 11px; color: var(--muted); white-space: nowrap;
+    padding: 6px 9px; font-size: 12px; color: var(--muted); white-space: nowrap;
   }
-  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); }
+  .pill::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--dot); flex: none; }
   .pill.ok { color: var(--ok); border-color: var(--ok-line); background: var(--ok-soft); }
   .pill.ok::before { background: var(--ok); }
   .pill.bad { color: var(--danger); border-color: var(--bad-line); background: var(--bad-soft); }
   .pill.bad::before { background: var(--danger); }
   .pill.warn { color: var(--warn); border-color: var(--warn-line); background: var(--warn-soft); }
   .pill.warn::before { background: var(--warn); }
-  .header-stop {
-    position: fixed;
-    top: calc(8px + env(safe-area-inset-top));
-    right: calc(10px + env(safe-area-inset-right));
-    z-index: 20;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    width: 64px;
-    height: 64px;
-    min-height: 64px;
-    padding: 0;
-    border-radius: 50%;
-    border: 2px solid var(--stop-line);
-    background: var(--stop-bg);
-    color: var(--stop-fg);
-    font-size: 12px;
-    line-height: 1.15;
-    font-weight: 800;
-    letter-spacing: .04em;
-    white-space: normal;
-    box-shadow: 0 6px 18px rgba(0,0,0,.38);
-    touch-action: manipulation;
-  }
-  .header-stop:active { transform: scale(.96); }
-  .quick-capture {
-    position: fixed;
-    left: calc(10px + env(safe-area-inset-left));
-    bottom: calc(14px + env(safe-area-inset-bottom));
-    z-index: 20;
-    display: inline-flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 1px;
-    width: 64px;
-    height: 64px;
-    min-height: 64px;
-    padding: 0;
-    border-radius: 50%;
-    border: 2px solid var(--capture-line);
-    background: var(--capture-bg);
-    color: var(--capture-fg);
-    font-size: 12px;
-    line-height: 1.15;
-    font-weight: 800;
-    letter-spacing: .04em;
-    white-space: normal;
-    box-shadow: 0 6px 18px rgba(0,0,0,.38);
-    touch-action: manipulation;
-  }
-  .quick-capture:active { transform: scale(.96); }
 
   .layout {
     display: grid;
@@ -228,119 +212,186 @@
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 16px;
-    padding: 12px;
+    padding: 14px;
     box-shadow: var(--shadow);
   }
   .card h2 {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     justify-content: space-between;
     gap: 8px;
     margin: 0 0 10px;
-    font-size: 12px;
-    letter-spacing: .12em;
-    color: var(--muted);
-    font-weight: 600;
+    font-size: 17px;
+    letter-spacing: .01em;
+    color: var(--text);
+    font-weight: 700;
   }
+  .h-title { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+  .h-title svg { width: 21px; height: 21px; flex: none; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .card h2 strong {
     color: var(--text);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
-    letter-spacing: 0;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
-  .mount-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .mount-name { font-size: 18px; font-weight: 650; }
-  .mount-state { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 8px 0 12px; }
-  .tracking-btn { min-width: 132px; font-weight: 600; }
-  .rate-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-  .rate-row label { color: var(--muted); font-size: 12px; }
-  .rate-row select {
-    flex: 1;
-    padding: 11px;
-    border-radius: 10px;
-    border: 1px solid var(--line);
-    background-color: var(--input-bg);
-    color: var(--text);
-    font-size: 15px;
-  }
+
+  .mount-head { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin-bottom: 8px; }
+  .mount-name { font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mount-state { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 0; overflow-wrap: anywhere; }
+  .mount-site { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; margin: 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .mount-verify { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); min-width: 0; }
+  .mount-site strong { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .mount-toolbar { display: grid; grid-template-columns: minmax(112px, 0.85fr) minmax(0, 1.5fr); gap: 8px; align-items: center; margin-bottom: 8px; }
+  .tracking-btn { width: 100%; min-width: 0; min-height: 50px; padding: 6px 8px; font-size: 13px; font-weight: 650; }
+  .rate-row { display: flex; align-items: center; gap: 8px; margin: 0; min-width: 0; }
+  .rate-row label { color: var(--muted); font-size: 13px; flex: none; }
+  .rate-row select { flex: 1; min-width: 0; min-height: 50px; padding: 8px 30px 8px 10px; font-size: 15px; }
   .pad {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
-    gap: 7px;
-    touch-action: none;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: repeat(3, minmax(64px, 1fr));
+    gap: 8px;
+    max-width: 316px;
+    margin: 12px auto 8px;
+    touch-action: pan-y;
   }
-  .pad .blank { visibility: hidden; }
+  .pad .blank { visibility: hidden; pointer-events: none; min-height: 64px; }
   .jog {
-    min-height: 56px;
-    border-radius: 14px;
+    min-height: 64px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    padding: 4px;
+    border-radius: 16px;
     border: 1px solid var(--line);
-    background: var(--btn-bg);
+    background: linear-gradient(155deg, var(--btn-active), var(--btn-bg));
     color: var(--text);
-    font-size: 15px;
-    font-weight: 600;
+    font-size: 14px;
+    font-weight: 700;
     user-select: none;
     -webkit-user-select: none;
     touch-action: none;
   }
-  .jog:active { background: var(--btn-active); }
+  .jog svg { width: 26px; height: 26px; flex: none; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .jog small { font-size: 10px; line-height: 1; color: var(--muted); font-weight: 500; }
+  .jog.held, .jog:active { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
+  .jog.held small { color: var(--accent); }
   .jog.stop {
     background: var(--stop-soft);
     border-color: var(--stop-line);
     color: var(--danger);
+    font-size: 18px;
+    font-weight: 800;
   }
-  .jog-state { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; font-size: 13px; color: var(--muted); }
-  .jog-state strong { color: var(--text); font-weight: 600; }
+  .jog.stop:active { background: var(--stop-bg); color: var(--stop-fg); }
+  .jog-state {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 40px;
+    padding-top: 4px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .jog-state strong { color: var(--text); font-weight: 650; text-align: right; overflow-wrap: anywhere; }
 
   .btn {
     min-height: 48px;
-    padding: 11px 14px;
+    padding: 10px 14px;
     border-radius: 12px;
     border: 1px solid var(--line);
     background: var(--btn-bg);
     color: var(--text);
     font-size: 15px;
+    font-weight: 600;
   }
   .btn.primary { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
   .btn.safe { color: var(--ok); border-color: var(--ok-line); }
   .btn.warn { color: var(--warn); border-color: var(--warn-line); }
   .btn.big { min-height: 56px; width: 100%; font-size: 16px; }
+  #gotoSelected { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
   .btn-row .btn { flex: 1 1 120px; }
 
-  .status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; min-width: 0; }
-  .status-row .value { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 600; }
-  .readback { color: var(--muted); font-size: 12px; line-height: 1.55; margin: 6px 0; }
-  .section { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 14px; }
-  .section:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
-  .control-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; min-width: 0; }
-  .control-head span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
-  .control-head strong { white-space: nowrap; font-size: 16px; font-variant-numeric: tabular-nums; }
-  .slider-row { display: grid; grid-template-columns: minmax(0,1fr) 118px; gap: 10px; align-items: center; min-width: 0; }
-  .stretch-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: nowrap; margin-bottom: 4px; min-width: 0; }
+  .status-row .value { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; font-weight: 650; }
+  .status-row .pill { flex: none; }
+  .readback { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 4px 0; }
+  .section { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+  .section:first-of-type, .section.first { border-top: 0; margin-top: 0; padding-top: 0; }
+  .control-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; min-width: 0; }
+  .control-label { color: var(--text); font-size: 15px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .readout-wrap { min-width: 0; display: flex; justify-content: flex-end; align-items: center; }
+  .readout-btn {
+    min-height: 48px;
+    max-width: 190px;
+    padding: 3px 10px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: var(--btn-bg);
+    color: var(--text);
+    font-size: 21px;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .edit-inline { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .edit-inline input { width: 108px; min-height: 44px; padding: 8px; text-align: right; font-size: 16px; }
+  .unit { color: var(--muted); font-size: 13px; flex: none; }
+  .adjust-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) 52px; gap: 8px; align-items: center; }
+  .step-btn {
+    width: 52px;
+    min-width: 52px;
+    height: 54px;
+    min-height: 54px;
+    padding: 0;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--btn-bg);
+    color: var(--text);
+    font-size: 25px;
+    line-height: 1;
+    font-weight: 650;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .step-btn:active { background: var(--accent-soft); border-color: var(--accent-line); color: var(--accent); }
+  .slider-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: center; min-width: 0; }
+  .stretch-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
   .stretch-item { min-width: 0; }
-  .stretch-item input[type="range"] { height: 40px; }
+  .stretch-item .control-head strong { color: var(--text); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   input[type="range"] {
     width: 100%;
-    height: 42px;
+    height: 54px;
+    margin: 0;
+    padding: 0;
     accent-color: var(--accent);
     background: transparent;
+    touch-action: pan-y;
   }
-  input[type="range"]::-webkit-slider-runnable-track { height: 8px; border-radius: 999px; background: var(--track); }
+  input[type="range"]::-webkit-slider-runnable-track { height: 9px; border-radius: 999px; background: var(--track); }
   input[type="range"]::-webkit-slider-thumb {
     -webkit-appearance: none; appearance: none;
-    width: 28px; height: 28px; margin-top: -10px;
+    width: 32px; height: 32px; margin-top: -11.5px;
     border-radius: 50%; background: var(--accent);
-    border: 2px solid var(--thumb-border);
+    border: 3px solid var(--thumb-border);
   }
-  input[type="range"]::-moz-range-track { height: 8px; border-radius: 999px; background: var(--track); }
+  input[type="range"]::-moz-range-track { height: 9px; border-radius: 999px; background: var(--track); }
   input[type="range"]::-moz-range-thumb {
-    width: 26px; height: 26px; border: 2px solid var(--thumb-border);
+    width: 30px; height: 30px; border: 3px solid var(--thumb-border);
     border-radius: 50%; background: var(--accent);
   }
   input[type="number"], input[type="search"], select {
     min-width: 0;
-    min-height: 44px;
+    min-height: 48px;
     width: 100%;
     padding: 10px;
     border-radius: 10px;
@@ -356,72 +407,86 @@
   select {
     -webkit-appearance: none;
     appearance: none;
-    min-height: 44px;
-    padding-right: 36px;
+    min-height: 48px;
+    padding-right: 34px;
     background-color: var(--input-bg);
     background-image:
       linear-gradient(45deg, transparent 50%, var(--muted) 50%),
       linear-gradient(135deg, var(--muted) 50%, transparent 50%);
-    background-position: calc(100% - 19px) calc(50% - 2px), calc(100% - 13px) calc(50% - 2px);
+    background-position: calc(100% - 18px) calc(50% - 2px), calc(100% - 12px) calc(50% - 2px);
     background-size: 6px 6px, 6px 6px;
     background-repeat: no-repeat;
   }
-  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; max-width: 100%; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+  .presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; max-width: 100%; }
   .presets .chip { flex: 0 0 auto; }
+  .presets .preset-extra { display: none; }
+  .presets.expanded .preset-extra { display: inline-flex; align-items: center; justify-content: center; }
   .chip {
-    min-width: 40px;
-    min-height: 42px;
-    padding: 8px 11px;
-    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 48px;
+    min-height: 48px;
+    padding: 6px 10px;
+    border-radius: 11px;
     border: 1px solid var(--line);
     background: var(--btn-bg);
     color: var(--text);
-    font-size: 13px;
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
   }
-  .notice { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 10px 0 0; }
+  .chip.on { border-color: var(--accent-line); color: var(--accent); background: var(--accent-soft); }
+  .chip.preset-more { color: var(--muted); }
+  .notice { color: var(--muted); font-size: 12px; line-height: 1.6; margin: 8px 0 0; }
   .notice:empty, .results:empty { display: none; }
   .warn-text { color: var(--warn); }
   .bad-text { color: var(--danger); }
 
-  .results { display: grid; gap: 6px; margin-top: 10px; max-height: 300px; overflow: auto; }
+  .results { display: grid; gap: 8px; margin-top: 10px; }
+  .results.direct-list { max-height: 360px; overflow-y: auto; padding-right: 4px; }
   .result {
     text-align: left;
     width: 100%;
+    min-height: 56px;
     padding: 10px 12px;
-    border-radius: 10px;
+    border-radius: 12px;
     border: 1px solid var(--line);
     background: var(--btn-bg);
     color: var(--text);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
   }
-  .result .name { font-weight: 600; font-size: 14px; }
-  .result .meta { color: var(--muted); font-size: 11px; margin-top: 3px; }
+  .result .name { font-weight: 650; font-size: 16px; overflow-wrap: anywhere; }
+  .result .meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .result.selected { border-color: var(--accent-line); background: var(--accent-soft); }
+  .result.selected .name { color: var(--accent); }
+  .result:disabled, .result.unavailable { opacity: .45; cursor: not-allowed; }
   .empty { color: var(--muted); font-size: 12px; padding: 8px 0; }
+  .more-btn { width: 100%; margin-top: 8px; }
 
   details.fold-card { padding: 0; }
   details.fold-card > summary {
-    display: flex; align-items: baseline; gap: 8px; cursor: pointer;
-    padding: 12px; color: var(--muted); font-size: 12px; font-weight: 600;
-    letter-spacing: .12em; list-style: none;
+    display: flex; align-items: center; gap: 8px; cursor: pointer;
+    min-height: 56px; padding: 12px 14px; color: var(--text); font-size: 16px; font-weight: 700;
+    list-style: none;
   }
   details.fold-card > summary::-webkit-details-marker { display: none; }
   details.fold-card > summary span { flex: 1; }
-  details.fold-card > summary strong { color: var(--text); font-size: 13px; font-weight: 600; letter-spacing: 0; font-variant-numeric: tabular-nums; }
-  details.fold-card > summary::after,
-  details.subsection > summary::after { content: "▾"; color: var(--muted); font-size: 11px; }
-  details.fold-card[open] > summary::after,
-  details.subsection[open] > summary::after { content: "▴"; }
-  .fold-body { padding: 0 12px 12px; }
-  details.subsection { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; }
-  details.subsection > summary {
-    display: flex; align-items: baseline; gap: 8px; cursor: pointer;
-    color: var(--muted); font-size: 12px; font-weight: 600; list-style: none;
+  details.fold-card > summary strong { color: var(--accent); font-size: 15px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  details.fold-card > summary::after { content: "▾"; color: var(--muted); font-size: 12px; }
+  details.fold-card[open] > summary::after { content: "▴"; }
+  .fold-body { padding: 0 14px 14px; }
+  .live-preview-stage { margin-top: 8px; }
+  .live-preview-stage img {
+    display: block; width: 100%; max-height: 42vh; object-fit: contain;
+    border-radius: 10px; background: #000; border: 1px solid var(--line, #2a2f3a);
   }
-  details.subsection > summary::-webkit-details-marker { display: none; }
-  details.subsection > summary span { flex: 1; }
-  details.subsection > summary strong { color: var(--text); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .subsection-body { padding-top: 10px; }
+  .live-preview-stage img[hidden] { display: none; }
   details.diag { padding: 0; }
-  details.diag summary { cursor: pointer; padding: 14px; color: var(--muted); font-size: 12px; }
+  details.diag summary { cursor: pointer; min-height: 56px; padding: 14px; color: var(--muted); font-size: 14px; display: flex; align-items: center; }
   details.diag pre {
     margin: 0; padding: 0 14px 14px;
     color: var(--muted); font-size: 11px; line-height: 1.5;
@@ -429,49 +494,106 @@
   }
 
   .toast {
-    position: fixed;
-    left: 50%;
-    bottom: calc(18px + env(safe-area-inset-bottom));
-    transform: translateX(-50%);
-    z-index: 30;
-    max-width: min(90vw, 520px);
-    padding: 12px 16px;
+    grid-column: 1 / -1;
+    width: 100%;
+    margin: 0;
+    padding: 9px 12px;
     border-radius: 12px;
     background: var(--toast-bg);
     border: 1px solid var(--line);
     color: var(--text);
     font-size: 13px;
+    line-height: 1.4;
+    text-align: center;
     box-shadow: var(--shadow);
     pointer-events: none;
   }
   .toast.ok { border-color: var(--ok-line); }
   .toast.bad { border-color: var(--bad-line); }
   .toast.warn { border-color: var(--warn-line); }
-
-  @media (max-width: 1099px) {
-    .presets { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; -webkit-overflow-scrolling: touch; }
+  .stop-notice {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin: 0;
+    padding: 7px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--bad-line);
+    background: var(--bad-soft);
+    color: var(--danger);
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: center;
+  }
+  .stop-notice.waiting {
+    border-color: var(--warn-line);
+    background: var(--warn-soft);
+    color: var(--warn);
   }
 
   @media (max-width: 999px) {
-    .layout { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 980px; }
-    .col-feature { grid-column: 1 / -1; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .layout { grid-template-columns: minmax(0, 46fr) minmax(0, 54fr); max-width: 980px; }
+    .top-status { gap: 4px; }
+    .mount-toolbar { grid-template-columns: 1fr; }
+    .column { display: contents; }
+    .area-preview { order: 1; grid-column: 1 / -1; }
+    .area-mount { order: 2; grid-column: 1; }
+    .area-camera { order: 3; grid-column: 2; }
+    .area-catalog { order: 4; grid-column: 1 / -1; }
+    .area-features { order: 5; grid-column: 1 / -1; }
+    .area-display { order: 6; grid-column: 1 / -1; }
+    .area-binning { order: 7; grid-column: 1 / -1; }
+    .area-diag { order: 8; grid-column: 1 / -1; }
+  }
+  @media (max-width: 599px) {
+    .layout { display: flex; flex-direction: column; align-items: stretch; max-width: none; padding: 4px 8px 8px; gap: 6px; }
+    .area-preview { order: 1; }
+    .area-mount { order: 2; }
+    .area-camera { order: 3; }
+    .area-catalog { order: 4; }
+    .area-features { order: 5; }
+    .area-display { order: 6; }
+    .area-binning { order: 7; }
+    .area-diag { order: 8; }
+    .card { padding: 10px; }
+    .card h2 { margin-bottom: 3px; }
+    .stretch-grid { grid-template-columns: 1fr; }
+    .mount-name { font-size: 17px; }
+    .mount-head { margin-bottom: 5px; }
+    .mount-state { font-size: 11px; line-height: 1.35; }
+    .mount-site { font-size: 11px; line-height: 1.35; }
+    .mount-verify { margin-top: 5px; padding-top: 5px; gap: 2px; }
+    .mount-toolbar { grid-template-columns: minmax(112px, 0.85fr) minmax(0, 1.5fr); margin-bottom: 3px; }
+    .mount-toolbar .tracking-btn { font-size: 13px; padding: 10px 8px; }
+    .pad { margin: 6px auto 2px; }
+    .jog { padding: 2px; line-height: 1.1; }
+    .jog-state { min-height: 28px; padding-top: 2px; }
+    .section { margin-top: 7px; padding-top: 7px; }
+    .control-head { margin-bottom: 2px; }
+    .status-row { margin-bottom: 0; }
+    .presets { margin-top: 4px; }
+    .top-status { gap: 3px; }
+    .pill { font-size: 10.5px; padding: 3px 7px; }
+    .top { gap: 4px; padding-top: calc(4px + env(safe-area-inset-top)); padding-bottom: 4px; padding-left: calc(8px + env(safe-area-inset-left)); padding-right: calc(8px + env(safe-area-inset-right)); }
+    .top-right { gap: 4px; }
+    .top-action { min-height: 52px; padding: 0 10px; font-size: 16px; gap: 5px; }
+    .top-action svg { width: 20px; height: 20px; }
+    .theme-btn { min-width: 48px; min-height: 48px; padding: 6px 7px; font-size: 12px; }
+    .card h2 { font-size: 16px; }
+  }
+  @media (max-width: 359px) {
+    .top { grid-template-columns: auto minmax(0,1fr) auto; }
+    .top-action { padding: 0 8px; font-size: 15px; }
+    .top-action svg { display: none; }
+    .theme-btn { padding: 6px; }
+    .mount-toolbar { grid-template-columns: 1fr; }
   }
 
-  @media (max-width: 699px) {
-    .layout { display: flex; flex-direction: column; align-items: stretch; max-width: none; padding: 10px; gap: 10px; }
-    .column { display: contents; }
-    .area-mount { order: 1; }
-    .area-catalog { order: 2; }
-    .area-features { order: 3; }
-    .area-camera { order: 4; }
-    .area-display { order: 5; }
-    .area-diag { order: 6; }
-    .card { padding: 12px; }
-    .top { grid-template-columns: minmax(64px, 1fr) auto minmax(64px, 1fr); padding: 8px 78px 0 10px; }
-    .theme-btn { grid-column: 1; grid-row: 1; }
-    .pills { grid-column: 1 / -1; grid-row: 2; justify-content: center; }
-    .stretch-grid { grid-template-columns: 1fr; }
+
+  .language-row {
+    display: flex; align-items: center; gap: 10px; margin: 0 0 12px;
+    color: var(--muted); font-size: 14px;
   }
+  .language-row select { flex: 1; min-height: 44px; }
 </style>
 <script>
 (function () {
@@ -489,10 +611,18 @@
 
 <section id="login" class="login">
   <div class="login-card">
-    <h1>控制台</h1>
-    <p>无图控制 · 实时画面在 SharpCap · 不传输图像</p>
+    <h1>TouchUI for SharpCap</h1>
+    <p>控制与可选只读预览 · 不保存图像</p>
+    <label class="language-row" for="languageSelect">
+      <span>界面语言</span>
+      <select id="languageSelect" autocomplete="off">
+      <option value="zh-CN">简体中文</option>
+      <option value="zh-TW">繁體中文</option>
+      <option value="en">English</option>
+      </select>
+    </label>
     <input id="tokenInput" type="password" autocomplete="off" autocapitalize="off"
-           spellcheck="false" placeholder="输入 6 位数字短码或完整 token" inputmode="numeric" aria-label="Bridge 短码或 token">
+           spellcheck="false" placeholder="输入 6 位数字短码或完整 token" inputmode="numeric" aria-label="控制台短码或 token">
     <button id="connectBtn" class="btn primary big" type="button">连接</button>
     <p id="loginError" class="login-error" hidden></p>
   </div>
@@ -500,43 +630,66 @@
 
 <section id="app" hidden>
   <header class="top">
-    <button id="themeBtn" class="theme-btn" type="button" aria-label="切换到浅色主题">浅色</button>
-    <div class="pills">
+    <button id="captureBtn" class="top-action capture-btn" type="button"
+            aria-label="拍摄一张并保存当前显示画面" title="保存当前显示画面（含显示拉伸）">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v12H3z"/><circle cx="12" cy="13" r="4"/></svg>
+      <span id="captureText1">拍摄</span><span id="captureText2" class="sr-only">一张</span>
+    </button>
+    <div class="top-status" role="status" aria-live="polite">
       <span id="connPill" class="pill">未连接</span>
       <span id="cameraPill" class="pill">相机未知</span>
       <span id="mountPill" class="pill">底座未知</span>
     </div>
-    <button id="headerStop" class="header-stop" type="button" aria-label="停止移动和 GoTo" title="停止移动 / GoTo"><span>停止</span><span>移动</span></button>
+    <div class="top-right">
+      <button id="themeBtn" class="theme-btn" type="button" aria-label="切换到浅色主题">浅色</button>
+      <button id="headerStop" class="top-action stop-btn" type="button" aria-label="停止移动和 GoTo" title="停止移动 / GoTo">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+        <span>停止</span>
+      </button>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+    <div id="stopNotice" class="stop-notice" role="alert" hidden></div>
   </header>
 
   <main class="layout">
     <div class="column col-mount">
       <section class="card area-mount">
-        <h2>底座</h2>
+        <h2><span class="h-title"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 1v6m0 10v6M1 12h6m10 0h6"/></svg>底座</span></h2>
         <div class="mount-head">
-          <div>
-            <div id="mountName" class="mount-name">未选择底座</div>
-            <div id="mountState" class="mount-state">—</div>
-          </div>
-          <button id="trackingBtn" class="btn tracking-btn" type="button" disabled>Tracking 不可用</button>
+          <div id="mountName" class="mount-name">未选择底座</div>
         </div>
-        <div class="rate-row">
-          <label for="rateSelect">速度</label>
-          <select id="rateSelect" aria-label="移动速度"><option value="">读取中…</option></select>
+        <div class="mount-toolbar">
+          <button id="trackingBtn" class="btn tracking-btn" type="button" disabled>Tracking 不可用</button>
+          <div class="rate-row">
+            <label for="rateSelect">速度</label>
+            <select id="rateSelect" aria-label="移动速度"><option value="">读取中…</option></select>
+          </div>
         </div>
         <div class="pad" role="group" aria-label="底座方向">
-          <button class="jog blank" tabindex="-1" type="button"></button>
-          <button class="jog" data-axis="dec" data-direction="1" type="button" disabled>北 Dec+</button>
-          <button class="jog blank" tabindex="-1" type="button"></button>
-          <button class="jog" data-axis="ra" data-direction="-1" type="button" disabled>西 RA−</button>
-          <button id="jogStop" class="jog stop" type="button" disabled>停</button>
-          <button class="jog" data-axis="ra" data-direction="1" type="button" disabled>东 RA+</button>
-          <button class="jog blank" tabindex="-1" type="button"></button>
-          <button class="jog" data-axis="dec" data-direction="-1" type="button" disabled>南 Dec−</button>
-          <button class="jog blank" tabindex="-1" type="button"></button>
+          <button class="jog blank" tabindex="-1" type="button" aria-hidden="true"></button>
+          <button class="jog" data-axis="dec" data-direction="1" type="button" aria-label="向北移动 Dec 正" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg><span>北</span><small>Dec+</small>
+          </button>
+          <button class="jog blank" tabindex="-1" type="button" aria-hidden="true"></button>
+          <button class="jog" data-axis="ra" data-direction="-1" type="button" aria-label="向西移动 RA 负" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" transform="rotate(-90 12 12)"/></svg><span>西</span><small>RA−</small>
+          </button>
+          <button id="jogStop" class="jog stop" type="button" aria-label="停止移动" disabled>停</button>
+          <button class="jog" data-axis="ra" data-direction="1" type="button" aria-label="向东移动 RA 正" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" transform="rotate(90 12 12)"/></svg><span>东</span><small>RA+</small>
+          </button>
+          <button class="jog blank" tabindex="-1" type="button" aria-hidden="true"></button>
+          <button class="jog" data-axis="dec" data-direction="-1" type="button" aria-label="向南移动 Dec 负" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" transform="rotate(180 12 12)"/></svg><span>南</span><small>Dec−</small>
+          </button>
+          <button class="jog blank" tabindex="-1" type="button" aria-hidden="true"></button>
         </div>
         <div class="jog-state"><span>移动状态</span><strong id="jogState">未移动</strong></div>
         <p id="mountNote" class="notice"></p>
+        <div class="mount-verify">
+          <div id="mountState" class="mount-state">—</div>
+          <div class="mount-site"><span>站点位置</span><strong id="mountSite">—</strong></div>
+        </div>
       </section>
 
       <details class="card area-display fold-card">
@@ -556,9 +709,9 @@
               <input id="whiteRange" type="range" min="0" max="1" step="0.01" aria-label="显示白点">
             </div>
           </div>
-          <label class="status-row" style="margin-top:10px">
+          <label class="status-row" style="margin-top:8px">
             <span class="readback">启用拉伸</span>
-            <input id="stretchEnabled" type="checkbox" style="width:40px;height:40px;accent-color:var(--accent)">
+            <input id="stretchEnabled" type="checkbox" style="width:44px;height:44px;accent-color:var(--accent)">
           </label>
           <div class="btn-row">
             <button id="autoStretch" class="btn safe" type="button">自动拉伸</button>
@@ -569,65 +722,100 @@
     </div>
 
     <div class="column col-camera">
+      <details class="card area-preview fold-card" id="livePreviewCard">
+        <summary><span>实时预览</span><strong id="livePreviewState">未开启</strong></summary>
+        <div class="fold-body">
+          <div class="live-preview-stage">
+            <p id="livePreviewPlaceholder" class="notice">打开后可手动开始低频只读预览；默认关闭。</p>
+            <img id="livePreviewImage" alt="实时预览（只读低频）" hidden>
+          </div>
+          <div class="btn-row">
+            <button id="livePreviewStart" class="btn" type="button" disabled>开始预览</button>
+            <button id="livePreviewStop" class="btn" type="button" disabled>停止预览</button>
+          </div>
+          <p id="livePreviewMeta" class="notice"></p>
+        </div>
+      </details>
       <section class="card area-camera">
-        <h2>相机</h2>
+        <h2><span class="h-title"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/></svg>相机</span></h2>
         <div class="status-row">
           <span id="cameraName" class="value">—</span>
           <span id="cameraState" class="pill">—</span>
         </div>
         <div id="captureInfo" class="readback">—</div>
 
-        <div class="section">
-          <div class="control-head"><span>曝光 Exposure</span><strong id="exposureRead">—</strong></div>
-          <div class="slider-row">
-            <input id="exposureRange" type="range" min="0" max="1000" step="1" aria-label="曝光滑块">
-            <input id="exposureInput" type="number" inputmode="decimal" aria-label="曝光数值">
+        <div class="section first">
+          <div class="control-head">
+            <span class="control-label">曝光</span>
+            <div class="readout-wrap">
+              <button id="exposureRead" class="readout-btn" type="button" aria-label="编辑曝光（毫秒）">—</button>
+              <span id="exposureEditWrap" class="edit-inline" hidden>
+                <input id="exposureInput" type="number" inputmode="decimal" aria-label="曝光数值（毫秒）">
+                <span class="unit">ms</span>
+              </span>
+            </div>
+          </div>
+          <div class="adjust-row">
+            <button id="exposureMinus" class="step-btn" type="button" aria-label="减少曝光" disabled>−</button>
+            <input id="exposureRange" type="range" min="0" max="1000" step="1" aria-label="曝光滑块" disabled>
+            <button id="exposurePlus" class="step-btn" type="button" aria-label="增加曝光" disabled>＋</button>
           </div>
           <div id="exposurePresets" class="presets" aria-label="曝光预设"></div>
         </div>
 
         <div class="section">
-          <div class="control-head"><span>增益 Gain</span><strong id="gainRead">—</strong></div>
-          <div class="slider-row">
-            <input id="gainRange" type="range" min="0" max="1000" step="1" aria-label="增益滑块">
-            <input id="gainInput" type="number" inputmode="numeric" aria-label="增益数值">
+          <div class="control-head">
+            <span class="control-label">增益</span>
+            <div class="readout-wrap">
+              <button id="gainRead" class="readout-btn" type="button" aria-label="编辑增益">—</button>
+              <span id="gainEditWrap" class="edit-inline" hidden>
+                <input id="gainInput" type="number" inputmode="numeric" aria-label="增益数值">
+              </span>
+            </div>
+          </div>
+          <div class="adjust-row">
+            <button id="gainMinus" class="step-btn" type="button" aria-label="减少增益" disabled>−</button>
+            <input id="gainRange" type="range" min="0" max="1000" step="1" aria-label="增益滑块" disabled>
+            <button id="gainPlus" class="step-btn" type="button" aria-label="增加增益" disabled>＋</button>
           </div>
           <div id="gainPresets" class="presets" aria-label="增益预设"></div>
         </div>
 
-        <details class="subsection">
-          <summary><span>Binning</span><strong id="binningRead">—</strong></summary>
-          <div class="subsection-body">
-            <div class="slider-row">
-              <select id="binningSelect" aria-label="Binning"></select>
-              <button id="binningApply" class="btn" type="button">应用</button>
-            </div>
-          </div>
-        </details>
-
         <p id="cameraNote" class="notice"></p>
       </section>
 
+      <details class="card area-binning fold-card">
+        <summary><span>Binning</span><strong id="binningRead">—</strong></summary>
+        <div class="fold-body">
+          <div class="slider-row">
+            <select id="binningSelect" aria-label="Binning"></select>
+            <button id="binningApply" class="btn" type="button">应用</button>
+          </div>
+        </div>
+      </details>
     </div>
 
     <div class="column col-feature">
       <section class="card area-catalog">
-        <h2>目标</h2>
+        <h2><span class="h-title"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 2.8 7L22 12l-7.2 2.8L12 22l-2.8-7.2L2 12l7.2-3Z"/></svg>目标</span></h2>
         <div class="slider-row">
-          <input id="catalogSearch" type="search" placeholder="搜索 M42 / NGC 7000 / Vega" aria-label="星表搜索">
+          <input id="catalogSearch" type="search" placeholder="搜索 M42" aria-label="星表搜索">
           <select id="catalogKind" aria-label="目标类型">
             <option value="">全部</option>
             <option value="messier">梅西耶（M）</option>
             <option value="deep-sky">深空（OpenNGC）</option>
-            <option value="star">恒星（Hipparcos）</option>
+            <option value="star">恒星（HR）</option>
+            <option value="solar-system">太阳系（SharpCap）</option>
           </select>
         </div>
         <div class="btn-row">
           <button id="catalogSearchBtn" class="btn" type="button">搜索</button>
         </div>
         <div id="catalogResults" class="results"></div>
+        <p id="catalogVisibility" class="notice"></p>
+        <button id="catalogMore" class="btn more-btn" type="button" hidden>显示更多</button>
         <div class="btn-row">
-          <button id="gotoSelected" class="btn warn" type="button" disabled>GoTo 选中目标</button>
+          <button id="gotoSelected" class="btn warn" type="button" disabled>前往目标</button>
         </div>
         <p id="targetInfo" class="notice"></p>
       </section>
@@ -647,21 +835,693 @@
 
       <details class="card diag area-diag">
         <summary>诊断</summary>
+        <label class="language-row" for="languageSelectApp">
+          <span>界面语言</span>
+          <select id="languageSelectApp" autocomplete="off">
+      <option value="zh-CN">简体中文</option>
+      <option value="zh-TW">繁體中文</option>
+      <option value="en">English</option>
+          </select>
+        </label>
         <pre id="diagText">—</pre>
       </details>
     </div>
   </main>
 
-  <button id="captureBtn" class="quick-capture" type="button"
-          aria-label="拍摄一张并保存当前显示画面" title="保存当前显示画面（含显示拉伸）">
-    <span id="captureText1">拍摄</span><span id="captureText2">一张</span>
-  </button>
-  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 </section>
 
 <script>
 (() => {
   'use strict';
+
+  const SUPPORTED_LANGUAGES = ['zh-CN', 'zh-TW', 'en'];
+  const CONTROL_I18N = {
+    'en': {
+  "TouchUI for SharpCap 控制台": "TouchUI for SharpCap Control",
+  "控制台": "Control",
+  "界面语言": "Language",
+  "输入 6 位数字短码或完整 token": "Enter 6-digit code or full token",
+  "控制台短码或 token": "Console code or token",
+  "连接": "Connect",
+  "拍摄一张并保存当前显示画面": "Capture and save the current displayed image",
+  "保存当前显示画面（含显示拉伸）": "Save the current displayed image (with stretch)",
+  "拍摄": "Capture",
+  "一张": "image",
+  "未连接": "Disconnected",
+  "相机未知": "Camera unknown",
+  "底座未知": "Mount unknown",
+  "浅色": "Light",
+  "深色": "Dark",
+  "切换到浅色主题": "Switch to light theme",
+  "切换到深色主题": "Switch to dark theme",
+  "停止移动和 GoTo": "Stop motion and GoTo",
+  "停止移动 / GoTo": "Stop motion / GoTo",
+  "停止": "Stop",
+  "底座": "Mount",
+  "未选择底座": "No mount selected",
+  "站点位置": "Site location",
+  "站点位置不可用": "Site location unavailable",
+  "ASCOM 驱动": "ASCOM driver",
+  "底座代理": "Mount proxy",
+  "Tracking 不可用": "Tracking unavailable",
+  "速度": "Speed",
+  "移动速度": "Move speed",
+  "读取中…": "Loading…",
+  "底座方向": "Mount direction",
+  "北": "N",
+  "西": "W",
+  "东": "E",
+  "南": "S",
+  "向北移动 Dec 正": "Move north (Dec +)",
+  "向西移动 RA 负": "Move west (RA −)",
+  "向东移动 RA 正": "Move east (RA +)",
+  "向南移动 Dec 负": "Move south (Dec −)",
+  "停止移动": "Stop motion",
+  "停": "Stop",
+  "移动状态": "Motion",
+  "未移动": "Idle",
+  "显示拉伸": "Display stretch",
+  "黑点": "Black",
+  "中间调": "Mid",
+  "白点": "White",
+  "显示黑点": "Display black point",
+  "显示中间调": "Display midtone",
+  "显示白点": "Display white point",
+  "启用拉伸": "Enable stretch",
+  "自动拉伸": "Auto stretch",
+  "恢复默认": "Reset",
+  "相机": "Camera",
+  "曝光": "Exposure",
+  "编辑曝光（毫秒）": "Edit exposure (ms)",
+  "曝光数值（毫秒）": "Exposure value (ms)",
+  "减少曝光": "Decrease exposure",
+  "曝光滑块": "Exposure slider",
+  "增加曝光": "Increase exposure",
+  "曝光预设": "Exposure presets",
+  "增益": "Gain",
+  "编辑增益": "Edit gain",
+  "增益数值": "Gain value",
+  "减少增益": "Decrease gain",
+  "增益滑块": "Gain slider",
+  "增加增益": "Increase gain",
+  "增益预设": "Gain presets",
+  "应用": "Apply",
+  "目标": "Targets",
+  "搜索 M42": "Search M42",
+  "星表搜索": "Catalog search",
+  "目标类型": "Target type",
+  "全部": "All",
+  "梅西耶（M）": "Messier (M)",
+  "深空（OpenNGC）": "Deep sky (OpenNGC)",
+  "恒星（HR）": "Stars (HR)",
+  "太阳系（SharpCap）": "Solar System (SharpCap)",
+  "动态": "Dynamic",
+  "计算于 {time}": "Calculated {time}",
+  "动态目标坐标刷新失败：{message}": "Dynamic target coordinate refresh failed: {message}",
+  "目标已不可用": "Target is no longer available",
+  "直接选择列表": "Choose from list",
+  "刷新列表": "Refresh list",
+  "高度 {alt}°": "Altitude {alt}°",
+  "高度 {alt}° · 低于 {min}°": "Altitude {alt}° · below {min}°",
+  "高度角不可用": "Altitude unavailable",
+  "低于 {min}° 的目标不可选": "Targets below {min}° cannot be selected",
+  "无法读取站点位置或恒星时，列表目标不可选": "Site location or sidereal time unavailable; list targets cannot be selected",
+  "目标低于高度角阈值，不能选中": "Target is below the altitude threshold and cannot be selected",
+  "搜索": "Search",
+  "显示更多": "Show more",
+  "前往目标": "Go to target",
+  "深空标注": "Deep-sky annotation",
+  "解析并同步": "Solve & sync",
+  "解析": "Solve",
+  "诊断": "Diagnostics",
+  "关闭深空标注": "Close annotation",
+  "状态未知": "Status unknown",
+  "深空标注不可用": "Deep-sky annotation unavailable",
+  "已解析": "Solved",
+  "待解析": "Not solved",
+  "标注已打开": "Annotation open",
+  "标注未打开": "Annotation closed",
+  "不可用": "Unavailable",
+  "前往 {name}": "Go to {name}",
+  "请先选择目标": "Select a target first",
+  "相机采集中": "Camera capturing",
+  "相机已连接": "Camera connected",
+  "相机未打开": "Camera closed",
+  "未选择相机": "No camera selected",
+  "SharpCap 正在采集": "SharpCap capturing",
+  "已打开 · 未采集": "Open · idle",
+  "未打开": "Closed",
+  "采集区域 {area} · 全幅 {full}": "Capture area {area} · Full {full}",
+  "采集区域不可用": "Capture area unavailable",
+  "正在采集：参数可能被拒绝": "Capturing: changes may be rejected",
+  "{label} 必须是数字": "{label} must be a number",
+  "相机未打开，无法写入参数": "Camera is closed; cannot write settings",
+  "Binning 已改变；SharpCap 采集区域 {area}": "Binning changed; SharpCap capture area {area}",
+  "{name} 失败：{message}": "{name} failed: {message}",
+  "{label} 失败：{message}": "{label} failed: {message}",
+  "显示拉伸失败：{message}": "Display stretch failed: {message}",
+  "已自动拉伸": "Auto stretch applied",
+  "已恢复默认显示": "Default display restored",
+  "请求超时：Gateway 无响应": "Request timed out: Gateway not responding",
+  "认证失败，请重新输入短码或 token": "Authentication failed; enter the code or token again",
+  "认证失效或短码/token 错误，请重新输入。": "Session expired or code/token is incorrect. Enter it again.",
+  "底座不可移动：未选择或不在允许列表": "Mount cannot move: none selected or not allowed",
+  "底座正在移动；请先松开或按停止，等待归零后再移动。": "Mount is moving; release or press Stop and wait until idle.",
+  "当前没有可用速度": "No speed available",
+  "正在开始移动…": "Starting motion…",
+  "移动请求超时，但已确认底座正在移动。": "Move request timed out, but the mount is confirmed moving.",
+  "移动租约已失效：{message}": "Move lease expired: {message}",
+  "移动租约失效：{message}": "Move lease invalid: {message}",
+  "无法移动：{message}": "Cannot move: {message}",
+  "当前底座不允许或驱动不支持修改 Tracking": "Mount not allowed or driver cannot change Tracking",
+  "底座正在移动；请先停止再切换 Tracking": "Mount is moving; stop before changing Tracking",
+  "请先选择并连接底座": "Select and connect a mount first",
+  "驱动不支持修改 Tracking": "Driver cannot change Tracking",
+  "当前跟踪中；点击关闭 Tracking": "Tracking is on; click to disable Tracking",
+  "当前未跟踪；点击开启 Tracking": "Tracking is off; click to enable Tracking",
+  "开启 Tracking": "Enable Tracking",
+  "关闭 Tracking": "Disable Tracking",
+  "GoTo/Sync 需要 Tracking=true。": "GoTo/Sync requires Tracking=true.",
+  "Tracking=false 时 GoTo/Sync 会被拒绝。": "GoTo/Sync is refused while Tracking=false.",
+  "开启 Tracking？\n\n{mount}\nGoTo/Sync 需要 Tracking=true。\n\n将直接修改底座 Tracking；本页不会自动开启或关闭。": "Enable Tracking?\n\n{mount}\nGoTo/Sync requires Tracking=true.\n\nThis changes mount Tracking directly; this page never changes it automatically.",
+  "关闭 Tracking？\n\n{mount}\nTracking=false 时 GoTo/Sync 会被拒绝。\n\n将直接修改底座 Tracking；本页不会自动开启或关闭。": "Disable Tracking?\n\n{mount}\nGoTo/Sync is refused while Tracking=false.\n\nThis changes mount Tracking directly; this page never changes it automatically.",
+  "当前底座": "current mount",
+  "Tracking 已开启": "Tracking enabled",
+  "Tracking 已关闭": "Tracking disabled",
+  "Tracking 切换失败：{message}": "Tracking change failed: {message}",
+  "正在停止…": "Stopping…",
+  "连接已断开": "Connection lost",
+  "停止未确认：底座未响应，重连后将自动归零。": "Stop unconfirmed: mount did not respond; it will reset after reconnect.",
+  "停止移动失败：{message}": "Stop failed: {message}",
+  "底座停止返回：{message}": "Mount stop returned: {message}",
+  "已停止移动": "Motion stopped",
+  "停止未确认：网络已断开，请检查底座": "Stop unconfirmed: network offline, check the mount",
+  "停止未确认，请检查底座": "Stop unconfirmed, check the mount",
+  "移动中 · 租约 {seconds}s": "Moving · lease {seconds}s",
+  "已连接": "Connected",
+  "停止待确认": "Stop pending",
+  "未连接底座": "Mount disconnected",
+  "停止待确认{detail} · 重连底座后自动归零": "Stop pending{detail} · resets automatically after mount reconnect",
+  "底座未允许": "Mount not allowed",
+  "底座移动中": "Mount moving",
+  "底座就绪": "Mount ready",
+  "已选底座": "Selected mount",
+  "跟踪中": "Tracking",
+  "未跟踪": "Not tracking",
+  "移动中": "Moving",
+  "静止": "Idle",
+  "历元未知": "Epoch unknown",
+  "已 Park": "Parked",
+  "速度不可用": "Speed unavailable",
+  "请输入 6 位数字短码，或至少 16 个字符的完整 token。": "Enter a 6-digit code or a full token of at least 16 characters.",
+  "相机读取失败": "Camera read failed",
+  "底座读取失败": "Mount read failed",
+  "相机状态读取失败：{message}": "Camera status read failed: {message}",
+  "底座状态读取失败：{message}": "Mount status read failed: {message}",
+  "连接失败": "Connection failed",
+  "正在采集，先结束采集": "Capturing; stop capture first",
+  "底座移动中，等停止后再拍": "Mount is moving; wait until it stops",
+  "保存中…": "Saving…",
+  "已拍摄": "Captured",
+  "拍摄失败：{message}": "Capture failed: {message}",
+  "查询失败": "Search failed",
+  "星表查询失败：{message}": "Catalog search failed: {message}",
+  "显示更多（剩余 {n}）": "Show more ({n} left)",
+  "无匹配": "No matches",
+  "更多": "More",
+  "收起": "Less",
+  "没有可用坐标": "No coordinates available",
+  "{n} 星": "{n} stars",
+  "解析已在运行": "Solve already running",
+  "解析中…": "Solving…",
+  "解析失败：{message}": "Solve failed: {message}",
+  "解析：{describe}": "Solution: {describe}",
+  "解析成功": "Solve succeeded",
+  "未解析：{message}": "Not solved: {message}",
+  "解析中… {elapsed}s": "Solving… {elapsed}s",
+  "状态读取失败：{message}": "Status read failed: {message}",
+  "解析超时": "Solve timed out",
+  "解析结果没有可用坐标": "Solve result has no usable coordinates",
+  "用本次解析坐标同步底座？\n{label}\n\n需已开启 Tracking": "Sync mount to these solved coordinates?\n{label}\n\nTracking must be enabled",
+  "同步中…": "Syncing…",
+  "已同步：{label}": "Synced: {label}",
+  "解析并同步完成": "Solve and sync complete",
+  "请先开启 Tracking 再同步": "Enable Tracking before syncing",
+  "同步失败：{hint}": "Sync failed: {hint}",
+  "SharpCap 深空标注不可用": "SharpCap deep-sky annotation unavailable",
+  "关闭标注中…": "Closing annotation…",
+  "深空标注已关闭": "Annotation closed",
+  "已关闭 SharpCap 深空标注": "SharpCap deep-sky annotation closed",
+  "关闭标注失败：{message}": "Close annotation failed: {message}",
+  "深空标注：刷新解析…": "Deep-sky annotation: refreshing solution…",
+  "打开深空标注…": "Opening annotation…",
+  "已打开 SharpCap 深空标注窗口": "SharpCap annotation window opened",
+  "已请求 SharpCap 深空标注": "SharpCap annotation requested",
+  "深空标注失败：{message}": "Annotation failed: {message}",
+  "尚未返回解析结果": "No solution returned yet",
+  "目标坐标不可用": "Target coordinates unavailable",
+  "请先开启 Tracking 再 GoTo": "Enable Tracking before GoTo",
+  "目标高度角低于安全限位，已拒绝 GoTo": "Target altitude is below the safety limit; GoTo refused",
+  "无法读取底座站点位置或恒星时，已拒绝 GoTo": "Cannot read mount site location or sidereal time; GoTo refused",
+  "底座任务未启动": "Mount job did not start",
+  "GoTo 已启动": "GoTo started",
+  "GoTo 失败：{hint}": "GoTo failed: {hint}",
+  "GoTo 完成": "GoTo complete",
+  "GoTo 状态读取失败：{message}": "GoTo status read failed: {message}",
+  "GoTo {label}：{state}": "GoTo {label}: {state}",
+  "GoTo {state}": "GoTo {state}",
+  "网络断开": "Offline",
+  "网络断开，停止未确认，请检查底座": "Offline; stop unconfirmed, check the mount",
+  "网络断开，请检查连接": "Offline; check the connection",
+  "Binning 不可用": "Binning unavailable",
+  "指向偏差过大，请先解析并同步": "Pointing offset too large; solve and sync first",
+  "尚无解析信息，请先解析": "No plate-solve information; solve first",
+  "深空标注：{text}": "Deep-sky annotation: {text}",
+  " · 标注已打开": " · Annotation open",
+  " · 标注未打开": " · Annotation closed",
+  "正在发送停止指令…": "Sending stop command…",
+  "正在等待底座确认停止…": "Waiting for mount to confirm stop…",
+  "停止未确认：{detail}": "Stop unconfirmed: {detail}",
+  "网络已断开，请检查底座": "Network offline; check the mount",
+  "底座设备已变化或无法匹配": "Mount device changed or cannot be matched",
+  "缺少设备身份信息，无法确认已停止": "Missing device identity; cannot confirm the mount stopped",
+  "底座仍在移动": "Mount is still moving",
+  "底座停止仍待确认": "Mount stop is still pending confirmation",
+  "底座未返回明确的停止结果": "Mount did not confirm the stop",
+  "停止请求超时": "Stop request timed out",
+  "底座未确认停止": "Mount stop could not be confirmed",
+  "{label} 写入未确认：设备未返回读回值": "{label} write unconfirmed: device returned no readback",
+  "控制与可选只读预览 · 不保存图像": "Control with optional read-only preview · No images stored",
+  "实时预览": "Live preview",
+  "未开启": "Off",
+  "打开后可手动开始低频只读预览；默认关闭。": "Open this card and start a low-rate read-only preview manually; off by default.",
+  "实时预览（只读低频）": "Live preview (low-rate read-only)",
+  "开始预览": "Start preview",
+  "停止预览": "Stop preview",
+  "连接中…": "Connecting…",
+  "实时": "Live",
+  "等待新帧": "Waiting for frame",
+  "画面停顿": "Stalled",
+  "已过期，请重新开始": "Expired; start preview again",
+  "已达帧数上限，请重新开始": "Frame limit reached; start preview again",
+  "预览不可用": "Preview unavailable",
+  "已停止": "Stopped",
+  "预览失败：{message}": "Preview failed: {message}",
+  "预览已停止：{message}": "Preview stopped: {message}",
+  "帧 {age} ms · 曝光 {exposure} ms · 剩余 {remaining} 帧": "Frame {age} ms · exposure {exposure} ms · {remaining} left"
+},
+    'zh-TW': {
+  "TouchUI for SharpCap 控制台": "TouchUI for SharpCap 控制台",
+  "控制台": "控制台",
+  "界面语言": "介面語言",
+  "输入 6 位数字短码或完整 token": "輸入 6 位數字短碼或完整 token",
+  "控制台短码或 token": "控制台短碼或 token",
+  "连接": "連接",
+  "拍摄一张并保存当前显示画面": "拍攝一張並儲存目前顯示畫面",
+  "保存当前显示画面（含显示拉伸）": "儲存目前顯示畫面（含顯示拉伸）",
+  "拍摄": "拍攝",
+  "一张": "一張",
+  "未连接": "未連線",
+  "相机未知": "相機未知",
+  "底座未知": "底座未知",
+  "浅色": "淺色",
+  "深色": "深色",
+  "切换到浅色主题": "切換到淺色主題",
+  "切换到深色主题": "切換到深色主題",
+  "停止移动和 GoTo": "停止移動與 GoTo",
+  "停止移动 / GoTo": "停止移動 / GoTo",
+  "停止": "停止",
+  "底座": "底座",
+  "未选择底座": "未選擇底座",
+  "站点位置": "站點位置",
+  "站点位置不可用": "站點位置不可用",
+  "ASCOM 驱动": "ASCOM 驅動",
+  "底座代理": "底座代理",
+  "Tracking 不可用": "Tracking 不可用",
+  "速度": "速度",
+  "移动速度": "移動速度",
+  "读取中…": "讀取中…",
+  "底座方向": "底座方向",
+  "北": "北",
+  "西": "西",
+  "东": "東",
+  "南": "南",
+  "向北移动 Dec 正": "向北移動 Dec 正",
+  "向西移动 RA 负": "向西移動 RA 負",
+  "向东移动 RA 正": "向東移動 RA 正",
+  "向南移动 Dec 负": "向南移動 Dec 負",
+  "停止移动": "停止移動",
+  "停": "停",
+  "移动状态": "移動狀態",
+  "未移动": "未移動",
+  "显示拉伸": "顯示拉伸",
+  "黑点": "黑點",
+  "中间调": "中間調",
+  "白点": "白點",
+  "显示黑点": "顯示黑點",
+  "显示中间调": "顯示中間調",
+  "显示白点": "顯示白點",
+  "启用拉伸": "啟用拉伸",
+  "自动拉伸": "自動拉伸",
+  "恢复默认": "恢復預設",
+  "相机": "相機",
+  "曝光": "曝光",
+  "编辑曝光（毫秒）": "編輯曝光（毫秒）",
+  "曝光数值（毫秒）": "曝光數值（毫秒）",
+  "减少曝光": "減少曝光",
+  "曝光滑块": "曝光滑桿",
+  "增加曝光": "增加曝光",
+  "曝光预设": "曝光預設",
+  "增益": "增益",
+  "编辑增益": "編輯增益",
+  "增益数值": "增益數值",
+  "减少增益": "減少增益",
+  "增益滑块": "增益滑桿",
+  "增加增益": "增加增益",
+  "增益预设": "增益預設",
+  "应用": "套用",
+  "目标": "目標",
+  "搜索 M42": "搜尋 M42",
+  "星表搜索": "星表搜尋",
+  "目标类型": "目標類型",
+  "全部": "全部",
+  "梅西耶（M）": "梅西耶（M）",
+  "深空（OpenNGC）": "深空（OpenNGC）",
+  "恒星（HR）": "恆星（HR）",
+  "太阳系（SharpCap）": "太陽系（SharpCap）",
+  "动态": "動態",
+  "计算于 {time}": "計算於 {time}",
+  "动态目标坐标刷新失败：{message}": "動態目標座標刷新失敗：{message}",
+  "目标已不可用": "目標已不可用",
+  "直接选择列表": "直接選擇列表",
+  "刷新列表": "重新整理列表",
+  "高度 {alt}°": "高度 {alt}°",
+  "高度 {alt}° · 低于 {min}°": "高度 {alt}° · 低於 {min}°",
+  "高度角不可用": "高度角不可用",
+  "低于 {min}° 的目标不可选": "低於 {min}° 的目標不可選",
+  "无法读取站点位置或恒星时，列表目标不可选": "無法讀取站點位置或恆星時，列表目標不可選",
+  "目标低于高度角阈值，不能选中": "目標低於高度角閾值，無法選取",
+  "搜索": "搜尋",
+  "显示更多": "顯示更多",
+  "前往目标": "前往目標",
+  "深空标注": "深空標註",
+  "解析并同步": "解析並同步",
+  "解析": "解析",
+  "诊断": "診斷",
+  "关闭深空标注": "關閉深空標註",
+  "状态未知": "狀態未知",
+  "深空标注不可用": "深空標註不可用",
+  "已解析": "已解析",
+  "待解析": "待解析",
+  "标注已打开": "標註已開啟",
+  "标注未打开": "標註未開啟",
+  "不可用": "不可用",
+  "前往 {name}": "前往 {name}",
+  "请先选择目标": "請先選擇目標",
+  "相机采集中": "相機擷取中",
+  "相机已连接": "相機已連線",
+  "相机未打开": "相機未開啟",
+  "未选择相机": "未選擇相機",
+  "SharpCap 正在采集": "SharpCap 擷取中",
+  "已打开 · 未采集": "已開啟 · 未擷取",
+  "未打开": "未開啟",
+  "采集区域 {area} · 全幅 {full}": "擷取區域 {area} · 全幅 {full}",
+  "采集区域不可用": "擷取區域不可用",
+  "正在采集：参数可能被拒绝": "正在擷取：參數可能被拒絕",
+  "{label} 必须是数字": "{label} 必須是數字",
+  "相机未打开，无法写入参数": "相機未開啟，無法寫入參數",
+  "Binning 已改变；SharpCap 采集区域 {area}": "Binning 已變更；SharpCap 擷取區域 {area}",
+  "{name} 失败：{message}": "{name} 失敗：{message}",
+  "{label} 失败：{message}": "{label} 失敗：{message}",
+  "显示拉伸失败：{message}": "顯示拉伸失敗：{message}",
+  "已自动拉伸": "已自動拉伸",
+  "已恢复默认显示": "已恢復預設顯示",
+  "请求超时：Gateway 无响应": "請求逾時：Gateway 無回應",
+  "认证失败，请重新输入短码或 token": "認證失敗，請重新輸入短碼或 token",
+  "认证失效或短码/token 错误，请重新输入。": "認證失效或短碼/token 錯誤，請重新輸入。",
+  "底座不可移动：未选择或不在允许列表": "底座不可移動：未選擇或不在允許清單",
+  "底座正在移动；请先松开或按停止，等待归零后再移动。": "底座正在移動；請先放開或按停止，等待歸零後再移動。",
+  "当前没有可用速度": "目前沒有可用速度",
+  "正在开始移动…": "正在開始移動…",
+  "移动请求超时，但已确认底座正在移动。": "移動請求逾時，但已確認底座正在移動。",
+  "移动租约已失效：{message}": "移動租約已失效：{message}",
+  "移动租约失效：{message}": "移動租約失效：{message}",
+  "无法移动：{message}": "無法移動：{message}",
+  "当前底座不允许或驱动不支持修改 Tracking": "目前底座不允許或驅動不支援修改 Tracking",
+  "底座正在移动；请先停止再切换 Tracking": "底座正在移動；請先停止再切換 Tracking",
+  "请先选择并连接底座": "請先選擇並連接底座",
+  "驱动不支持修改 Tracking": "驅動不支援修改 Tracking",
+  "当前跟踪中；点击关闭 Tracking": "目前追蹤中；點擊關閉 Tracking",
+  "当前未跟踪；点击开启 Tracking": "目前未追蹤；點擊開啟 Tracking",
+  "开启 Tracking": "開啟 Tracking",
+  "关闭 Tracking": "關閉 Tracking",
+  "GoTo/Sync 需要 Tracking=true。": "GoTo/Sync 需要 Tracking=true。",
+  "Tracking=false 时 GoTo/Sync 会被拒绝。": "Tracking=false 時 GoTo/Sync 會被拒絕。",
+  "开启 Tracking？\n\n{mount}\nGoTo/Sync 需要 Tracking=true。\n\n将直接修改底座 Tracking；本页不会自动开启或关闭。": "開啟 Tracking？\n\n{mount}\nGoTo/Sync 需要 Tracking=true。\n\n將直接修改底座 Tracking；本頁不會自動開啟或關閉。",
+  "关闭 Tracking？\n\n{mount}\nTracking=false 时 GoTo/Sync 会被拒绝。\n\n将直接修改底座 Tracking；本页不会自动开启或关闭。": "關閉 Tracking？\n\n{mount}\nTracking=false 時 GoTo/Sync 會被拒絕。\n\n將直接修改底座 Tracking；本頁不會自動開啟或關閉。",
+  "当前底座": "目前底座",
+  "Tracking 已开启": "Tracking 已開啟",
+  "Tracking 已关闭": "Tracking 已關閉",
+  "Tracking 切换失败：{message}": "Tracking 切換失敗：{message}",
+  "正在停止…": "正在停止…",
+  "连接已断开": "連線已中斷",
+  "停止未确认：底座未响应，重连后将自动归零。": "停止未確認：底座未回應，重連後將自動歸零。",
+  "停止移动失败：{message}": "停止移動失敗：{message}",
+  "底座停止返回：{message}": "底座停止傳回：{message}",
+  "已停止移动": "已停止移動",
+  "停止未确认：网络已断开，请检查底座": "停止未確認：網路已中斷，請檢查底座",
+  "停止未确认，请检查底座": "停止未確認，請檢查底座",
+  "移动中 · 租约 {seconds}s": "移動中 · 租約 {seconds}s",
+  "已连接": "已連線",
+  "停止待确认": "停止待確認",
+  "未连接底座": "未連接底座",
+  "停止待确认{detail} · 重连底座后自动归零": "停止待確認{detail} · 重連底座後自動歸零",
+  "底座未允许": "底座未允許",
+  "底座移动中": "底座移動中",
+  "底座就绪": "底座就緒",
+  "已选底座": "已選底座",
+  "跟踪中": "追蹤中",
+  "未跟踪": "未追蹤",
+  "移动中": "移動中",
+  "静止": "靜止",
+  "历元未知": "曆元未知",
+  "已 Park": "已 Park",
+  "速度不可用": "速度不可用",
+  "请输入 6 位数字短码，或至少 16 个字符的完整 token。": "請輸入 6 位數字短碼，或至少 16 個字元的完整 token。",
+  "相机读取失败": "相機讀取失敗",
+  "底座读取失败": "底座讀取失敗",
+  "相机状态读取失败：{message}": "相機狀態讀取失敗：{message}",
+  "底座状态读取失败：{message}": "底座狀態讀取失敗：{message}",
+  "连接失败": "連線失敗",
+  "正在采集，先结束采集": "正在擷取，先結束擷取",
+  "底座移动中，等停止后再拍": "底座移動中，等停止後再拍",
+  "保存中…": "儲存中…",
+  "已拍摄": "已拍攝",
+  "拍摄失败：{message}": "拍攝失敗：{message}",
+  "查询失败": "查詢失敗",
+  "星表查询失败：{message}": "星表查詢失敗：{message}",
+  "显示更多（剩余 {n}）": "顯示更多（剩餘 {n}）",
+  "无匹配": "無相符結果",
+  "更多": "更多",
+  "收起": "收起",
+  "没有可用坐标": "沒有可用座標",
+  "{n} 星": "{n} 星",
+  "解析已在运行": "解析已在執行",
+  "解析中…": "解析中…",
+  "解析失败：{message}": "解析失敗：{message}",
+  "解析：{describe}": "解析：{describe}",
+  "解析成功": "解析成功",
+  "未解析：{message}": "未解析：{message}",
+  "解析中… {elapsed}s": "解析中… {elapsed}s",
+  "状态读取失败：{message}": "狀態讀取失敗：{message}",
+  "解析超时": "解析逾時",
+  "解析结果没有可用坐标": "解析結果沒有可用座標",
+  "用本次解析坐标同步底座？\n{label}\n\n需已开启 Tracking": "用本次解析座標同步底座？\n{label}\n\n需已開啟 Tracking",
+  "同步中…": "同步中…",
+  "已同步：{label}": "已同步：{label}",
+  "解析并同步完成": "解析並同步完成",
+  "请先开启 Tracking 再同步": "請先開啟 Tracking 再同步",
+  "同步失败：{hint}": "同步失敗：{hint}",
+  "SharpCap 深空标注不可用": "SharpCap 深空標註不可用",
+  "关闭标注中…": "關閉標註中…",
+  "深空标注已关闭": "深空標註已關閉",
+  "已关闭 SharpCap 深空标注": "已關閉 SharpCap 深空標註",
+  "关闭标注失败：{message}": "關閉標註失敗：{message}",
+  "深空标注：刷新解析…": "深空標註：重新解析…",
+  "打开深空标注…": "開啟深空標註…",
+  "已打开 SharpCap 深空标注窗口": "已開啟 SharpCap 深空標註視窗",
+  "已请求 SharpCap 深空标注": "已請求 SharpCap 深空標註",
+  "深空标注失败：{message}": "深空標註失敗：{message}",
+  "尚未返回解析结果": "尚未返回解析結果",
+  "目标坐标不可用": "目標座標不可用",
+  "请先开启 Tracking 再 GoTo": "請先開啟 Tracking 再 GoTo",
+  "目标高度角低于安全限位，已拒绝 GoTo": "目標高度角低於安全限位，已拒絕 GoTo",
+  "无法读取底座站点位置或恒星时，已拒绝 GoTo": "無法讀取底座站點位置或恆星時，已拒絕 GoTo",
+  "底座任务未启动": "底座任務未啟動",
+  "GoTo 已启动": "GoTo 已啟動",
+  "GoTo 失败：{hint}": "GoTo 失敗：{hint}",
+  "GoTo 完成": "GoTo 完成",
+  "GoTo 状态读取失败：{message}": "GoTo 狀態讀取失敗：{message}",
+  "GoTo {label}：{state}": "GoTo {label}：{state}",
+  "GoTo {state}": "GoTo {state}",
+  "网络断开": "網路中斷",
+  "网络断开，停止未确认，请检查底座": "網路中斷，停止未確認，請檢查底座",
+  "网络断开，请检查连接": "網路中斷，請檢查連線",
+  "Binning 不可用": "Binning 不可用",
+  "指向偏差过大，请先解析并同步": "指向偏差過大，請先解析並同步",
+  "尚无解析信息，请先解析": "尚無解析資訊，請先解析",
+  "深空标注：{text}": "深空標註：{text}",
+  " · 标注已打开": " · 標註已開啟",
+  " · 标注未打开": " · 標註未開啟",
+  "正在发送停止指令…": "正在傳送停止指令…",
+  "正在等待底座确认停止…": "正在等待底座確認停止…",
+  "停止未确认：{detail}": "停止未確認：{detail}",
+  "网络已断开，请检查底座": "網路已中斷，請檢查底座",
+  "底座设备已变化或无法匹配": "底座裝置已變更或無法比對",
+  "缺少设备身份信息，无法确认已停止": "缺少裝置身分資訊，無法確認已停止",
+  "底座仍在移动": "底座仍在移動",
+  "底座停止仍待确认": "底座停止仍待確認",
+  "底座未返回明确的停止结果": "底座未傳回明確的停止結果",
+  "停止请求超时": "停止請求逾時",
+  "底座未确认停止": "底座未確認停止",
+  "{label} 写入未确认：设备未返回读回值": "{label} 寫入未確認：裝置未傳回讀回值",
+  "控制与可选只读预览 · 不保存图像": "控制與可選唯讀預覽 · 不儲存圖像",
+  "实时预览": "即時預覽",
+  "未开启": "未開啟",
+  "打开后可手动开始低频只读预览；默认关闭。": "開啟後可手動開始低頻唯讀預覽；預設關閉。",
+  "实时预览（只读低频）": "即時預覽（唯讀低頻）",
+  "开始预览": "開始預覽",
+  "停止预览": "停止預覽",
+  "连接中…": "連線中…",
+  "实时": "即時",
+  "等待新帧": "等待新畫面",
+  "画面停顿": "畫面停頓",
+  "已过期，请重新开始": "已過期，請重新開始",
+  "已达帧数上限，请重新开始": "已達影格上限，請重新開始",
+  "预览不可用": "預覽不可用",
+  "已停止": "已停止",
+  "预览失败：{message}": "預覽失敗：{message}",
+  "预览已停止：{message}": "預覽已停止：{message}",
+  "帧 {age} ms · 曝光 {exposure} ms · 剩余 {remaining} 帧": "畫面 {age} ms · 曝光 {exposure} ms · 剩餘 {remaining} 影格"
+}
+  };
+
+  function normalizeLanguage(value) {
+    const raw = String(value == null ? '' : value).trim().toLowerCase().replace(/_/g, '-');
+    if (raw.startsWith('zh-hant') || raw === 'zh-tw') return 'zh-TW';
+    if (raw === 'en' || raw.startsWith('en-')) return 'en';
+    return 'zh-CN';
+  }
+
+  let uiLanguage = normalizeLanguage(document.documentElement.getAttribute('data-ui-language'));
+
+  function t(key, vars) {
+    const table = CONTROL_I18N[uiLanguage] || {};
+    let text = Object.prototype.hasOwnProperty.call(table, key) ? table[key] : key;
+    if (vars) {
+      for (const name of Object.keys(vars)) {
+        text = text.split('{' + name + '}').join(String(vars[name]));
+      }
+    }
+    return text;
+  }
+
+  const textOriginals = new WeakMap();
+  const attributeOriginals = new WeakMap();
+  const LOCALIZED_ATTRIBUTES = ['placeholder', 'aria-label', 'title'];
+
+  function localizeDom(root) {
+    if (!root) return;
+    if (root.nodeType === Node.TEXT_NODE) {
+      const original = textOriginals.has(root) ? textOriginals.get(root) : root.nodeValue;
+      if (!textOriginals.has(root)) textOriginals.set(root, original);
+      const trimmed = original.trim();
+      if (!trimmed) { root.nodeValue = original; return; }
+      const translated = t(trimmed);
+      root.nodeValue = translated !== trimmed ? original.replace(trimmed, translated) : original;
+      return;
+    }
+    if (root.nodeType === Node.ELEMENT_NODE) {
+      let originals = attributeOriginals.get(root);
+      if (!originals) { originals = {}; attributeOriginals.set(root, originals); }
+      for (const attribute of LOCALIZED_ATTRIBUTES) {
+        if (!root.hasAttribute(attribute)) continue;
+        if (!(attribute in originals)) originals[attribute] = root.getAttribute(attribute);
+        const raw = originals[attribute];
+        const trimmed = raw.trim();
+        const translated = t(trimmed);
+        root.setAttribute(attribute, translated !== trimmed ? raw.replace(trimmed, translated) : raw);
+      }
+    }
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    let node = walker.nextNode();
+    while (node) {
+      const parentTag = node.parentElement ? node.parentElement.tagName : '';
+      if (parentTag === 'SCRIPT' || parentTag === 'STYLE') { node = walker.nextNode(); continue; }
+      if (node.nodeType === Node.TEXT_NODE) {
+        const original = textOriginals.has(node) ? textOriginals.get(node) : node.nodeValue;
+        if (!textOriginals.has(node)) textOriginals.set(node, original);
+        const trimmed = original.trim();
+        if (trimmed) {
+          const translated = t(trimmed);
+          node.nodeValue = translated !== trimmed ? original.replace(trimmed, translated) : original;
+        }
+      } else if (node.nodeType === Node.ELEMENT_NODE) {
+        let originals = attributeOriginals.get(node);
+        if (!originals) { originals = {}; attributeOriginals.set(node, originals); }
+        for (const attribute of LOCALIZED_ATTRIBUTES) {
+          if (!node.hasAttribute(attribute)) continue;
+          if (!(attribute in originals)) originals[attribute] = node.getAttribute(attribute);
+          const raw = originals[attribute];
+          const trimmed = raw.trim();
+          const translated = t(trimmed);
+          node.setAttribute(attribute, translated !== trimmed ? raw.replace(trimmed, translated) : raw);
+        }
+      }
+      node = walker.nextNode();
+    }
+    document.title = t('TouchUI for SharpCap 控制台');
+    document.documentElement.lang = uiLanguage === 'zh-TW' ? 'zh-TW' : (uiLanguage === 'en' ? 'en' : 'zh-CN');
+    document.documentElement.setAttribute('lang', document.documentElement.lang);
+  }
+
+  function syncLanguageControls() {
+    document.querySelectorAll('#languageSelect, #languageSelectApp').forEach((select) => {
+      select.value = uiLanguage;
+    });
+  }
+
+  function applyLanguage(language, options) {
+    const opts = options || {};
+    const next = normalizeLanguage(language);
+    const changed = next !== uiLanguage;
+    uiLanguage = next;
+    document.documentElement.setAttribute('data-ui-language', uiLanguage);
+    document.documentElement.lang = uiLanguage;
+    localizeDom(document.body);
+    syncCatalogKindUi();
+    syncLanguageControls();
+    applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+    renderStopNotice();
+    if (opts.refresh !== false && changed) {
+      const solveNote = $('solveNote');
+      if (solveNote) solveNote.textContent = '';
+      $('toast').hidden = true;
+      if (state.connected) {
+        refreshAll().catch(() => {});
+        if (state.catalogTargets.length) renderCatalog({targets: state.catalogTargets, visibility: state.catalogVisibility});
+      }
+      if (!state.captureBusy) {
+        $('captureText1').textContent = t('拍摄');
+        $('captureText2').textContent = t('一张');
+      }
+      updateFeatureButtons();
+      renderLivePreview();
+      if (state.mount) renderMount({mount: state.mount, jog: state.jog || {state: 'idle'}});
+    } else if (!changed) {
+      renderLivePreview();
+    }
+  }
 
   const $ = (id) => document.getElementById(id);
   const THEME_KEY = 'sharpcap-control-theme';
@@ -670,8 +1530,8 @@
     document.documentElement.setAttribute('data-theme', theme);
     const button = $('themeBtn');
     if (!button) return;
-    button.textContent = theme === 'light' ? '深色' : '浅色';
-    button.setAttribute('aria-label', theme === 'light' ? '切换到深色主题' : '切换到浅色主题');
+    button.textContent = theme === 'light' ? t('深色') : t('浅色');
+    button.setAttribute('aria-label', theme === 'light' ? t('切换到深色主题') : t('切换到浅色主题'));
   }
 
   function setTheme(theme) {
@@ -681,25 +1541,73 @@
 
   applyTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
 
+  function paramState() {
+    return {
+      opened: false, available: false, confirmed: null, preview: null, desired: null,
+      writing: false, seq: 0, writingSeq: 0, writeRequestSeq: 0, drainToken: 0,
+      localSeq: 0, lastAcceptedReadSeq: 0,
+      dragging: false, editing: false, holding: false,
+      holdPointer: null, holdButton: null, holdTimer: null, holdInterval: null,
+      suppressClick: false
+    };
+  }
+
   const state = {
     token: '', connected: false,
     camera: null, mount: null, display: null, rates: [],
     jog: null, jogHeartbeat: null, jogHeartbeatBusy: 0, jogHeartbeatInFlight: false,
-    jogToken: 0, jogStarting: false, jogStopPromise: null,
+    jogToken: 0, jogKeyboardSeq: 0, jogStarting: false, jogStopPromise: null, jogPointer: null,
     polling: false, pollTick: 0, pollTimer: null,
     exposureBounds: [0.1, 1000000], exposureStep: 0.1,
     gainBounds: [1, 10000], gainStep: 1,
+    params: {Exposure: paramState(), Gain: paramState()},
     editUntil: {exposure: 0, gain: 0, black: 0, mid: 0, white: 0},
     binningKey: '', toastTimer: null,
     sharpcap: null, solveJob: null, solveResult: null,
     gotoJob: null, selectedTarget: null, annotationPoll: null,
-    trackingBusy: false, captureBusy: false
+    catalogSeq: 0, catalogTargets: [], catalogShown: 0, catalogVisibility: null,
+    gotoStarting: false,
+    trackingBusy: false, captureBusy: false,
+    cameraSeq: 0, cameraReadAppliedSeq: 0, cameraDeviceEpoch: 0, cameraContext: '',
+    mountStatusSeq: 0, mountStatusAppliedSeq: 0,
+    stopCoordinating: 0,
+    livePreview: {
+      sessionId: '', running: false, starting: false, state: 'off',
+      timer: null, abort: null, objectUrl: '', generation: 0,
+      remaining: null, frameAgeMs: null, exposureMs: null,
+      message: '', messageVars: null
+    },
+    stopState: {
+      token: 0, phase: 'idle', detailKey: '', detailVars: null,
+      detailRaw: '', expectedIdentity: ''
+    }
   };
 
   const finite = (v) => typeof v === 'number' && Number.isFinite(v);
   const fmt = (v, n = 2) => finite(v) ? v.toFixed(n) : '—';
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const trimNum = (value, digits) => {
+    const factor = Math.pow(10, digits);
+    return String(Math.round(value * factor) / factor);
+  };
+
+  function rateOptionLabel(rate) {
+    if (!rate) return t('速度');
+    const degRaw = Number(rate.rate_deg_s);
+    const deg = rate.rate_deg_s != null && finite(degRaw) ? degRaw : null;
+    const multipleRaw = Number(rate.multiple_of_sidereal);
+    const multiple = rate.multiple_of_sidereal != null && finite(multipleRaw) &&
+      multipleRaw > 0 ? multipleRaw : null;
+    if (deg != null && multiple != null) {
+      const mult = Math.abs(multiple - Math.round(multiple)) < 0.05
+        ? String(Math.round(multiple))
+        : trimNum(multiple, multiple >= 100 ? 1 : 2);
+      return mult + 'x · ' + trimNum(deg, 3) + '°/s';
+    }
+    if (deg != null) return trimNum(deg, 3) + '°/s';
+    return rate.label || t('速度');
+  }
 
   function esc(value) {
     return String(value == null ? '' : value).replace(/[&<>"']/g, (c) => (
@@ -711,6 +1619,171 @@
     if (value < 10) return value.toFixed(2) + ' ms';
     if (value < 100) return value.toFixed(1) + ' ms';
     return Math.round(value) + ' ms';
+  }
+
+  function fmtExposure(value) {
+    if (!finite(value)) return '—';
+    if (value >= 1000) {
+      const seconds = value / 1000;
+      return (seconds >= 10 ? seconds.toFixed(1) : seconds.toFixed(2)) + ' s';
+    }
+    return fmtMs(value);
+  }
+
+  function mountIdentityKey(identity) {
+    if (!identity || typeof identity !== 'object') return '';
+    const parts = ['mount_name', 'driver_name', 'driver_key', 'ascom_type', 'mount_type']
+      .map((name) => identity[name] == null || identity[name] === '' ? '' : String(identity[name]));
+    return parts.some(Boolean) ? parts.join('|') : '';
+  }
+
+  function currentMountIdentityKey() {
+    return mountIdentityKey(state.mount && state.mount.identity);
+  }
+
+  function renderStopNotice() {
+    const el = $('stopNotice');
+    if (!el) return;
+    const stop = state.stopState;
+    if (stop.phase === 'requesting' || stop.phase === 'waiting') {
+      el.className = 'stop-notice waiting';
+      el.textContent = stop.phase === 'requesting'
+        ? t('正在发送停止指令…') : t('正在等待底座确认停止…');
+      el.hidden = false;
+      return;
+    }
+    if (stop.phase === 'unconfirmed') {
+      let detail = '';
+      if (stop.detailKey) detail = t(stop.detailKey, stop.detailVars || undefined);
+      else if (stop.detailRaw) detail = stop.detailRaw;
+      el.className = 'stop-notice';
+      el.textContent = detail
+        ? t('停止未确认：{detail}', {detail: detail})
+        : t('停止未确认，请检查底座');
+      el.hidden = false;
+      return;
+    }
+    el.className = 'stop-notice';
+    el.textContent = '';
+    el.hidden = true;
+  }
+
+  function setStopPhase(token, phase, detailKey = '', detailVars = null, detailRaw = '') {
+    if (token !== state.stopState.token) return false;
+    state.stopState.phase = phase;
+    state.stopState.detailKey = detailKey || '';
+    state.stopState.detailVars = detailVars || null;
+    state.stopState.detailRaw = detailRaw || '';
+    renderStopNotice();
+    return true;
+  }
+
+  function stopDetailFor(reason, mountOutcome, jogOutcome, offline) {
+    if (offline) return {key: '网络已断开，请检查底座'};
+    const error = (mountOutcome && mountOutcome.error) || (jogOutcome && jogOutcome.error) || null;
+    const code = error && error.code;
+    if (code === 'mount_not_selected') return {key: '未选择底座'};
+    if (code === 'mount_not_allowed') return {key: '底座未允许'};
+    if (code === 'timeout') return {key: '停止请求超时'};
+    if (code === 'jog_stop_pending') return {key: '底座停止仍待确认'};
+    const keys = {
+      device_changed: '底座设备已变化或无法匹配',
+      identity_missing: '缺少设备身份信息，无法确认已停止',
+      moving_or_unknown: '底座仍在移动',
+      still_moving: '底座仍在移动',
+      jog_active: '底座仍在移动',
+      jog_pending: '底座停止仍待确认',
+      stop_pending: '底座停止仍待确认',
+      jog_not_found: '底座停止仍待确认',
+      job_active: '底座停止仍待确认',
+      no_status: '底座停止仍待确认',
+      unconfirmed: '底座停止仍待确认',
+      no_result: '底座未返回明确的停止结果',
+      missing: '底座未返回明确的停止结果',
+      stop_not_confirmed: '底座未返回明确的停止结果',
+      not_sent: '底座未返回明确的停止结果',
+      idle: '底座未返回明确的停止结果',
+      jog_not_confirmed: '底座未返回明确的停止结果',
+      jog_stop_failed: '底座未返回明确的停止结果',
+      timeout: '停止请求超时'
+    };
+    if (reason && keys[reason]) return {key: keys[reason]};
+    if (error && error.message) {
+      return {key: '底座停止返回：{message}', vars: {message: error.message}};
+    }
+    return {key: '底座未确认停止'};
+  }
+
+  function evaluateMountStopResult(result, expectedIdentity) {
+    if (!result || typeof result !== 'object') return {confirmed: false, reason: 'no_result'};
+    if (result.stopped !== true) {
+      return {confirmed: false,
+              reason: result.state === 'stopping' ? 'still_moving' : 'stop_not_confirmed'};
+    }
+    if (result.state != null && !['cancelled', 'idle', 'succeeded', 'failed'].includes(String(result.state))) {
+      return {confirmed: false,
+              reason: result.state === 'stopping' ? 'still_moving' : 'stop_not_confirmed'};
+    }
+    const snapshot = result.mount && typeof result.mount === 'object' ? result.mount : null;
+    const identity = result.identity || (snapshot && snapshot.identity) || null;
+    const identityKey = mountIdentityKey(identity);
+    if (!expectedIdentity || !identityKey) return {confirmed: false, reason: 'identity_missing'};
+    if (identityKey !== expectedIdentity) return {confirmed: false, reason: 'device_changed'};
+    if (snapshot && snapshot.selected === false) return {confirmed: false, reason: 'device_changed'};
+    if (snapshot && snapshot.state && snapshot.state.slewing === true) {
+      return {confirmed: false, reason: 'still_moving'};
+    }
+    return {confirmed: true, snapshot: snapshot};
+  }
+
+  function evaluateJogStopResult(result, expectedIdentity) {
+    if (!result || typeof result !== 'object' || result.stopped !== true) {
+      return {confirmed: false,
+              reason: result && result.state === 'stop_pending' ? 'jog_pending' : 'jog_not_confirmed'};
+    }
+    if (result.state != null && !['idle', 'cancelled'].includes(String(result.state))) {
+      return {confirmed: false, reason: 'jog_not_confirmed'};
+    }
+    const identityKey = mountIdentityKey(result.identity);
+    if (!expectedIdentity || !identityKey) return {confirmed: false, reason: 'identity_missing'};
+    if (identityKey !== expectedIdentity) return {confirmed: false, reason: 'device_changed'};
+    return {confirmed: true};
+  }
+
+  function evaluateStopStatus(result, expectedIdentity) {
+    if (!result || typeof result !== 'object') return {confirmed: false, reason: 'no_status'};
+    const snapshot = result.mount && typeof result.mount === 'object' ? result.mount : null;
+    const jog = result.jog && typeof result.jog === 'object' ? result.jog : null;
+    if (!snapshot || !snapshot.identity) return {confirmed: false, reason: 'identity_missing'};
+    const identityKey = mountIdentityKey(snapshot.identity);
+    if (!expectedIdentity || !identityKey) return {confirmed: false, reason: 'identity_missing'};
+    if (identityKey !== expectedIdentity) return {confirmed: false, reason: 'device_changed'};
+    if (snapshot.selected === false) return {confirmed: false, reason: 'device_changed'};
+    if (!snapshot.state || snapshot.state.slewing !== false) {
+      return {confirmed: false, reason: 'moving_or_unknown'};
+    }
+    if (!jog) return {confirmed: false, reason: 'jog_active'};
+    if (jog.stop_pending === true || jog.state !== 'idle') {
+      return {confirmed: false, reason: 'jog_active'};
+    }
+    if (result.state != null && !['idle', 'succeeded', 'failed', 'cancelled'].includes(String(result.state))) {
+      return {confirmed: false, reason: 'job_active'};
+    }
+    return {confirmed: true};
+  }
+
+  function nextMountStatusMeta() {
+    return {seq: ++state.mountStatusSeq};
+  }
+
+  function applyMountStatus(result, meta) {
+    if (!result || result.error) return false;
+    if (meta && meta.seq < state.mountStatusAppliedSeq) return false;
+    if (meta) {
+      state.mountStatusAppliedSeq = Math.max(state.mountStatusAppliedSeq, meta.seq);
+    }
+    renderMount(result);
+    return true;
   }
 
   function toast(message, kind) {
@@ -737,7 +1810,7 @@
       });
     } catch (error) {
       if (error.name === 'AbortError') {
-        throw Object.assign(new Error('请求超时：Gateway 无响应'), {code: 'timeout'});
+        throw Object.assign(new Error(t('请求超时：Gateway 无响应')), {code: 'timeout'});
       }
       throw error;
     } finally {
@@ -747,7 +1820,7 @@
     try { data = await response.json(); } catch (error) { data = {}; }
     if (response.status === 401) {
       authLost();
-      throw Object.assign(new Error('认证失败，请重新输入短码或 token'), {code: 'unauthorized'});
+      throw Object.assign(new Error(t('认证失败，请重新输入短码或 token')), {code: 'unauthorized'});
     }
     if (!response.ok || !data.ok) {
       const error = data.error || {};
@@ -757,10 +1830,10 @@
     return data.result;
   }
 
-  async function cmdRetryRead(command, params = {}, attempts = 2) {
+  async function cmdRetryRead(command, params = {}, attempts = 2, timeoutMs = 12000) {
     let last;
     for (let i = 0; i < attempts; i += 1) {
-      try { return await cmd(command, params); }
+      try { return await cmd(command, params, timeoutMs); }
       catch (error) {
         last = error;
         if (!['busy', 'http_502', 'timeout'].includes(error.code)) throw error;
@@ -771,16 +1844,20 @@
   }
 
   function authLost() {
+    try { stopLivePreviewBeacon(); } catch (error) {}
     state.connected = false;
     state.token = '';
     state.captureBusy = false;
     state.solveJob = null;
     state.gotoJob = null;
+    state.gotoStarting = false;
+    cancelParamInteractions();
+    clearJogPointers();
     stopMotion(false).catch(() => {});
     $('app').hidden = true;
     $('login').hidden = false;
     $('loginError').hidden = false;
-    $('loginError').textContent = '认证失效或短码/token 错误，请重新输入。';
+    $('loginError').textContent = t('认证失效或短码/token 错误，请重新输入。');
   }
 
   function setPill(id, text, kind) {
@@ -803,23 +1880,29 @@
     $('solveBtn').disabled = !connected || !opened || busy;
     $('annotateBtn').disabled = !connected || !opened || !annotationReady || busy;
     $('solveSyncBtn').disabled = !connected || !opened || !mountAllowed || busy;
-    $('gotoSelected').disabled = !connected || !state.selectedTarget ||
-      !mountAllowed || Boolean(state.gotoJob);
+    const targetName = state.selectedTarget
+      ? String(state.selectedTarget.name || state.selectedTarget.id || '') : '';
+    const gotoButton = $('gotoSelected');
+    gotoButton.textContent = targetName ? t('前往 {name}', {name: targetName}) : t('前往目标');
+    gotoButton.title = targetName || t('请先选择目标');
+    gotoButton.disabled = !connected || !state.selectedTarget || !mountAllowed ||
+      Boolean(state.gotoJob) || state.gotoStarting;
     const mountBusy = Boolean(state.jog || state.jogStarting || state.gotoJob ||
       (state.mount && state.mount.state && state.mount.state.slewing));
     $('captureBtn').disabled = !connected || !opened ||
       Boolean(state.camera && state.camera.capturing) ||
       Boolean(state.captureBusy) || mountBusy;
+    renderLivePreview();
   }
 
   function sharpcapFailureText(status) {
     const failure = String((status && status.failure) || '');
     const lower = failure.toLowerCase();
     if (lower.includes('too far from mount position')) {
-      return '指向偏差过大，请先解析并同步';
+      return t('指向偏差过大，请先解析并同步');
     }
     if (lower.includes('no plate solving information')) {
-      return '尚无解析信息，请先解析';
+      return t('尚无解析信息，请先解析');
     }
     return failure;
   }
@@ -828,19 +1911,19 @@
     state.sharpcap = status || null;
     const el = $('sharpcapStatus');
     if (!status) {
-      el.textContent = '状态未知';
+      el.textContent = t('状态未知');
     } else if (!status.available) {
-      el.textContent = '深空标注不可用';
+      el.textContent = t('深空标注不可用');
     } else {
-      let text = status.has_plate_solve_info ? '已解析' : '待解析';
+      let text = status.has_plate_solve_info ? t('已解析') : t('待解析');
       if (typeof status.active === 'boolean') {
-        text += status.active ? ' · 标注已打开' : ' · 标注未打开';
+        text += status.active ? t(' · 标注已打开') : t(' · 标注未打开');
       }
       if (status.describe) text += ' · ' + status.describe;
       else if (status.failure) text += ' · ' + sharpcapFailureText(status);
       el.textContent = text;
-      if (status.active === true) $('annotateBtn').textContent = '关闭深空标注';
-      else if (status.active === false) $('annotateBtn').textContent = '深空标注';
+      if (status.active === true) $('annotateBtn').textContent = t('关闭深空标注');
+      else if (status.active === false) $('annotateBtn').textContent = t('深空标注');
     }
     updateFeatureButtons();
   }
@@ -868,99 +1951,561 @@
     return clamp(result, lo, hi);
   }
 
-  function renderCamera(camera) {
+  function cameraContextKey(camera) {
+    if (!camera || typeof camera !== 'object') return '';
+    return camera.camera == null ? '' : String(camera.camera);
+  }
+
+  function cameraRequestMeta() {
+    return {
+      seq: ++state.cameraSeq,
+      epoch: state.cameraDeviceEpoch,
+      basis: {
+        Exposure: state.params.Exposure.localSeq,
+        Gain: state.params.Gain.localSeq
+      }
+    };
+  }
+
+  function paramSnapshotAccept(name, meta, force = false) {
+    const p = state.params[name];
+    if (!meta) return true;
+    if (meta.seq < p.lastAcceptedReadSeq) return false;
+    if (force) return true;
+    if (meta.basis[name] !== p.localSeq) return false;
+    if (p.writing || p.holding || p.dragging || p.editing ||
+        finite(p.preview) || finite(p.desired)) return false;
+    return true;
+  }
+
+  function invalidateParamIntents() {
+    cancelParamInteractions();
+    for (const name of ['Exposure', 'Gain']) {
+      const {p} = paramParts(name);
+      p.desired = null;
+      p.preview = null;
+      p.writing = false;
+      p.drainToken += 1;
+      p.localSeq += 1;
+    }
+  }
+
+  function renderCamera(camera, options) {
+    const opts = options || {};
+    const meta = opts.meta || null;
+    const isServer = opts.serverSnapshot === true;
+    if (isServer && meta && meta.epoch !== state.cameraDeviceEpoch) return false;
+    if (isServer && opts.source === 'read' && meta &&
+        meta.seq < state.cameraReadAppliedSeq) return false;
+    const incomingContext = cameraContextKey(camera);
+    const previousContext = state.cameraContext ||
+      (state.camera ? cameraContextKey(state.camera) : '');
+    const wasOpened = cameraOpened();
+    const openedNext = Boolean(camera && camera.connected && camera.device_open !== false);
+    const contextChanged = Boolean(incomingContext && previousContext &&
+      incomingContext !== previousContext);
+    const deviceLost = Boolean(wasOpened && !openedNext);
+    if (contextChanged || deviceLost) {
+      if (isServer && opts.source === 'write') return false;
+      state.cameraDeviceEpoch += 1;
+      invalidateParamIntents();
+    }
+    const forceParams = Boolean((contextChanged || deviceLost) && opts.source === 'read');
+    if (incomingContext) state.cameraContext = incomingContext;
+    if (isServer && opts.source === 'read' && meta) {
+      state.cameraReadAppliedSeq = Math.max(state.cameraReadAppliedSeq, meta.seq);
+    }
     state.camera = camera || null;
     const opened = cameraOpened();
-    setPill('cameraPill', opened ? '相机已连接' : '相机未打开', opened ? 'ok' : 'bad');
-    $('cameraName').textContent = camera && camera.camera ? camera.camera : '未选择相机';
+    setPill('cameraPill', opened
+      ? (camera && camera.capturing ? t('相机采集中') : t('相机已连接'))
+      : t('相机未打开'),
+      opened ? (camera && camera.capturing ? 'warn' : 'ok') : 'bad');
+    $('cameraName').textContent = camera && camera.camera ? camera.camera : t('未选择相机');
+    $('cameraName').title = $('cameraName').textContent;
     $('cameraState').textContent = !camera ? '—'
-      : (camera.capturing ? 'SharpCap 正在采集' : (opened ? '已打开 · 未采集' : '未打开'));
+      : (camera.capturing ? t('SharpCap 正在采集') : (opened ? t('已打开 · 未采集') : t('未打开')));
     $('cameraState').className = 'pill' + (opened ? ' ok' : ' bad');
 
     const area = camera && camera.capture_area;
     $('captureInfo').textContent = area && area.available
-      ? '采集区域 ' + (area.value || '—') + ' · 全幅 ' + (area.full || '—')
-      : '采集区域不可用';
+      ? t('采集区域 {area} · 全幅 {full}', {area: area.value || '—', full: area.full || '—'})
+      : t('采集区域不可用');
 
     const controls = (camera && camera.controls) || {};
-    renderExposure(controls.Exposure, opened);
-    renderGain(controls.Gain, opened);
-    renderBinning(controls.Binning, opened);
+    if (opts.writeParam) {
+      const name = opts.writeParam;
+      if (meta && (meta.epoch !== state.cameraDeviceEpoch ||
+                   state.params[name].writeRequestSeq !== meta.seq)) {
+        updateFeatureButtons();
+        return false;
+      }
+      renderParamControl(name, controls[name], opened);
+    } else {
+      for (const name of ['Exposure', 'Gain']) {
+        if (isServer && meta) {
+          if (!paramSnapshotAccept(name, meta, forceParams)) continue;
+          state.params[name].lastAcceptedReadSeq = meta.seq;
+        }
+        renderParamControl(name, controls[name], opened);
+      }
+      renderBinning(controls.Binning, opened);
+    }
 
     if (!opened) {
       $('cameraNote').textContent = '';
       $('cameraNote').className = 'notice';
     } else if (camera.capturing) {
-      $('cameraNote').textContent = '正在采集：参数可能被拒绝';
+      $('cameraNote').textContent = t('正在采集：参数可能被拒绝');
       $('cameraNote').className = 'notice warn-text';
     } else {
       $('cameraNote').textContent = '';
       $('cameraNote').className = 'notice';
     }
     updateFeatureButtons();
+    return true;
+  }
+
+  function paramControl(name) {
+    return name === 'Exposure' ? 'Exposure' : 'Gain';
+  }
+
+  function paramParts(name) {
+    const p = state.params[name];
+    const isExposure = name === 'Exposure';
+    const bounds = isExposure ? state.exposureBounds : state.gainBounds;
+    const step = isExposure ? state.exposureStep : state.gainStep;
+    return {p, isExposure, bounds, step};
+  }
+
+  function paramDisplayValue(name) {
+    const p = state.params[name];
+    if (finite(p.preview)) return p.preview;
+    if (finite(p.desired)) return p.desired;
+    return finite(p.confirmed) ? p.confirmed : null;
+  }
+
+  function paramActive(p) {
+    return Boolean(p.writing || p.holding || p.dragging || p.editing ||
+      finite(p.preview) || finite(p.desired));
+  }
+
+  function paramElements(name) {
+    const isExposure = name === 'Exposure';
+    return {
+      read: $(isExposure ? 'exposureRead' : 'gainRead'),
+      input: $(isExposure ? 'exposureInput' : 'gainInput'),
+      wrap: $(isExposure ? 'exposureEditWrap' : 'gainEditWrap'),
+      range: $(isExposure ? 'exposureRange' : 'gainRange'),
+      minus: $(isExposure ? 'exposureMinus' : 'gainMinus'),
+      plus: $(isExposure ? 'exposurePlus' : 'gainPlus'),
+      presets: $(isExposure ? 'exposurePresets' : 'gainPresets')
+    };
+  }
+
+  function syncParamUi(name) {
+    const {p, isExposure, bounds, step} = paramParts(name);
+    const els = paramElements(name);
+    const value = paramDisplayValue(name);
+    const hasValue = Boolean(p.available && finite(value));
+    const usable = Boolean(p.opened && hasValue);
+    [els.range, els.input, els.read, els.minus, els.plus].forEach((el) => {
+      if (el) el.disabled = !usable;
+    });
+    els.presets.querySelectorAll('button[data-value]').forEach((button) => {
+      const v = Number(button.dataset.value);
+      const inRange = usable && v >= bounds[0] - 1e-9 && v <= bounds[1] + 1e-9;
+      button.disabled = !inRange;
+      const tol = Math.max(step * 0.51, 1e-6);
+      const on = hasValue && v >= bounds[0] - 1e-9 && v <= bounds[1] + 1e-9 &&
+        Math.abs(v - value) <= tol;
+      button.classList.toggle('on', on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    if (!hasValue) {
+      els.read.textContent = t('不可用');
+      els.read.setAttribute('aria-label', t(isExposure ? '编辑曝光（毫秒）' : '编辑增益'));
+      els.range.disabled = true;
+      els.minus.disabled = true;
+      els.plus.disabled = true;
+      return;
+    }
+    els.read.textContent = isExposure ? fmtExposure(value) : fmt(value, 2);
+    els.read.setAttribute('aria-label', t(isExposure ? '编辑曝光（毫秒）' : '编辑增益'));
+    if (!p.editing && document.activeElement !== els.input) {
+      els.input.value = String(Number(Number(value).toFixed(6)));
+    }
+    if (!p.dragging && document.activeElement !== els.range) {
+      els.range.value = String(isExposure
+        ? valueToLog(value, bounds[0], bounds[1])
+        : sliderFromGain(value));
+    }
+    if (!usable) {
+      els.minus.disabled = true;
+      els.plus.disabled = true;
+    } else if (!p.holding) {
+      const epsilon = Math.max(step * 0.25, 1e-9);
+      els.minus.disabled = value <= bounds[0] + epsilon;
+      els.plus.disabled = value >= bounds[1] - epsilon;
+    } else {
+      els.minus.disabled = false;
+      els.plus.disabled = false;
+    }
+  }
+
+  function renderParamControl(name, control, opened) {
+    const {p, isExposure} = paramParts(name);
+    const available = Boolean(control && control.available && control.value != null);
+    p.opened = opened;
+    p.available = available;
+    if (!available) {
+      p.confirmed = null;
+      p.preview = null;
+      p.desired = null;
+      p.writing = false;
+      p.dragging = false;
+      clearParamHold(name, true);
+      if (p.editing) closeParamEditor(name);
+      syncParamUi(name);
+      return;
+    }
+    const bounds = isExposure
+      ? boundsFor(control, 0.1, 1000000)
+      : boundsFor(control, 1, 10000);
+    if (isExposure) {
+      state.exposureBounds = bounds;
+      if (state.exposureBounds[0] <= 0) state.exposureBounds[0] = 0.1;
+      state.exposureStep = Number(control.resolution) > 0 ? Number(control.resolution) : 0.1;
+    } else {
+      state.gainBounds = bounds;
+      state.gainStep = Number(control.step) > 0 ? Number(control.step) : 1;
+    }
+    const {step} = paramParts(name);
+    const els = paramElements(name);
+    els.input.min = String(bounds[0]);
+    els.input.max = String(bounds[1]);
+    els.input.step = String(step);
+    const serverValue = Number(control.value);
+    if (!paramActive(p)) {
+      p.confirmed = serverValue;
+      p.preview = null;
+      p.desired = null;
+      syncParamUi(name);
+    } else {
+      syncParamUi(name);
+    }
   }
 
   function renderExposure(control, opened) {
-    const available = Boolean(control && control.available && control.value != null);
-    const range = $('exposureRange');
-    const input = $('exposureInput');
-    $('exposureRead').textContent = available ? fmtMs(Number(control.value)) : '不可用';
-    [range, input].forEach((el) => { el.disabled = !opened || !available; });
-    $('exposurePresets').querySelectorAll('button').forEach((button) => {
-      button.disabled = !opened || !available;
-    });
-    if (!available) return;
-    state.exposureBounds = boundsFor(control, 0.1, 1000000);
-    if (state.exposureBounds[0] <= 0) state.exposureBounds[0] = 0.1;
-    state.exposureStep = Number(control.resolution) > 0 ? Number(control.resolution) : 0.1;
-    $('exposurePresets').querySelectorAll('button').forEach((button) => {
-      const value = Number(button.dataset.value);
-      button.disabled = !opened || value < state.exposureBounds[0] || value > state.exposureBounds[1];
-    });
-    input.min = String(state.exposureBounds[0]);
-    input.max = String(state.exposureBounds[1]);
-    input.step = String(state.exposureStep);
-    const editing = Date.now() <= state.editUntil.exposure;
-    if (!editing && document.activeElement !== input) {
-      input.value = String(Number(Number(control.value).toFixed(6)));
-    }
-    if (!editing && document.activeElement !== range) {
-      range.value = String(valueToLog(Number(control.value), state.exposureBounds[0], state.exposureBounds[1]));
-    }
+    renderParamControl('Exposure', control, opened);
   }
 
   function renderGain(control, opened) {
-    const available = Boolean(control && control.available && control.value != null);
-    const range = $('gainRange');
-    const input = $('gainInput');
-    $('gainRead').textContent = available ? fmt(Number(control.value), 2) : '不可用';
-    [range, input].forEach((el) => { el.disabled = !opened || !available; });
-    $('gainPresets').querySelectorAll('button').forEach((button) => {
-      button.disabled = !opened || !available;
-    });
-    if (!available) return;
-    state.gainBounds = boundsFor(control, 1, 10000);
-    state.gainStep = Number(control.step) > 0 ? Number(control.step) : 1;
-    $('gainPresets').querySelectorAll('button').forEach((button) => {
-      const value = Number(button.dataset.value);
-      button.disabled = !opened || value < state.gainBounds[0] || value > state.gainBounds[1];
-    });
-    input.min = String(state.gainBounds[0]);
-    input.max = String(state.gainBounds[1]);
-    input.step = String(state.gainStep);
-    const editing = Date.now() <= state.editUntil.gain;
-    if (!editing && document.activeElement !== input) {
-      input.value = String(Number(Number(control.value).toFixed(6)));
+    renderParamControl('Gain', control, opened);
+  }
+
+  function openParamEditor(name) {
+    const {p} = paramParts(name);
+    if (!p.opened || !p.available || p.editing) return;
+    p.editing = true;
+    const value = paramDisplayValue(name);
+    if (!finite(value)) { p.editing = false; return; }
+    const els = paramElements(name);
+    els.input.value = String(Number(Number(value).toFixed(6)));
+    els.wrap.hidden = false;
+    els.read.hidden = true;
+    setTimeout(() => {
+      try { els.input.focus(); els.input.select(); } catch (error) {}
+    }, 0);
+  }
+
+  function closeParamEditor(name) {
+    const {p} = paramParts(name);
+    p.editing = false;
+    const els = paramElements(name);
+    els.wrap.hidden = true;
+    els.read.hidden = false;
+    if (document.activeElement === els.input) {
+      try { els.input.blur(); } catch (error) {}
     }
-    if (!editing && document.activeElement !== range) {
-      range.value = String(sliderFromGain(Number(control.value)));
+    syncParamUi(name);
+  }
+
+  function finishParamEditor(name, commit) {
+    const {p, isExposure, bounds, step} = paramParts(name);
+    if (!p.editing) return;
+    const els = paramElements(name);
+    const rawValue = String(els.input.value || '').trim();
+    const value = Number(rawValue);
+    if (commit && (rawValue === '' || !finite(value))) {
+      toast(t('{label} 必须是数字', {label: t(isExposure ? '曝光' : '增益')}), 'bad');
+      return;
     }
+    p.editing = false;
+    els.wrap.hidden = true;
+    els.read.hidden = false;
+    if (document.activeElement === els.input) {
+      try { els.input.blur(); } catch (error) {}
+    }
+    if (!commit) {
+      syncParamUi(name);
+      return;
+    }
+    queueParamWrite(name, quantize(value, step, bounds[0], bounds[1]));
+  }
+
+  function stepParamValue(name, current, direction) {
+    const {bounds, step} = paramParts(name);
+    const [lo, hi] = bounds;
+    if (name === 'Exposure') {
+      const res = step > 0 ? step : 0.1;
+      let delta = current >= 1000 ? 100 : current >= 100 ? 10 : current >= 10 ? 1 : current >= 1 ? 0.1 : 0.01;
+      delta = Math.max(delta, res);
+      let next = quantize(current + direction * delta, res, lo, hi);
+      if (direction > 0 && next <= current + 1e-9) {
+        next = quantize(current + Math.max(delta, res), res, lo, hi);
+        if (next <= current + 1e-9) next = clamp(current + res, lo, hi);
+      }
+      if (direction < 0 && next >= current - 1e-9) {
+        next = quantize(current - Math.max(delta, res), res, lo, hi);
+        if (next >= current - 1e-9) next = clamp(current - res, lo, hi);
+      }
+      return next;
+    }
+    const gainStep = step > 0 ? step : 1;
+    let next = quantize(current + direction * gainStep, gainStep, lo, hi);
+    if (direction > 0 && next <= current + 1e-9) next = clamp(current + gainStep, lo, hi);
+    if (direction < 0 && next >= current - 1e-9) next = clamp(current - gainStep, lo, hi);
+    return next;
+  }
+
+  function queueParamWrite(name, value) {
+    const {p, bounds, step} = paramParts(name);
+    if (!p.opened || !p.available) {
+      toast(t('相机未打开，无法写入参数'), 'bad');
+      return;
+    }
+    const next = quantize(value, step, bounds[0], bounds[1]);
+    p.desired = next;
+    p.preview = next;
+    p.localSeq += 1;
+    syncParamUi(name);
+    drainParamWrites(name);
+  }
+
+  function cameraWriteSnapshotAccept(name, meta, camera) {
+    if (!camera || !meta) return false;
+    const p = state.params[name];
+    if (meta.epoch !== state.cameraDeviceEpoch) return false;
+    if (p.writeRequestSeq !== meta.seq) return false;
+    const incomingContext = cameraContextKey(camera);
+    const previousContext = state.cameraContext ||
+      (state.camera ? cameraContextKey(state.camera) : '');
+    if (incomingContext && previousContext && incomingContext !== previousContext) {
+      return false;
+    }
+    const wasOpened = cameraOpened();
+    const openedNext = Boolean(camera && camera.connected && camera.device_open !== false);
+    if (wasOpened && !openedNext) return false;
+    return true;
+  }
+
+  async function drainParamWrites(name) {
+    const {p, isExposure} = paramParts(name);
+    if (p.writing) return;
+    const drainToken = ++p.drainToken;
+    const drainEpoch = state.cameraDeviceEpoch;
+    p.writing = true;
+    const label = isExposure ? '曝光' : '增益';
+    const staleDrain = () => state.cameraDeviceEpoch !== drainEpoch ||
+      p.drainToken !== drainToken;
+    try {
+      while (p.desired != null) {
+        if (staleDrain()) break;
+        const target = p.desired;
+        p.desired = null;
+        if (finite(p.confirmed) && Math.abs(target - p.confirmed) < 1e-9) {
+          if (!p.holding && !p.dragging && !p.editing) p.preview = null;
+          syncParamUi(name);
+          continue;
+        }
+        const writeMeta = cameraRequestMeta();
+        p.writeRequestSeq = writeMeta.seq;
+        p.localSeq += 1;
+        let camera;
+        try {
+          camera = await cmd('camera.set', {name, value: target});
+        } catch (error) {
+          if (staleDrain()) break;
+          p.desired = null;
+          if (!p.holding && !p.dragging && !p.editing) p.preview = null;
+          p.localSeq += 1;
+          if (p.editing) closeParamEditor(name);
+          syncParamUi(name);
+          toast(t('{label} 失败：{message}', {label: t(label), message: error.message}), 'bad');
+          return;
+        }
+        if (staleDrain()) break;
+        if (!cameraWriteSnapshotAccept(name, writeMeta, camera)) {
+          if (p.writeRequestSeq === writeMeta.seq) {
+            const incomingContext = cameraContextKey(camera);
+            const previousContext = state.cameraContext ||
+              (state.camera ? cameraContextKey(state.camera) : '');
+            if (incomingContext && previousContext && incomingContext !== previousContext) {
+              state.cameraDeviceEpoch += 1;
+              invalidateParamIntents();
+            } else {
+              p.localSeq += 1;
+              if (p.desired == null && !p.holding && !p.dragging && !p.editing) {
+                p.preview = null;
+              }
+              syncParamUi(name);
+            }
+          }
+          break;
+        }
+        if (!p.writing) break;
+        const control = camera && camera.controls ? camera.controls[name] : null;
+        const rawValue = control && control.value != null ? Number(control.value) : NaN;
+        if (!finite(rawValue)) {
+          p.localSeq += 1;
+          if (p.desired == null && !p.holding && !p.dragging && !p.editing) {
+            p.preview = null;
+          }
+          syncParamUi(name);
+          toast(t('{label} 写入未确认：设备未返回读回值', {label: t(label)}), 'bad');
+          continue;
+        }
+        p.confirmed = rawValue;
+        p.localSeq += 1;
+        if (p.desired == null && !p.holding && !p.dragging && !p.editing) {
+          p.preview = null;
+        }
+        renderCamera(camera, {
+          meta: writeMeta,
+          source: 'write',
+          serverSnapshot: true,
+          writeParam: name
+        });
+      }
+    } finally {
+      if (p.drainToken === drainToken) p.writing = false;
+      if (staleDrain()) {
+        if (!p.writing && p.desired == null &&
+            !p.holding && !p.dragging && !p.editing) {
+          p.preview = null;
+        }
+        syncParamUi(name);
+      }
+    }
+  }
+
+  function clearParamHold(name, revert) {
+    const {p, isExposure} = paramParts(name);
+    if (p.holdTimer) clearTimeout(p.holdTimer);
+    if (p.holdInterval) clearInterval(p.holdInterval);
+    p.holdTimer = null;
+    p.holdInterval = null;
+    const button = p.holdButton;
+    const pointerId = p.holdPointer;
+    p.holding = false;
+    p.holdPointer = null;
+    p.holdButton = null;
+    if (button && pointerId != null) {
+      try {
+        if (button.hasPointerCapture && button.hasPointerCapture(pointerId)) {
+          button.releasePointerCapture(pointerId);
+        }
+      } catch (error) {}
+    }
+    if (revert && finite(p.preview) && !p.writing && p.desired == null) {
+      p.preview = null;
+      syncParamUi(name);
+    }
+  }
+
+  function cancelParamInteractions() {
+    for (const name of ['Exposure', 'Gain']) {
+      clearParamHold(name, true);
+      const {p} = paramParts(name);
+      if (p.editing) closeParamEditor(name);
+    }
+  }
+
+  function beginParamStepPress(name, direction, event) {
+    const {p, isExposure} = paramParts(name);
+    if (!p.opened || !p.available) return;
+    if (event.isPrimary === false) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    event.preventDefault();
+    if (p.editing) finishParamEditor(name, true);
+    clearParamHold(name, true);
+    const button = event.currentTarget;
+    p.holding = true;
+    p.holdPointer = event.pointerId;
+    p.holdButton = button;
+    p.suppressClick = false;
+    try { button.setPointerCapture(event.pointerId); } catch (error) {}
+    p.preview = stepParamValue(name, paramDisplayValue(name), direction);
+    syncParamUi(name);
+    p.holdTimer = setTimeout(() => {
+      if (!p.holding || p.holdPointer !== event.pointerId) return;
+      p.holdInterval = setInterval(() => {
+        if (!p.holding || p.holdPointer !== event.pointerId) return;
+        p.preview = stepParamValue(name, paramDisplayValue(name), direction);
+        syncParamUi(name);
+      }, 120);
+    }, 450);
+  }
+
+  function endParamStepPress(name, event, commit) {
+    const {p} = paramParts(name);
+    if (!p.holding || p.holdPointer !== event.pointerId) return;
+    clearTimeout(p.holdTimer);
+    clearInterval(p.holdInterval);
+    p.holdTimer = null;
+    p.holdInterval = null;
+    p.holding = false;
+    p.holdPointer = null;
+    const button = p.holdButton || event.currentTarget;
+    p.holdButton = null;
+    try {
+      if (button && button.hasPointerCapture && button.hasPointerCapture(event.pointerId)) {
+        button.releasePointerCapture(event.pointerId);
+      }
+    } catch (error) {}
+    if (!commit) {
+      p.preview = null;
+      syncParamUi(name);
+      return;
+    }
+    p.suppressClick = true;
+    const value = p.preview;
+    if (finite(value)) {
+      p.preview = null;
+      queueParamWrite(name, value);
+    } else {
+      syncParamUi(name);
+    }
+  }
+
+  function handleParamClick(name, direction, event) {
+    const {p} = paramParts(name);
+    if (!p.opened || !p.available) return;
+    if (event.detail === 0) {
+      if (p.editing) finishParamEditor(name, true);
+      queueParamWrite(name, stepParamValue(name, paramDisplayValue(name), direction));
+      return;
+    }
+    // Pointer clicks are handled by pointerdown/pointerup; never also step
+    // here (including cancelled/blurred holds), or one tap would write twice.
+    p.suppressClick = false;
   }
 
   function renderBinning(control, opened) {
     const values = (control && control.numeric_values) || [];
     const available = Boolean(control && control.available && values.length);
-    $('binningRead').textContent = available ? String(control.value) : '不可用';
+    $('binningRead').textContent = available ? String(control.value) : t('不可用');
     $('binningSelect').disabled = !opened || !available;
     $('binningApply').disabled = !opened || !available;
     const key = values.join(',');
@@ -983,7 +2528,7 @@
     const available = Boolean(display && display.available);
     $('displayRead').textContent = available
       ? fmt(display.black, 2) + ' / ' + fmt(display.mid, 2) + ' / ' + fmt(display.white, 2)
-      : '不可用';
+      : t('不可用');
     for (const key of ['black', 'mid', 'white']) {
       const range = $(key + 'Range');
       range.disabled = !available;
@@ -1012,14 +2557,41 @@
     const canSet = selected && allowed && Boolean(m.can_set_tracking);
     const jogActive = Boolean(state.jog || state.jogStarting ||
       (serverJog && serverJog.state && serverJog.state !== 'idle'));
-    button.textContent = !selected ? 'Tracking 不可用'
-      : (m.tracking ? '关闭 Tracking' : '开启 Tracking');
+    button.textContent = !selected ? t('Tracking 不可用')
+      : (m.tracking ? t('关闭 Tracking') : t('开启 Tracking'));
     button.classList.toggle('primary', selected && Boolean(m.tracking));
     button.disabled = !canSet || Boolean(m.slewing) || jogActive ||
       Boolean(state.gotoJob) || state.trackingBusy;
-    button.title = !selected ? '请先选择并连接底座'
-      : (!canSet ? (identity.reason || '驱动不支持修改 Tracking')
-        : (m.tracking ? '当前跟踪中；点击关闭 Tracking' : '当前未跟踪；点击开启 Tracking'));
+    button.title = !selected ? t('请先选择并连接底座')
+      : (!canSet ? (identity.reason || t('驱动不支持修改 Tracking'))
+        : (m.tracking ? t('当前跟踪中；点击关闭 Tracking') : t('当前未跟踪；点击开启 Tracking')));
+  }
+
+  function renderMountSite(site) {
+    const el = $('mountSite');
+    if (!el) return;
+    if (!site || !site.selected) {
+      el.textContent = '—';
+      el.title = '';
+      return;
+    }
+    if (!site.available) {
+      el.textContent = t('站点位置不可用');
+      el.title = site.reason || site.error || '';
+      return;
+    }
+    const lat = Number(site.latitude_deg);
+    const lon = Number(site.longitude_deg);
+    if (!finite(lat) || !finite(lon)) {
+      el.textContent = t('站点位置不可用');
+      el.title = '';
+      return;
+    }
+    const latText = Math.abs(lat).toFixed(4) + '° ' + (lat >= 0 ? 'N' : 'S');
+    const lonText = Math.abs(lon).toFixed(4) + '° ' + (lon >= 0 ? 'E' : 'W');
+    const source = site.site_source === 'mount-proxy' ? t('底座代理') : t('ASCOM 驱动');
+    el.textContent = latText + ' · ' + lonText + ' · ' + source;
+    el.title = site.site_source || '';
   }
 
   function renderMount(result) {
@@ -1028,11 +2600,16 @@
     state.mount = snapshot || null;
     const selected = Boolean(snapshot && snapshot.selected);
     if (!selected) {
-      setPill('mountPill', '未连接底座', 'bad');
-      $('mountName').textContent = '未选择底座';
+      const owedPending = Boolean((serverJog && serverJog.state === 'stop_pending') ||
+        (serverJog && serverJog.state && serverJog.state !== 'idle'));
+      setPill('mountPill', owedPending ? t('停止待确认') : t('未连接底座'), owedPending ? 'bad' : 'bad');
+      $('mountName').textContent = t('未选择底座');
       $('mountState').textContent = '—';
       $('mountNote').textContent = '';
-      document.querySelectorAll('.jog').forEach((button) => { button.disabled = true; });
+      renderMountSite(null);
+      document.querySelectorAll('.jog[data-axis]').forEach((button) => { button.disabled = true; });
+      releaseJogPointerIfDisabled();
+      $('jogStop').disabled = false;
       $('rateSelect').disabled = true;
       const owed = (serverJog && serverJog.state && serverJog.state !== 'idle') ? serverJog : null;
       if (owed) {
@@ -1054,21 +2631,32 @@
     const identity = snapshot.identity || {};
     const allowed = Boolean(identity.allowed);
     const m = snapshot.state || {};
-    setPill('mountPill', allowed ? '底座已允许' : '底座未允许', allowed ? 'ok' : 'bad');
-    $('mountName').textContent = identity.mount_name || identity.driver_name || '已选底座';
+    const moving = Boolean(m.slewing || state.jog || state.jogStarting ||
+      (serverJog && serverJog.state && serverJog.state !== 'idle' &&
+       serverJog.state !== 'stop_pending'));
+    const pendingStop = Boolean((serverJog && serverJog.state === 'stop_pending') ||
+      (state.jog && state.jog.state === 'stop_pending'));
+    if (pendingStop) setPill('mountPill', t('停止待确认'), 'bad');
+    else if (!allowed) setPill('mountPill', t('底座未允许'), 'bad');
+    else if (moving) setPill('mountPill', t('底座移动中'), 'warn');
+    else setPill('mountPill', t('底座就绪'), 'ok');
+    $('mountName').textContent = identity.mount_name || identity.driver_name || t('已选底座');
+    $('mountName').title = $('mountName').textContent;
     $('mountState').textContent =
-      (m.tracking ? '跟踪中' : '未跟踪') + ' · ' +
-      (m.slewing ? '移动中' : '静止') + ' · ' +
-      (m.epoch || '历元未知') + ' · RA ' + fmt(m.ra_hours, 4) + 'h Dec ' + fmt(m.dec_deg, 3) + '°' +
-      (m.at_park ? ' · 已 Park' : '');
+      (m.tracking ? t('跟踪中') : t('未跟踪')) + ' · ' +
+      (m.slewing ? t('移动中') : t('静止')) + ' · ' +
+      (m.epoch || t('历元未知')) + ' · RA ' + fmt(m.ra_hours, 4) + 'h Dec ' + fmt(m.dec_deg, 3) + '°' +
+      (m.at_park ? ' · ' + t('已 Park') : '');
+    renderMountSite(snapshot.site);
     $('mountNote').textContent = allowed
       ? ''
-      : (identity.reason || '底座未允许');
+      : (identity.reason || t('底座未允许'));
 
     const hasRates = state.rates.length > 0;
-    document.querySelectorAll('.jog').forEach((button) => {
+    document.querySelectorAll('.jog[data-axis]').forEach((button) => {
       button.disabled = !allowed || !hasRates;
     });
+    releaseJogPointerIfDisabled();
     $('jogStop').disabled = false;
 
     if (serverJog && serverJog.state && serverJog.state !== 'idle') {
@@ -1077,7 +2665,9 @@
         clearInterval(state.jogHeartbeat);
         state.jogHeartbeat = null;
         setJogPending(serverJog);
-        document.querySelectorAll('.jog').forEach((button) => { button.disabled = true; });
+        document.querySelectorAll('.jog[data-axis]').forEach((button) => { button.disabled = true; });
+        releaseJogPointerIfDisabled();
+        $('jogStop').disabled = false;
       } else if (!state.jogStopPromise && !state.jogStarting) {
         state.jog = Object.assign({}, serverJog);
         $('jogState').textContent =
@@ -1092,9 +2682,11 @@
       state.jogHeartbeat = null;
       state.jog = null;
       setJogIdle();
-      document.querySelectorAll('.jog').forEach((button) => {
+      document.querySelectorAll('.jog[data-axis]').forEach((button) => {
         button.disabled = !allowed || !hasRates;
       });
+      releaseJogPointerIfDisabled();
+      $('jogStop').disabled = false;
     }
     renderTrackingButton(snapshot, serverJog);
     updateFeatureButtons();
@@ -1106,11 +2698,13 @@
     select.innerHTML = '';
     if (!result || !result.available || !state.rates.length) {
       const option = document.createElement('option');
-      option.textContent = '速度不可用';
+      option.textContent = t('速度不可用');
       option.value = '';
       select.appendChild(option);
+      select.title = '';
       select.disabled = true;
-      document.querySelectorAll('.jog').forEach((button) => { button.disabled = true; });
+      document.querySelectorAll('.jog[data-axis]').forEach((button) => { button.disabled = true; });
+      releaseJogPointerIfDisabled();
       return;
     }
     select.disabled = false;
@@ -1118,30 +2712,37 @@
     for (const rate of state.rates) {
       if (Math.abs(rate.rate_deg_s - 1.0) < Math.abs(preferred.rate_deg_s - 1.0)) preferred = rate;
     }
+    let selectedRate = null;
     for (const rate of state.rates) {
       const option = document.createElement('option');
       option.value = String(rate.index);
-      option.textContent = rate.label || (fmt(rate.rate_deg_s, 3) + ' °/s');
-      if (rate.index === preferred.index) option.selected = true;
+      option.textContent = rateOptionLabel(rate);
+      if (rate.label) option.title = rate.label;
+      if (rate.index === preferred.index) {
+        option.selected = true;
+        selectedRate = rate;
+      }
       select.appendChild(option);
     }
+    select.title = selectedRate && selectedRate.label ? selectedRate.label : '';
     const allowed = Boolean(state.mount && state.mount.selected && state.mount.identity && state.mount.identity.allowed);
-    document.querySelectorAll('.jog').forEach((button) => { button.disabled = !allowed; });
+    document.querySelectorAll('.jog[data-axis]').forEach((button) => { button.disabled = !allowed; });
+    releaseJogPointerIfDisabled();
   }
 
   function setJogIdle() {
-    $('jogState').textContent = '未移动';
+    $('jogState').textContent = t('未移动');
     $('jogState').className = 'value';
     $('jogState').style.color = '';
   }
 
   function setJogPending(status) {
     const detail = status && status.last_stop_error && status.last_stop_error.code;
-    $('jogState').textContent = '停止待确认' + (detail ? ' · ' + detail : '') +
-      ' · 重连底座后自动归零';
+    $('jogState').textContent = t('停止待确认{detail} · 重连底座后自动归零', {detail: detail ? ' · ' + detail : ''});
     $('jogState').className = 'value';
     $('jogState').style.color = 'var(--warn)';
-    document.querySelectorAll('.jog').forEach((button) => { button.disabled = true; });
+    document.querySelectorAll('.jog[data-axis]').forEach((button) => { button.disabled = true; });
+    releaseJogPointerIfDisabled();
   }
 
   function renderDiag(values) {
@@ -1163,27 +2764,20 @@
 
   async function applyControl(name, value) {
     if (!cameraOpened()) {
-      toast('相机未打开，无法写入参数', 'bad');
-      return;
+      toast(t('相机未打开，无法写入参数'), 'bad');
+      return false;
     }
     try {
+      const meta = cameraRequestMeta();
       const camera = await cmd('camera.set', {name, value});
-      if (name === 'Exposure') state.editUntil.exposure = 0;
-      if (name === 'Gain') state.editUntil.gain = 0;
-      renderCamera(camera);
-      const control = camera.controls && camera.controls[name];
-      if (name === 'Exposure' && control && control.value != null) {
-        $('exposureInput').value = String(Number(Number(control.value).toFixed(6)));
-      }
-      if (name === 'Gain' && control && control.value != null) {
-        $('gainInput').value = String(Number(Number(control.value).toFixed(6)));
-      }
-      toast(name + ' 已应用，读回 ' + (control ? control.value : value), 'ok');
+      renderCamera(camera, {meta: meta, source: 'read', serverSnapshot: true});
       if (name === 'Binning' && camera.capture_area && camera.capture_area.value) {
-        toast('Binning 已改变；SharpCap 采集区域 ' + camera.capture_area.value, 'warn');
+        toast(t('Binning 已改变；SharpCap 采集区域 {area}', {area: camera.capture_area.value}), 'warn');
       }
+      return true;
     } catch (error) {
-      toast(name + ' 失败：' + error.message, 'bad');
+      toast(t('{name} 失败：{message}', {name: name, message: error.message}), 'bad');
+      return false;
     }
   }
 
@@ -1195,7 +2789,7 @@
       }
       renderDisplay(display);
     } catch (error) {
-      toast('显示拉伸失败：' + error.message, 'bad');
+      toast(t('显示拉伸失败：{message}', {message: error.message}), 'bad');
     }
   }
 
@@ -1203,31 +2797,31 @@
     try {
       const display = await cmd('display.stretch', {mode});
       renderDisplay(display);
-      toast(mode === 'auto' ? '已自动拉伸' : '已恢复默认显示', 'ok');
+      toast(mode === 'auto' ? t('已自动拉伸') : t('已恢复默认显示'), 'ok');
     } catch (error) {
-      toast('显示拉伸失败：' + error.message, 'bad');
+      toast(t('显示拉伸失败：{message}', {message: error.message}), 'bad');
     }
   }
 
   async function startJog(axis, direction) {
     const mount = state.mount;
     if (!mount || !mount.selected || !mount.identity || !mount.identity.allowed) {
-      toast('底座不可移动：未选择或不在允许列表', 'warn');
+      toast(t('底座不可移动：未选择或不在允许列表'), 'warn');
       return;
     }
     if (state.jog || state.jogStarting) {
-      if (state.jog) toast('底座正在移动；请先松开或按停止，等待归零后再移动。', 'warn');
+      if (state.jog) toast(t('底座正在移动；请先松开或按停止，等待归零后再移动。'), 'warn');
       return;
     }
     if (!state.rates.length) {
-      toast('当前没有可用速度', 'warn');
+      toast(t('当前没有可用速度'), 'warn');
       return;
     }
     const token = ++state.jogToken;
     const selected = $('rateSelect').value;
     const rateIndex = selected === '' ? Number(state.rates[0].index) : Number(selected);
     state.jogStarting = true;
-    $('jogState').textContent = '正在开始移动…';
+    $('jogState').textContent = t('正在开始移动…');
     $('jogState').className = 'value';
     try {
       if (state.jogStopPromise) await state.jogStopPromise.catch(() => {});
@@ -1242,7 +2836,7 @@
         if (status && status.state !== 'idle' && status.axis === axis &&
             token === state.jogToken) {
           jog = status;
-          toast('移动请求超时，但已确认底座正在移动。', 'warn');
+          toast(t('移动请求超时，但已确认底座正在移动。'), 'warn');
         } else {
           throw error;
         }
@@ -1273,12 +2867,12 @@
             state.jogHeartbeat = null;
             setJogPending(state.jog);
           } else if (error.code === 'jog_not_found' || error.code === 'jog_expired') {
-            toast('移动租约已失效：' + error.message, 'bad');
+            toast(t('移动租约已失效：{message}', {message: error.message}), 'bad');
             await stopMotion(false);
           } else {
             state.jogHeartbeatBusy = (state.jogHeartbeatBusy || 0) + 1;
             if (state.jogHeartbeatBusy >= 3 && error.code !== 'busy') {
-              toast('移动租约失效：' + error.message, 'bad');
+              toast(t('移动租约失效：{message}', {message: error.message}), 'bad');
               await stopMotion(false);
             }
           }
@@ -1291,7 +2885,7 @@
       pollJog();
     } catch (error) {
       setJogIdle();
-      toast('无法移动：' + error.message, 'bad');
+      toast(t('无法移动：{message}', {message: error.message}), 'bad');
     } finally {
       state.jogStarting = false;
       if (!state.jog) setJogIdle();
@@ -1300,9 +2894,13 @@
 
   async function refreshMountUntilSettled() {
     for (let attempt = 0; attempt < 6; attempt += 1) {
+      const meta = nextMountStatusMeta();
       const mount = await cmd('mount.status', {}).catch(() => null);
       if (!mount) return;
-      renderMount(mount);
+      if (!applyMountStatus(mount, meta)) {
+        await sleep(200);
+        continue;
+      }
       const snapshot = (mount.mount && mount.mount.state) ? mount.mount : mount;
       const m = snapshot && snapshot.state;
       if (!m || !m.slewing) return;
@@ -1316,18 +2914,19 @@
     const m = snapshot.state || {};
     const identity = snapshot.identity || {};
     if (!identity.allowed || !m.can_set_tracking) {
-      toast('当前底座不允许或驱动不支持修改 Tracking', 'bad');
+      toast(t('当前底座不允许或驱动不支持修改 Tracking'), 'bad');
       return;
     }
     if (m.slewing || state.jog || state.jogStarting) {
-      toast('底座正在移动；请先停止再切换 Tracking', 'bad');
+      toast(t('底座正在移动；请先停止再切换 Tracking'), 'bad');
       return;
     }
     const desired = !m.tracking;
-    const name = identity.mount_name || identity.driver_name || '当前底座';
-    const detail = desired ? 'GoTo/Sync 需要 Tracking=true。' : 'Tracking=false 时 GoTo/Sync 会被拒绝。';
-    if (!window.confirm((desired ? '开启' : '关闭') + ' Tracking？\n\n' + name + '\n' + detail +
-                        '\n\n将直接修改底座 Tracking；本页不会自动开启或关闭。')) {
+    const name = identity.mount_name || identity.driver_name || t('当前底座');
+    const confirmKey = desired
+      ? '开启 Tracking？\n\n{mount}\nGoTo/Sync 需要 Tracking=true。\n\n将直接修改底座 Tracking；本页不会自动开启或关闭。'
+      : '关闭 Tracking？\n\n{mount}\nTracking=false 时 GoTo/Sync 会被拒绝。\n\n将直接修改底座 Tracking；本页不会自动开启或关闭。';
+    if (!window.confirm(t(confirmKey, {mount: name}))) {
       return;
     }
     state.trackingBusy = true;
@@ -1337,10 +2936,10 @@
       if (result && result.mount) {
         renderMount({mount: result.mount, jog: state.jog || {state: 'idle'}});
       }
-      toast('Tracking 已' + (desired ? '开启' : '关闭'), 'ok');
+      toast(desired ? t('Tracking 已开启') : t('Tracking 已关闭'), 'ok');
       await refreshMountUntilSettled();
     } catch (error) {
-      toast('Tracking 切换失败：' + error.message, 'bad');
+      toast(t('Tracking 切换失败：{message}', {message: error.message}), 'bad');
       await refreshMountUntilSettled().catch(() => {});
     } finally {
       state.trackingBusy = false;
@@ -1348,58 +2947,249 @@
     }
   }
 
+  function clearJogPointers() {
+    const pointer = state.jogPointer;
+    state.jogPointer = null;
+    if (pointer && pointer.button) {
+      pointer.button.classList.remove('held');
+      if (typeof pointer.pointerId === 'number') {
+        try {
+          if (pointer.button.hasPointerCapture &&
+              pointer.button.hasPointerCapture(pointer.pointerId)) {
+            pointer.button.releasePointerCapture(pointer.pointerId);
+          }
+        } catch (error) {}
+      }
+    }
+    document.querySelectorAll('.jog.held').forEach((button) => button.classList.remove('held'));
+  }
+
+  function releaseJogPointer(pointerId) {
+    const pointer = state.jogPointer;
+    if (!pointer || pointer.pointerId !== pointerId) return;
+    state.jogPointer = null;
+    if (pointer.button) {
+      pointer.button.classList.remove('held');
+      if (typeof pointerId === 'number') {
+        try {
+          if (pointer.button.hasPointerCapture &&
+              pointer.button.hasPointerCapture(pointerId)) {
+            pointer.button.releasePointerCapture(pointerId);
+          }
+        } catch (error) {}
+      }
+    }
+    stopJog();
+  }
+
+  function releaseJogPointerIfDisabled() {
+    const pointer = state.jogPointer;
+    if (!pointer || !pointer.button || !pointer.button.disabled) return;
+    releaseJogPointer(pointer.pointerId);
+  }
+
+  function jogKeyToken(event) {
+    const key = event && event.key;
+    if (key === ' ' || key === 'Spacebar' || key === 'Space') return 'Space';
+    if (key === 'Enter') return 'Enter';
+    return '';
+  }
+
+  function releaseKeyboardJog(button, keyToken) {
+    const pointer = state.jogPointer;
+    if (!pointer || pointer.source !== 'keyboard') return;
+    if (button && pointer.button !== button) return;
+    if (keyToken && pointer.key !== keyToken) return;
+    releaseJogPointer(pointer.pointerId);
+  }
+
   async function stopJog() {
     state.jogToken += 1;
     clearInterval(state.jogHeartbeat);
     state.jogHeartbeat = null;
+    clearJogPointers();
     const jog = state.jog;
     state.jog = null;
+    let outcome = {ok: true, pending: false, error: null, result: null};
     if (jog) {
-      $('jogState').textContent = '正在停止…';
+      $('jogState').textContent = t('正在停止…');
       $('jogState').className = 'value';
     }
     const work = (async () => {
       if (jog && state.connected) {
         try {
-          await cmd('mount.jog.stop', {lease_id: jog.lease_id});
+          const result = await cmd('mount.jog.stop', {lease_id: jog.lease_id}, 8000);
+          outcome.result = result;
+          if (!result || result.stopped !== true) {
+            outcome = {ok: false, pending: true, error: null};
+            outcome.result = result || null;
+          }
         } catch (error) {
           if (error.code === 'jog_not_found') {
-            // Already idle on the server.
+            outcome = {ok: false, pending: true, error};
+            outcome.result = null;
           } else if (error.code === 'jog_stop_pending') {
             state.jog = jog;
             setJogPending(jog);
-            toast('停止未确认：底座未响应，重连后将自动归零。', 'bad');
+            outcome = {ok: false, pending: true, error};
+            outcome.result = null;
+            toast(t('停止未确认：底座未响应，重连后将自动归零。'), 'bad');
           } else {
-            toast('停止移动失败：' + error.message, 'bad');
+            outcome = {ok: false, pending: false, error};
+            outcome.result = null;
+            toast(t('停止移动失败：{message}', {message: error.message}), 'bad');
           }
         }
+      } else if (jog && !state.connected) {
+        const error = Object.assign(new Error(t('连接已断开')), {code: 'offline'});
+        outcome = {ok: false, pending: true, error};
+        outcome.result = null;
       }
-      if (state.connected) await refreshMountUntilSettled();
+      if (state.jog && state.jog.state === 'stop_pending') {
+        outcome.ok = false;
+        outcome.pending = true;
+      }
     })();
     state.jogStopPromise = work;
     try {
       await work;
     } finally {
       if (state.jogStopPromise === work) state.jogStopPromise = null;
-      if (!state.jog && !state.jogStarting) setJogIdle();
+      if (!state.jog && !state.jogStarting && outcome.ok) setJogIdle();
     }
+    return outcome;
   }
 
   async function stopMotion(user) {
-    const hadJog = Boolean(state.jog);
+    const hadJog = Boolean(state.jog || state.jogStarting);
+    const hadPending = Boolean(state.stopState.phase === 'unconfirmed');
+    clearJogPointers();
+    cancelParamInteractions();
+    const token = ++state.stopState.token;
+    const expectedIdentity = currentMountIdentityKey();
+    const offline = Boolean(
+      (typeof navigator !== 'undefined' && navigator.onLine === false) ||
+      !state.connected
+    );
+    const shouldRequest = Boolean(state.connected && (hadJog || user));
+    if (!shouldRequest && !hadJog && !user) {
+      return {ok: !hadPending, pending: hadPending, error: null};
+    }
+    state.stopCoordinating += 1;
+    const showStop = Boolean(user || hadJog || hadPending);
+    if (showStop) setStopPhase(token, 'requesting');
     // Emergency stop must not wait for jog state refresh: a GoTo can finish
     // while that refresh is waiting, making the stop arrive too late.
     let mountStop = null;
-    if (state.connected && (hadJog || user)) {
-      mountStop = cmd('mount.stop', {}).catch((error) => {
-        if (user && !['idle', 'mount_not_selected', 'mount_not_allowed'].includes(error.code)) {
-          toast('底座停止返回：' + error.message, 'bad');
-        }
-      });
+    if (shouldRequest) {
+      mountStop = cmd('mount.stop', {}, 12000)
+        .then((result) => ({result: result || null, error: null}))
+        .catch((error) => {
+          if (error.code === 'idle') return {result: null, error: null};
+          if (user && !['mount_not_selected', 'mount_not_allowed'].includes(error.code)) {
+            toast(t('底座停止返回：{message}', {message: error.message}), 'bad');
+          }
+          return {result: null, error};
+        });
     }
     const jogStop = stopJog();
-    await Promise.allSettled([mountStop, jogStop]);
-    if (user) toast('已停止移动', 'ok');
+    if (showStop && token === state.stopState.token) {
+      setStopPhase(token, 'waiting');
+    }
+    try {
+      const [mountOutcome, jogOutcome] = await Promise.all([
+        mountStop || Promise.resolve({result: null, error: null}),
+        jogStop
+      ]);
+      if (token !== state.stopState.token) {
+        return {ok: false, pending: true,
+                error: (mountOutcome && mountOutcome.error) || (jogOutcome && jogOutcome.error) || null};
+      }
+      const mountVerdict = mountStop
+        ? evaluateMountStopResult(mountOutcome.result, expectedIdentity)
+        : {confirmed: false, reason: 'not_sent'};
+      const jogVerdict = hadJog
+        ? evaluateJogStopResult(jogOutcome.result, expectedIdentity)
+        : {confirmed: true};
+      const stillStarting = Boolean(state.jogStarting);
+      const directConfirmed = Boolean(!offline && !stillStarting &&
+        mountStop && mountVerdict.confirmed &&
+        (!hadJog || jogVerdict.confirmed) &&
+        !(state.jog && state.jog.state === 'stop_pending'));
+      const confirmedNotice = (detailKey) => {
+        if (!setStopPhase(token, 'ready')) return false;
+        if (!state.jog && !state.jogStarting) setJogIdle();
+        if (user) toast(t('已停止移动'), 'ok');
+        return true;
+      };
+      if (directConfirmed) {
+        state.mountStatusAppliedSeq = Math.max(
+          state.mountStatusAppliedSeq, ++state.mountStatusSeq);
+        if (mountVerdict.snapshot) {
+          renderMount({mount: mountVerdict.snapshot, jog: {state: 'idle'}});
+        }
+        confirmedNotice();
+        return {ok: true, pending: false, error: null};
+      }
+
+      let lastReason = mountVerdict.reason || jogVerdict.reason || 'unconfirmed';
+      let lastError = (mountOutcome && mountOutcome.error) ||
+        (jogOutcome && jogOutcome.error) || null;
+      if (offline) {
+        lastReason = 'offline';
+      } else if (shouldRequest) {
+        const attempts = 4;
+        for (let attempt = 0; attempt < attempts; attempt += 1) {
+          if (token !== state.stopState.token) {
+            return {ok: false, pending: true, error: lastError};
+          }
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            lastReason = 'offline';
+            break;
+          }
+          const meta = nextMountStatusMeta();
+          let status = null;
+          try {
+            status = await cmd('mount.status', {}, 2500);
+          } catch (error) {
+            lastError = error;
+            lastReason = error.code === 'timeout' ? 'timeout' : 'unconfirmed';
+          }
+          if (token !== state.stopState.token) {
+            return {ok: false, pending: true, error: lastError};
+          }
+          if (status) {
+            if (meta.seq < state.mountStatusAppliedSeq) {
+              await sleep(200);
+              continue;
+            }
+            if (applyMountStatus(status, meta)) {
+              const verdict = evaluateStopStatus(status, expectedIdentity);
+              lastReason = verdict.reason;
+              if (verdict.confirmed) {
+                confirmedNotice();
+                return {ok: true, pending: false, error: null};
+              }
+            }
+          }
+          if (attempt < attempts - 1) await sleep(250);
+        }
+      } else if (!offline) {
+        lastReason = lastReason || 'unconfirmed';
+      }
+
+      const onlineNow = !(typeof navigator !== 'undefined' && navigator.onLine === false);
+      const detail = stopDetailFor(lastReason, {error: lastError}, jogOutcome,
+        Boolean(offline || !onlineNow));
+      setStopPhase(token, 'unconfirmed', detail.key, detail.vars || null, detail.raw || '');
+      if (user) {
+        if (offline || !onlineNow) toast(t('停止未确认：网络已断开，请检查底座'), 'bad');
+        else toast(t('停止未确认，请检查底座'), 'bad');
+      }
+      return {ok: false, pending: true, error: lastError};
+    } finally {
+      state.stopCoordinating = Math.max(0, state.stopCoordinating - 1);
+    }
   }
 
   async function pollJog() {
@@ -1420,7 +3210,7 @@
         state.jogHeartbeat = null;
         setJogPending(status);
       } else if (status.remaining_seconds != null) {
-        $('jogState').textContent = '移动中 · 租约 ' + fmt(status.remaining_seconds, 1) + 's';
+        $('jogState').textContent = t('移动中 · 租约 {seconds}s', {seconds: fmt(status.remaining_seconds, 1)});
       }
     } catch (error) {
       // The heartbeat handles definitive failures.
@@ -1429,6 +3219,8 @@
   }
 
   async function refreshAll() {
+    const cameraMeta = cameraRequestMeta();
+    const mountMeta = nextMountStatusMeta();
     const jobs = [
       ['camera', cmdRetryRead('camera.get')],
       ['mount', cmdRetryRead('mount.status')],
@@ -1442,10 +3234,10 @@
       values[jobs[index][0]] = result.status === 'fulfilled' ? result.value : {error: result.reason};
     });
     if (values.camera && !values.camera.error) {
-      renderCamera(values.camera);
-      setPill('connPill', '已连接 Bridge', 'ok');
+      renderCamera(values.camera, {meta: cameraMeta, source: 'read', serverSnapshot: true});
+      setPill('connPill', t('已连接'), 'ok');
     }
-    if (values.mount && !values.mount.error) renderMount(values.mount);
+    if (values.mount && !values.mount.error) applyMountStatus(values.mount, mountMeta);
     if (values.display && !values.display.error) renderDisplay(values.display);
     if (values.rates && !values.rates.error) renderRates(values.rates);
     if (values.sharpcap && !values.sharpcap.error) renderSharpcap(values.sharpcap);
@@ -1460,15 +3252,23 @@
       state.polling = true;
       state.pollTick += 1;
       try {
+        const mountMeta = nextMountStatusMeta();
         const mount = await cmdRetryRead('mount.status', {}, 1);
-        renderMount(mount);
+        applyMountStatus(mount, mountMeta);
         if (state.pollTick % 3 === 0) {
+          const cameraMeta = cameraRequestMeta();
           const [camera, display, sharpcap] = await Promise.allSettled([
             cmdRetryRead('camera.get', {}, 1),
             cmd('display.get', {}, 8000),
             cmdRetryRead('sharpcap.annotation.status', {}, 1)
           ]);
-          if (camera.status === 'fulfilled') renderCamera(camera.value);
+          if (camera.status === 'fulfilled') {
+            renderCamera(camera.value, {
+              meta: cameraMeta,
+              source: 'read',
+              serverSnapshot: true
+            });
+          }
           if (display.status === 'fulfilled') renderDisplay(display.value);
           if (sharpcap.status === 'fulfilled') renderSharpcap(sharpcap.value);
         }
@@ -1486,7 +3286,7 @@
     $('loginError').hidden = true;
     if (!/^\d{6}$/.test(value) && value.length < 16) {
       $('loginError').hidden = false;
-      $('loginError').textContent = '请输入 6 位数字短码，或至少 16 个字符的完整 token。';
+      $('loginError').textContent = t('请输入 6 位数字短码，或至少 16 个字符的完整 token。');
       return;
     }
     $('connectBtn').disabled = true;
@@ -1501,15 +3301,16 @@
       input.value = '';
       $('login').hidden = true;
       $('app').hidden = false;
-      setPill('connPill', '已连接 Bridge', cameraFailed ? 'warn' : 'ok');
-      if (cameraFailed) toast('相机状态读取失败：' + values.camera.error.message, 'warn');
-      if (mountFailed) toast('底座状态读取失败：' + values.mount.error.message, 'warn');
+      setPill('connPill', t('已连接'), cameraFailed ? 'warn' : 'ok');
+      if (cameraFailed) setPill('cameraPill', t('相机读取失败'), 'bad');
+      if (mountFailed) setPill('mountPill', t('底座读取失败'), 'bad');
+      if (cameraFailed) toast(t('相机状态读取失败：{message}', {message: values.camera.error.message}), 'warn');
+      if (mountFailed) toast(t('底座状态读取失败：{message}', {message: values.mount.error.message}), 'warn');
       startPolling();
-      toast('已连接', 'ok');
     } catch (error) {
       state.token = '';
       $('loginError').hidden = false;
-      $('loginError').textContent = error.message || '连接失败';
+      $('loginError').textContent = error.message || t('连接失败');
     } finally {
       $('connectBtn').disabled = false;
     }
@@ -1517,71 +3318,482 @@
 
   async function captureViewedImage() {
     if (state.captureBusy) return;
-    if (!cameraOpened()) { toast('相机未打开', 'bad'); return; }
+    if (!cameraOpened()) { toast(t('相机未打开'), 'bad'); return; }
     if (state.camera && state.camera.capturing) {
-      toast('正在采集，先结束采集', 'warn');
+      toast(t('正在采集，先结束采集'), 'warn');
       return;
     }
     if (state.jog || state.jogStarting || state.gotoJob ||
         (state.mount && state.mount.state && state.mount.state.slewing)) {
-      toast('底座移动中，等停止后再拍', 'warn');
+      toast(t('底座移动中，等停止后再拍'), 'warn');
       return;
     }
     state.captureBusy = true;
     $('captureBtn').setAttribute('aria-busy', 'true');
-    $('captureText1').textContent = '保存';
-    $('captureText2').textContent = '中…';
+    $('captureText1').textContent = t('保存中…');
+    $('captureText2').textContent = '';
     updateFeatureButtons();
     try {
       await cmd('camera.save_viewed', {}, 20000);
-      toast('已拍摄', 'ok');
+      toast(t('已拍摄'), 'ok');
     } catch (error) {
-      toast('拍摄失败：' + error.message, 'bad');
+      toast(t('拍摄失败：{message}', {message: error.message}), 'bad');
     } finally {
       state.captureBusy = false;
-      $('captureText1').textContent = '拍摄';
-      $('captureText2').textContent = '一张';
+      $('captureText1').textContent = t('拍摄');
+      $('captureText2').textContent = t('一张');
       $('captureBtn').removeAttribute('aria-busy');
       updateFeatureButtons();
     }
   }
 
-  async function catalogSearch() {
-    const q = $('catalogSearch').value.trim();
-    if (!q) {
-      $('catalogResults').innerHTML = '';
+  const LIVE_PREVIEW_TARGET_INTERVAL_MS = 280;
+
+  const LIVE_PREVIEW_STATE_KEYS = {
+    off: '未开启', starting: '连接中…', live: '实时', waiting: '等待新帧',
+    stalled: '画面停顿', expired: '已过期，请重新开始',
+    exhausted: '已达帧数上限，请重新开始', error: '预览不可用', stopped: '已停止'
+  };
+
+  function renderLivePreview() {
+    const lp = state.livePreview;
+    if (!lp) return;
+    const stateEl = $('livePreviewState');
+    if (stateEl) stateEl.textContent = t(LIVE_PREVIEW_STATE_KEYS[lp.state] || '未开启');
+    const startBtn = $('livePreviewStart');
+    const stopBtn = $('livePreviewStop');
+    if (startBtn) {
+      startBtn.disabled = !state.connected || !cameraOpened() ||
+        Boolean(lp.starting || lp.running);
+    }
+    if (stopBtn) stopBtn.disabled = !(lp.starting || lp.running);
+    const img = $('livePreviewImage');
+    const placeholder = $('livePreviewPlaceholder');
+    const meta = $('livePreviewMeta');
+    if (img) {
+      const hasFrame = Boolean(lp.running && lp.objectUrl);
+      img.hidden = !hasFrame;
+    }
+    if (placeholder) {
+      const showPlaceholder = !(lp.running && lp.objectUrl);
+      placeholder.hidden = !showPlaceholder;
+      placeholder.textContent = (lp.running && showPlaceholder)
+        ? t('等待新帧')
+        : (lp.message && showPlaceholder
+          ? t(lp.message, lp.messageVars || {})
+          : t('打开后可手动开始低频只读预览；默认关闭。'));
+    }
+    if (meta) {
+      if (lp.running && lp.frameAgeMs != null) {
+        const age = Number(lp.frameAgeMs);
+        const exposure = lp.exposureMs == null ? '—' : fmt(Number(lp.exposureMs), 1);
+        meta.textContent = t('帧 {age} ms · 曝光 {exposure} ms · 剩余 {remaining} 帧', {
+          age: finite(age) ? fmt(age, 1) : '—',
+          exposure,
+          remaining: lp.remaining == null ? '—' : String(lp.remaining)
+        });
+      } else if (lp.message) {
+        meta.textContent = t(lp.message, lp.messageVars || {});
+      } else {
+        meta.textContent = '';
+      }
+    }
+  }
+
+  function clearLivePreviewLocal(nextState, messageKey, messageVars) {
+    const lp = state.livePreview;
+    lp.generation += 1;
+    if (lp.timer) { clearTimeout(lp.timer); lp.timer = null; }
+    if (lp.abort) { try { lp.abort.abort(); } catch (error) {} lp.abort = null; }
+    if (lp.objectUrl) {
+      try { URL.revokeObjectURL(lp.objectUrl); } catch (error) {}
+      lp.objectUrl = '';
+    }
+    const img = $('livePreviewImage');
+    if (img) {
+      img.hidden = true;
+      img.removeAttribute('src');
+    }
+    lp.running = false;
+    lp.starting = false;
+    lp.sessionId = '';
+    lp.remaining = null;
+    lp.frameAgeMs = null;
+    lp.exposureMs = null;
+    lp.state = nextState || 'stopped';
+    lp.message = messageKey || '';
+    lp.messageVars = messageVars || null;
+    renderLivePreview();
+  }
+
+  function stopLivePreviewBeacon() {
+    const lp = state.livePreview;
+    if (!lp) return;
+    const sessionId = lp.sessionId;
+    if (!sessionId || !state.token) {
+      clearLivePreviewLocal('stopped', '');
       return;
     }
-    const params = {q, limit: 40};
-    const kind = $('catalogKind').value;
-    if (kind) params.kinds = [kind];
+    const payload = JSON.stringify({
+      id: 'preview-stop-' + String(Date.now()),
+      token: state.token, command: 'live_preview.stop',
+      params: {session_id: sessionId}
+    });
     try {
-      const result = await cmdRetryRead('catalog.query', params, 2);
+      if (navigator.sendBeacon) {
+        navigator.sendBeacon('/api/command', new Blob([payload], {type: 'application/json'}));
+      } else {
+        fetch('/api/command', {method: 'POST', keepalive: true,
+                               headers: {'Content-Type': 'application/json'},
+                               body: payload});
+      }
+    } catch (error) {
+      // Best effort; the bounded adapter session also expires on its own.
+    }
+    clearLivePreviewLocal('stopped', '');
+  }
+
+  function stopLivePreview(notify) {
+    const lp = state.livePreview;
+    const sessionId = lp.sessionId;
+    clearLivePreviewLocal('stopped', '');
+    if (notify !== false && sessionId && state.connected) {
+      cmd('live_preview.stop', {session_id: sessionId}, 8000).catch(() => {});
+    }
+  }
+
+  async function startLivePreview() {
+    const lp = state.livePreview;
+    if (lp.starting || lp.running) return;
+    if (!state.connected || !cameraOpened()) {
+      toast(t('相机未打开'), 'bad');
+      return;
+    }
+    lp.starting = true;
+    lp.state = 'starting';
+    lp.message = '';
+    lp.messageVars = null;
+    renderLivePreview();
+    try {
+      const result = await cmd('live_preview.start', {
+        max_frames: 240, max_seconds: 60, max_edge: 960, jpeg_quality: 72
+      }, 12000);
+      if (!result || result.state !== 'active' || !result.session_id) {
+        throw Object.assign(new Error(t('预览不可用')), {code: 'preview_not_active'});
+      }
+      if (!lp.starting) {
+        cmd('live_preview.stop', {session_id: result.session_id}, 8000).catch(() => {});
+        return;
+      }
+      lp.starting = false;
+      lp.running = true;
+      lp.sessionId = result.session_id;
+      lp.remaining = result.frames_remaining;
+      lp.state = 'live';
+      lp.message = '';
+      lp.messageVars = null;
+      lp.generation += 1;
+      renderLivePreview();
+      scheduleLiveFrame(lp.generation, 0);
+    } catch (error) {
+      if (!lp.starting) {
+        cmd('live_preview.stop', {session_id: result.session_id}, 8000).catch(() => {});
+        return;
+      }
+      lp.starting = false;
+      lp.running = false;
+      lp.sessionId = '';
+      lp.state = 'error';
+      lp.message = '预览失败：{message}';
+      lp.messageVars = {message: error.message || t('预览不可用')};
+      renderLivePreview();
+      toast(t(lp.message, lp.messageVars), 'bad');
+      if (error.code === 'unauthorized') authLost();
+    }
+  }
+
+  function scheduleLiveFrame(generation, delay) {
+    const lp = state.livePreview;
+    if (!lp.running || lp.generation !== generation) return;
+    lp.timer = setTimeout(() => {
+      lp.timer = null;
+      fetchLiveFrame(generation);
+    }, delay);
+  }
+
+  async function fetchLiveFrame(generation) {
+    const lp = state.livePreview;
+    if (!lp.running || lp.generation !== generation) return;
+    if (document.hidden) { stopLivePreviewBeacon(); return; }
+    const sessionId = lp.sessionId;
+    if (!sessionId) return;
+    const requestStartedAt = (typeof performance !== 'undefined' && performance.now)
+      ? performance.now() : Date.now();
+    const controller = new AbortController();
+    lp.abort = controller;
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    let response;
+    try {
+      response = await fetch('/api/live/frame', {
+        cache: 'no-store', signal: controller.signal,
+        headers: {
+          'Authorization': 'Bearer ' + state.token,
+          'X-Preview-Session': sessionId
+        }
+      });
+    } catch (error) {
+      clearTimeout(timeout);
+      if (lp.generation !== generation) return;
+      lp.abort = null;
+      const aborted = error && error.name === 'AbortError';
+      const message = aborted ? t('请求超时：Gateway 无响应')
+        : ((error && error.message) || t('网络断开，请检查连接'));
+      clearLivePreviewLocal('error', '预览已停止：{message}', {message});
+      toast(t('预览已停止：{message}', {message}), 'bad');
+      return;
+    }
+    clearTimeout(timeout);
+    if (lp.generation !== generation) return;
+    lp.abort = null;
+    if (response.status === 401) {
+      clearLivePreviewLocal('stopped', '');
+      authLost();
+      return;
+    }
+    if (!response.ok) {
+      let data = {};
+      try { data = await response.json(); } catch (error) { data = {}; }
+      const code = (data && data.code) || ('http_' + response.status);
+      const message = (data && data.error) || ('HTTP ' + response.status);
+      let nextState = 'error';
+      let key = '预览已停止：{message}';
+      if (code === 'preview_session_expired') {
+        nextState = 'expired'; key = '已过期，请重新开始';
+      } else if (code === 'preview_session_exhausted') {
+        nextState = 'exhausted'; key = '已达帧数上限，请重新开始';
+      } else if (code === 'preview_not_active') {
+        nextState = 'stopped'; key = '预览已停止：{message}';
+      }
+      if (lp.sessionId && state.connected) {
+        cmd('live_preview.stop', {session_id: lp.sessionId}, 8000).catch(() => {});
+      }
+      clearLivePreviewLocal(nextState, key, {message});
+      const isLimit = nextState === 'expired' || nextState === 'exhausted';
+      toast(isLimit ? t(key) : t(key, {message}), isLimit ? 'warn' : 'bad');
+      return;
+    }
+    let blob;
+    try { blob = await response.blob(); } catch (error) {
+      if (lp.generation !== generation) return;
+      const message = (error && error.message) || t('预览不可用');
+      clearLivePreviewLocal('error', '预览已停止：{message}', {message});
+      toast(t('预览已停止：{message}', {message}), 'bad');
+      return;
+    }
+    if (lp.generation !== generation) return;
+    if (!blob || blob.size <= 0 || blob.size > 2 * 1024 * 1024 ||
+        (blob.type && blob.type.indexOf('image/jpeg') !== 0)) {
+      const message = t('预览不可用');
+      clearLivePreviewLocal('error', '预览已停止：{message}', {message});
+      toast(t('预览已停止：{message}', {message}), 'bad');
+      return;
+    }
+    const objectUrl = URL.createObjectURL(blob);
+    const previousUrl = lp.objectUrl;
+    lp.objectUrl = objectUrl;
+    const img = $('livePreviewImage');
+    if (img) {
+      img.src = objectUrl;
+      img.hidden = false;
+    }
+    if (previousUrl) {
+      try { URL.revokeObjectURL(previousUrl); } catch (error) {}
+    }
+    const headerState = String(response.headers.get('X-Live-State') || 'live');
+    lp.state = ['live', 'waiting', 'stalled'].includes(headerState)
+      ? headerState : (headerState === 'unknown' ? 'waiting' : 'live');
+    const ageHeader = response.headers.get('X-Frame-Age-Ms');
+    lp.frameAgeMs = ageHeader == null ? null : ageHeader;
+    const exposureHeader = response.headers.get('X-Exposure-Ms');
+    lp.exposureMs = exposureHeader == null ? null : exposureHeader;
+    const remainingHeader = response.headers.get('X-Frames-Remaining');
+    if (remainingHeader != null) {
+      const parsed = Number(remainingHeader);
+      if (Number.isFinite(parsed)) lp.remaining = parsed;
+    }
+    lp.message = '';
+    lp.messageVars = null;
+    renderLivePreview();
+    if (lp.remaining != null && lp.remaining <= 0) {
+      const key = '已达帧数上限，请重新开始';
+      clearLivePreviewLocal('exhausted', key);
+      toast(t(key), 'warn');
+      return;
+    }
+    const elapsed = ((typeof performance !== 'undefined' && performance.now)
+      ? performance.now() : Date.now()) - requestStartedAt;
+    scheduleLiveFrame(generation,
+      Math.max(0, LIVE_PREVIEW_TARGET_INTERVAL_MS - elapsed));
+  }
+
+  const DIRECT_LIST_KINDS = ['messier', 'deep-sky', 'star', 'solar-system'];
+
+  function isDirectListKind(kind) {
+    return DIRECT_LIST_KINDS.includes(kind);
+  }
+
+  function syncCatalogKindUi() {
+    const input = $('catalogSearch');
+    if (!input) return;
+    const direct = isDirectListKind($('catalogKind').value);
+    input.disabled = direct;
+    if (direct) input.value = '';
+    input.placeholder = direct ? t('直接选择列表') : t('搜索 M42');
+    $('catalogSearchBtn').textContent = direct ? t('刷新列表') : t('搜索');
+  }
+
+  function targetAltitudeBlocked(target) {
+    return Boolean(target) &&
+      Object.prototype.hasOwnProperty.call(target, 'above_min_altitude') &&
+      target.above_min_altitude !== true;
+  }
+
+  function catalogTargetName(target) {
+    const name = (target && (target.name || target.id)) || '';
+    const designation = (target && target.designation) || '';
+    if (!designation) return name;
+    const compactDesignation = designation.replace(/\s+/g, '').toLowerCase();
+    const compactName = name.replace(/\s+/g, '').toLowerCase();
+    if (compactName.indexOf(compactDesignation) !== -1) return name;
+    return designation + ' · ' + name;
+  }
+
+  function catalogAltitudeMeta(target) {
+    if (!target || !Object.prototype.hasOwnProperty.call(target, 'above_min_altitude')) return '';
+    if (!finite(target.altitude_deg)) return ' · ' + t('高度角不可用');
+    const min = finite(target.minimum_altitude_deg) ? target.minimum_altitude_deg : 30;
+    const alt = fmt(Number(target.altitude_deg), 1);
+    if (!targetAltitudeBlocked(target)) return ' · ' + t('高度 {alt}°', {alt});
+    return ' · ' + t('高度 {alt}° · 低于 {min}°', {alt, min: fmt(min, 0)});
+  }
+
+  function renderCatalogVisibility(visibility) {
+    const el = $('catalogVisibility');
+    if (!el) return;
+    const direct = isDirectListKind($('catalogKind').value);
+    if (!direct || !visibility) {
+      el.textContent = '';
+      el.classList.remove('warn-text');
+      return;
+    }
+    if (!visibility.available) {
+      el.textContent = t('无法读取站点位置或恒星时，列表目标不可选');
+      el.classList.add('warn-text');
+      return;
+    }
+    const min = finite(visibility.minimum_altitude_deg) ? visibility.minimum_altitude_deg : 30;
+    el.textContent = t('低于 {min}° 的目标不可选', {min: fmt(min, 0)});
+    el.classList.remove('warn-text');
+  }
+
+  async function queryCatalogSearch(q, kind) {
+    if (kind === 'solar-system') {
+      return await cmdRetryRead('catalog.query',
+        {q: '', limit: 100, kinds: ['solar-system'], with_altitude: true}, 2, 60000);
+    }
+    if (kind === 'messier') {
+      return await cmdRetryRead('catalog.query',
+        {limit: 200, kinds: ['messier'], with_altitude: true}, 2, 60000);
+    }
+    if (kind === 'deep-sky' || kind === 'star') {
+      return await cmdRetryRead('catalog.query',
+        {q: '', limit: 20000, kinds: [kind], with_altitude: true}, 2, 60000);
+    }
+    if (kind === '') {
+      return await cmdRetryRead('catalog.query', {q, limit: 40}, 2);
+    }
+    return await cmdRetryRead('catalog.query', {q, limit: 40, kinds: [kind]}, 2);
+  }
+
+  async function catalogSearch() {
+    const kind = $('catalogKind').value;
+    const direct = isDirectListKind(kind);
+    const q = direct ? '' : $('catalogSearch').value.trim();
+    state.catalogSeq += 1;
+    const seq = state.catalogSeq;
+    clearCatalogSelection();
+    resetCatalogView();
+    if (!direct && !q) return;
+    try {
+      const result = await queryCatalogSearch(q, kind);
+      if (seq !== state.catalogSeq) return;
       renderCatalog(result);
     } catch (error) {
-      toast('星表查询失败：' + error.message, 'bad');
+      if (seq !== state.catalogSeq) return;
+      $('catalogResults').innerHTML = '<div class="empty">' + esc(t('查询失败')) + '</div>';
+      renderCatalogVisibility(null);
+      toast(t('星表查询失败：{message}', {message: error.message}), 'bad');
     }
+  }
+
+  function appendCatalogResults() {
+    const list = $('catalogResults');
+    const fragment = document.createDocumentFragment();
+    const targets = state.catalogTargets;
+    const start = state.catalogShown;
+    const pageSize = isDirectListKind($('catalogKind').value) ? Math.max(8, targets.length) : 8;
+    const end = Math.min(targets.length, start + pageSize);
+    for (let index = start; index < end; index += 1) {
+      const target = targets[index];
+      const blocked = targetAltitudeBlocked(target);
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'result';
+      button.dataset.index = String(index);
+      button.setAttribute('aria-pressed', 'false');
+      if (blocked) {
+        button.disabled = true;
+        button.classList.add('unavailable');
+      }
+      if (state.selectedTarget === target) {
+        button.classList.add('selected');
+        button.setAttribute('aria-pressed', 'true');
+      }
+      const name = document.createElement('div');
+      name.className = 'name';
+      name.textContent = catalogTargetName(target);
+      const meta = document.createElement('div');
+      meta.className = 'meta';
+      meta.textContent = (target.type || 'unknown') + (target.dynamic ? ' · ' + t('动态') : '') +
+        catalogAltitudeMeta(target);
+      button.appendChild(name);
+      button.appendChild(meta);
+      button.addEventListener('click', () => { if (!blocked) selectTarget(target); });
+      fragment.appendChild(button);
+    }
+    list.appendChild(fragment);
+    state.catalogShown = end;
+    const remaining = targets.length - end;
+    const more = $('catalogMore');
+    more.hidden = remaining <= 0;
+    if (remaining > 0) more.textContent = t('显示更多（剩余 {n}）', {n: remaining});
   }
 
   function renderCatalog(result) {
     const list = $('catalogResults');
     list.innerHTML = '';
+    list.classList.toggle('direct-list', isDirectListKind($('catalogKind').value));
     const targets = (result && result.targets) || [];
+    state.catalogTargets = targets;
+    state.catalogShown = 0;
+    state.catalogVisibility = (result && result.visibility) || null;
+    $('catalogMore').hidden = true;
+    renderCatalogVisibility(state.catalogVisibility);
     if (!targets.length) {
-      list.innerHTML = '<div class="empty">无匹配</div>';
+      list.innerHTML = '<div class="empty">' + esc(t('无匹配')) + '</div>';
       return;
     }
-    for (const target of targets) {
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = 'result';
-      button.innerHTML =
-        '<div class="name">' + esc(target.name || target.id) + '</div>' +
-        '<div class="meta">' + esc(target.type || 'unknown') + ' · J2000 ' +
-        fmt(target.ra_deg, 4) + '°, ' + fmt(target.dec_deg, 4) + '°</div>';
-      button.addEventListener('click', () => selectTarget(target));
-      list.appendChild(button);
-    }
+    appendCatalogResults();
   }
 
   function exposureFromSlider() {
@@ -1604,46 +3816,64 @@
     return Math.round(1000 * clamp((value - lo) / (hi - lo), 0, 1));
   }
 
+  function addPresetMore(container) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'chip preset-more';
+    more.textContent = t('更多');
+    more.setAttribute('aria-expanded', 'false');
+    more.addEventListener('click', () => {
+      const expanded = container.classList.toggle('expanded');
+      more.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+      more.textContent = expanded ? t('收起') : t('更多');
+    });
+    container.appendChild(more);
+  }
+
   function buildPresets(container, values, apply) {
     container.innerHTML = '';
-    for (const value of values) {
+    values.forEach((value, index) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'chip';
+      button.className = 'chip' + (index >= 3 ? ' preset-extra' : '');
       button.dataset.value = String(value);
       button.textContent = value >= 1000 ? (value / 1000) + ' s' : value + ' ms';
+      button.setAttribute('aria-pressed', 'false');
       button.addEventListener('click', () => apply(value));
       container.appendChild(button);
-    }
+    });
+    addPresetMore(container);
   }
 
   function buildGainPresets(container, values, apply) {
     container.innerHTML = '';
-    for (const value of values) {
+    values.forEach((value, index) => {
       const button = document.createElement('button');
       button.type = 'button';
-      button.className = 'chip';
+      button.className = 'chip' + (index >= 3 ? ' preset-extra' : '');
       button.dataset.value = String(value);
       button.textContent = String(value);
+      button.setAttribute('aria-pressed', 'false');
       button.addEventListener('click', () => apply(value));
       container.appendChild(button);
-    }
+    });
+    addPresetMore(container);
   }
 
   function describeSolve(result) {
     const pos = (result && result.position) || null;
-    if (!pos) return '没有可用坐标';
+    if (!pos) return t('没有可用坐标');
     return 'RA ' + fmt(Number(pos.right_ascension_raw), 4) + 'h · Dec ' +
       fmt(Number(pos.declination_raw), 3) + '° · ' +
-      (result.stars_found == null ? '—' : String(result.stars_found)) + ' 星';
+      t('{n} 星', {n: result.stars_found == null ? '—' : String(result.stars_found)});
   }
 
   async function runSolve() {
-    if (state.solveJob) { toast('解析已在运行', 'warn'); return null; }
+    if (state.solveJob) { toast(t('解析已在运行'), 'warn'); return null; }
     state.solveJob = {state: 'starting'};
     state.solveResult = null;
     updateFeatureButtons();
-    $('solveNote').textContent = '解析中…';
+    $('solveNote').textContent = t('解析中…');
     try {
       const job = await cmd('annotation.identify.start', {}, 20000);
       state.solveJob = job;
@@ -1651,8 +3881,8 @@
     } catch (error) {
       state.solveJob = null;
       updateFeatureButtons();
-      $('solveNote').textContent = '解析失败：' + error.message;
-      toast('解析失败：' + error.message, 'bad');
+      $('solveNote').textContent = t('解析失败：{message}', {message: error.message});
+      toast(t('解析失败：{message}', {message: error.message}), 'bad');
       return null;
     }
   }
@@ -1677,25 +3907,25 @@
             updateFeatureButtons();
             if (status.state === 'succeeded' && status.result && status.result.success) {
               state.solveResult = status.result;
-              $('solveNote').textContent = '解析：' + describeSolve(status.result);
-              toast('解析成功', 'ok');
+              $('solveNote').textContent = t('解析：{describe}', {describe: describeSolve(status.result)});
+              toast(t('解析成功'), 'ok');
               resolve(status.result);
             } else {
               const message = status.error ||
                 (status.result && status.result.error_message) || status.state;
-              $('solveNote').textContent = '未解析：' + message;
-              toast('未解析：' + message, 'bad');
+              $('solveNote').textContent = t('未解析：{message}', {message: message});
+              toast(t('未解析：{message}', {message: message}), 'bad');
               resolve(null);
             }
             return;
           }
-          $('solveNote').textContent = '解析中… ' + fmt(status.elapsed_seconds, 1) + 's';
+          $('solveNote').textContent = t('解析中… {elapsed}s', {elapsed: fmt(status.elapsed_seconds, 1)});
         } catch (error) {
           errors += 1;
           if (errors >= 3) {
             state.solveJob = null;
             updateFeatureButtons();
-            $('solveNote').textContent = '状态读取失败：' + error.message;
+            $('solveNote').textContent = t('状态读取失败：{message}', {message: error.message});
             resolve(null);
             return;
           }
@@ -1703,8 +3933,8 @@
         if (Date.now() - started > 90000) {
           state.solveJob = null;
           updateFeatureButtons();
-          $('solveNote').textContent = '解析超时';
-          toast('解析超时', 'bad');
+          $('solveNote').textContent = t('解析超时');
+          toast(t('解析超时'), 'bad');
           resolve(null);
           return;
         }
@@ -1721,65 +3951,65 @@
     const raHours = Number(pos.right_ascension_raw);
     const dec = Number(pos.declination_raw);
     if (!finite(raHours) || !finite(dec)) {
-      toast('解析结果没有可用坐标', 'bad');
+      toast(t('解析结果没有可用坐标'), 'bad');
       return;
     }
     const epoch = String(pos.epoch || 'J2000').toUpperCase().includes('JNOW') ? 'JNOW' : 'J2000';
     const label = 'RA ' + fmt(raHours, 4) + 'h · Dec ' + fmt(dec, 3) + '° · ' + epoch;
-    if (!window.confirm('用本次解析坐标同步底座？\n' + label + '\n\n需已开启 Tracking')) {
+    if (!window.confirm(t('用本次解析坐标同步底座？\n{label}\n\n需已开启 Tracking', {label: label}))) {
       return;
     }
     try {
-      $('solveNote').textContent = '同步中…';
+      $('solveNote').textContent = t('同步中…');
       await cmd('mount.sync', {ra_hours: raHours, dec_deg: dec, epoch}, 20000);
-      $('solveNote').textContent = '已同步：' + label;
-      toast('解析并同步完成', 'ok');
+      $('solveNote').textContent = t('已同步：{label}', {label: label});
+      toast(t('解析并同步完成'), 'ok');
       refreshMountUntilSettled();
     } catch (error) {
       const hint = error.code === 'tracking_required'
-        ? '请先开启 Tracking 再同步' : error.message;
-      $('solveNote').textContent = '同步失败：' + hint;
-      toast('同步失败：' + hint, 'bad');
+        ? t('请先开启 Tracking 再同步') : error.message;
+      $('solveNote').textContent = t('同步失败：{hint}', {hint: hint});
+      toast(t('同步失败：{hint}', {hint: hint}), 'bad');
     }
   }
 
   async function annotate() {
     if (!state.sharpcap || !state.sharpcap.available) {
-      toast('SharpCap 深空标注不可用', 'bad');
+      toast(t('SharpCap 深空标注不可用'), 'bad');
       return;
     }
     clearTimeout(state.annotationPoll);
     if (state.sharpcap.active === true) {
-      $('solveNote').textContent = '关闭标注中…';
+      $('solveNote').textContent = t('关闭标注中…');
       try {
         const result = await cmd('sharpcap.annotation.stop', {}, 15000);
         const status = (result && result.status) ? result.status : result;
         if (status) renderSharpcap(status);
-        $('solveNote').textContent = '深空标注已关闭';
-        toast('已关闭 SharpCap 深空标注', 'ok');
+        $('solveNote').textContent = t('深空标注已关闭');
+        toast(t('已关闭 SharpCap 深空标注'), 'ok');
       } catch (error) {
-        $('solveNote').textContent = '关闭标注失败：' + error.message;
-        toast('关闭标注失败：' + error.message, 'bad');
+        $('solveNote').textContent = t('关闭标注失败：{message}', {message: error.message});
+        toast(t('关闭标注失败：{message}', {message: error.message}), 'bad');
       }
       return;
     }
     // The provider mapping is captured at solve time.  After a sync the old
     // mapping is still relative to the pre-sync mount position, so refresh
     // the solve first; then SharpCap's annotation overlay has current data.
-    $('solveNote').textContent = '深空标注：刷新解析…';
+    $('solveNote').textContent = t('深空标注：刷新解析…');
     const solved = await runSolve();
     if (!solved) return;
-    $('solveNote').textContent = '打开深空标注…';
+    $('solveNote').textContent = t('打开深空标注…');
     try {
       const result = await cmd('sharpcap.annotation.start', {mode: 'nearby'}, 45000);
       const status = (result && result.status) ? result.status : result;
       if (status) renderSharpcap(status);
       toast(status && status.active === true
-        ? '已打开 SharpCap 深空标注窗口' : '已请求 SharpCap 深空标注', 'ok');
+        ? t('已打开 SharpCap 深空标注窗口') : t('已请求 SharpCap 深空标注'), 'ok');
       pollAnnotation();
     } catch (error) {
-      $('solveNote').textContent = '深空标注失败：' + error.message;
-      toast('深空标注失败：' + error.message, 'bad');
+      $('solveNote').textContent = t('深空标注失败：{message}', {message: error.message});
+      toast(t('深空标注失败：{message}', {message: error.message}), 'bad');
     }
   }
 
@@ -1792,15 +4022,15 @@
         const status = await cmd('sharpcap.annotation.status', {}, 10000);
         renderSharpcap(status);
         if (status.has_plate_solve_info) {
-          const windowNote = status.active === true ? ' · 标注已打开' : '';
-          $('solveNote').textContent = '已解析' + windowNote +
+          const windowNote = status.active === true ? t(' · 标注已打开') : '';
+          $('solveNote').textContent = t('已解析') + windowNote +
             (status.describe ? ' · ' + status.describe : '');
           return;
         }
         const failure = String(status.failure || '').toLowerCase();
         if (failure.includes('too far from mount position') &&
             Date.now() - started > 10000) {
-          $('solveNote').textContent = '深空标注：' + sharpcapFailureText(status);
+          $('solveNote').textContent = t('深空标注：{text}', {text: sharpcapFailureText(status)});
           return;
         }
       } catch (error) {
@@ -1809,44 +4039,112 @@
       if (Date.now() - started < 30000) {
         state.annotationPoll = setTimeout(tick, 1000);
       } else {
-        $('solveNote').textContent = '尚未返回解析结果';
+        $('solveNote').textContent = t('尚未返回解析结果');
       }
     };
     state.annotationPoll = setTimeout(tick, 700);
   }
 
+  function clearCatalogSelection() {
+    state.selectedTarget = null;
+    document.querySelectorAll('#catalogResults .result').forEach((button) => {
+      button.classList.remove('selected');
+      button.setAttribute('aria-pressed', 'false');
+    });
+    if (!state.gotoJob) $('targetInfo').textContent = '';
+    updateFeatureButtons();
+  }
+
+  function resetCatalogView() {
+    state.catalogTargets = [];
+    state.catalogShown = 0;
+    state.catalogVisibility = null;
+    $('catalogResults').classList.remove('direct-list');
+    $('catalogResults').innerHTML = '';
+    $('catalogMore').hidden = true;
+    renderCatalogVisibility(null);
+    updateFeatureButtons();
+  }
+
+  function summaryTargetText(target) {
+    const baseName = target.name || target.id || '';
+    const displayName = catalogTargetName(target);
+    const idPart = target.id && target.id !== baseName && target.id !== displayName ? ' · ' + target.id : '';
+    let text = displayName + idPart + ' · ' + (target.type || 'unknown') + ' · J2000 ' +
+      fmt(Number(target.ra_deg), 4) + '°, ' + fmt(Number(target.dec_deg), 4) + '°';
+    if (target.dynamic && target.position_time_utc) {
+      text += ' · ' + t('计算于 {time}', {time: target.position_time_utc});
+    }
+    return text;
+  }
+
   function selectTarget(target) {
+    if (target && targetAltitudeBlocked(target)) {
+      toast(t('目标低于高度角阈值，不能选中'), 'bad');
+      return;
+    }
     state.selectedTarget = target || null;
+    document.querySelectorAll('#catalogResults .result').forEach((button) => {
+      const index = Number(button.dataset.index);
+      const selected = Boolean(target) && state.catalogTargets[index] === target;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', selected ? 'true' : 'false');
+    });
     if (!target) {
       $('targetInfo').textContent = '';
     } else {
-      $('targetInfo').textContent = (target.name || target.id) + ' · ' +
-        (target.type || 'unknown') + ' · J2000 ' +
-        fmt(Number(target.ra_deg), 4) + '°, ' + fmt(Number(target.dec_deg), 4) + '°';
+      $('targetInfo').textContent = summaryTargetText(target);
     }
     updateFeatureButtons();
   }
 
   async function gotoSelectedTarget() {
     const target = state.selectedTarget;
-    if (!target || state.gotoJob) return;
-    const raHours = Number(target.ra_deg) / 15;
-    const dec = Number(target.dec_deg);
-    if (!finite(raHours) || !finite(dec)) {
-      toast('目标坐标不可用', 'bad');
+    if (!target || state.gotoJob || state.gotoStarting) return;
+    if (targetAltitudeBlocked(target)) {
+      toast(t('目标低于高度角阈值，不能选中'), 'bad');
       return;
     }
-    const label = (target.name || target.id) + ' · RA ' + fmt(raHours, 4) +
-      'h · Dec ' + fmt(dec, 3) + '°';
+    const initialRaHours = Number(target.ra_deg) / 15;
+    const initialDec = Number(target.dec_deg);
+    if (!finite(initialRaHours) || !finite(initialDec)) {
+      toast(t('目标坐标不可用'), 'bad');
+      return;
+    }
     const mountState = state.mount && state.mount.selected && state.mount.state;
     if (!mountState || !mountState.tracking) {
-      const message = '请先开启 Tracking 再 GoTo';
+      const message = t('请先开启 Tracking 再 GoTo');
       $('targetInfo').textContent = message;
       toast(message, 'warn');
       return;
     }
+    state.gotoStarting = true;
+    updateFeatureButtons();
     let job = null;
     try {
+      if (target.dynamic) {
+        let fresh = null;
+        try {
+          fresh = await cmdRetryRead('catalog.query', {id: target.id, kinds: ['solar-system'], limit: 1}, 2);
+        } catch (error) {
+          throw Object.assign(new Error(t('动态目标坐标刷新失败：{message}', {message: error.message || String(error)})),
+            {code: 'dynamic_refresh_failed'});
+        }
+        const current = ((fresh && fresh.targets) || []).find(item => item.id === target.id);
+        if (!current || !finite(Number(current.ra_deg)) || !finite(Number(current.dec_deg))) {
+          throw Object.assign(new Error(t('动态目标坐标刷新失败：{message}', {message: t('目标已不可用')})),
+            {code: 'dynamic_refresh_failed'});
+        }
+        Object.assign(target, {
+          ra_deg: current.ra_deg, dec_deg: current.dec_deg,
+          position_time_utc: current.position_time_utc || (fresh && fresh.position_time_utc)
+        });
+        $('targetInfo').textContent = summaryTargetText(target);
+      }
+      const raHours = Number(target.ra_deg) / 15;
+      const dec = Number(target.dec_deg);
+      const label = (target.name || target.id) + ' · RA ' + fmt(raHours, 4) +
+        'h · Dec ' + fmt(dec, 3) + '°';
       for (let attempt = 0; attempt < 3; attempt += 1) {
         try {
           job = await cmd('mount.goto', {ra_hours: raHours, dec_deg: dec,
@@ -1860,17 +4158,25 @@
           throw error;
         }
       }
-      if (!job) throw Object.assign(new Error('底座任务未启动'), {code: 'busy'});
+      if (!job) throw Object.assign(new Error(t('底座任务未启动')), {code: 'busy'});
+      state.gotoStarting = false;
       state.gotoJob = job;
       updateFeatureButtons();
-      $('targetInfo').textContent = 'GoTo ' + label + '：' + (job.state || 'running');
-      toast('GoTo 已启动', 'ok');
+      $('targetInfo').textContent = t('GoTo {label}：{state}', {label: label, state: job.state || 'running'});
+      toast(t('GoTo 已启动'), 'ok');
       pollGoto(job, label);
     } catch (error) {
+      state.gotoStarting = false;
+      updateFeatureButtons();
       const hint = error.code === 'tracking_required'
-        ? '请先开启 Tracking 再 GoTo' : error.message;
-      $('targetInfo').textContent = 'GoTo 失败：' + hint;
-      toast('GoTo 失败：' + hint, 'bad');
+        ? t('请先开启 Tracking 再 GoTo')
+        : error.code === 'below_horizon'
+          ? t('目标高度角低于安全限位，已拒绝 GoTo')
+          : error.code === 'site_unavailable'
+            ? t('无法读取底座站点位置或恒星时，已拒绝 GoTo')
+            : error.message;
+      $('targetInfo').textContent = t('GoTo 失败：{hint}', {hint: hint});
+      toast(t('GoTo 失败：{hint}', {hint: hint}), 'bad');
     }
   }
 
@@ -1886,12 +4192,12 @@
         const status = await cmd('mount.status', {job_id: jobId}, 15000);
         state.gotoJob = status;
         const stateText = status.state || 'running';
-        $('targetInfo').textContent = 'GoTo ' + label + '：' + stateText +
+        $('targetInfo').textContent = t('GoTo {label}：{state}', {label: label, state: stateText}) +
           (status.error ? ' · ' + status.error : '');
         if (['succeeded', 'failed', 'cancelled'].includes(stateText)) {
           state.gotoJob = null;
           updateFeatureButtons();
-          toast(stateText === 'succeeded' ? 'GoTo 完成' : 'GoTo ' + stateText,
+          toast(stateText === 'succeeded' ? t('GoTo 完成') : t('GoTo {state}', {state: stateText}),
                 stateText === 'succeeded' ? 'ok' : 'bad');
           refreshMountUntilSettled();
           return;
@@ -1899,7 +4205,7 @@
       } catch (error) {
         state.gotoJob = null;
         updateFeatureButtons();
-        toast('GoTo 状态读取失败：' + error.message, 'bad');
+        toast(t('GoTo 状态读取失败：{message}', {message: error.message}), 'bad');
         return;
       }
       setTimeout(tick, 1000);
@@ -1926,68 +4232,106 @@
     }
   }
 
+  function bindParamStepButton(id, name, direction) {
+    const button = $(id);
+    button.addEventListener('pointerdown', (event) => {
+      beginParamStepPress(name, direction, event);
+    });
+    for (const eventName of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      button.addEventListener(eventName, (event) => {
+        endParamStepPress(name, event, eventName === 'pointerup');
+      });
+    }
+    button.addEventListener('click', (event) => {
+      handleParamClick(name, direction, event);
+    });
+    button.addEventListener('contextmenu', (event) => event.preventDefault());
+  }
+
+  function bindParamRange(name) {
+    const isExposure = name === 'Exposure';
+    const {p} = paramParts(name);
+    const range = $(isExposure ? 'exposureRange' : 'gainRange');
+    const input = $(isExposure ? 'exposureInput' : 'gainInput');
+    const read = $(isExposure ? 'exposureRead' : 'gainRead');
+    const valueFromSlider = isExposure ? exposureFromSlider : gainFromSlider;
+    range.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      p.dragging = true;
+    });
+    range.addEventListener('input', () => {
+      state.editUntil[isExposure ? 'exposure' : 'gain'] = Date.now() + 1500;
+      const value = valueFromSlider();
+      p.preview = value;
+      syncParamUi(name);
+    });
+    range.addEventListener('pointerup', () => {
+      p.dragging = false;
+      syncParamUi(name);
+    });
+    range.addEventListener('pointercancel', () => {
+      p.dragging = false;
+      if (p.desired == null && !p.writing) p.preview = null;
+      syncParamUi(name);
+    });
+    range.addEventListener('change', () => {
+      p.dragging = false;
+      const value = valueFromSlider();
+      syncParamUi(name);
+      queueParamWrite(name, value);
+    });
+    input.addEventListener('input', () => {
+      state.editUntil[isExposure ? 'exposure' : 'gain'] = Date.now() + 1500;
+    });
+    input.addEventListener('change', isExposure ? applyExposureInput : applyGainInput);
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        if (isExposure) applyExposureInput();
+        else applyGainInput();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        finishParamEditor(name, false);
+      }
+    });
+    read.addEventListener('click', () => openParamEditor(name));
+  }
+
+  function applyExposureInput() {
+    finishParamEditor('Exposure', true);
+  }
+
+  function applyGainInput() {
+    finishParamEditor('Gain', true);
+  }
+
   function bindUi() {
     $('connectBtn').addEventListener('click', connect);
     $('tokenInput').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') connect();
     });
 
-    $('exposureRange').addEventListener('input', () => {
-      state.editUntil.exposure = Date.now() + 1500;
-      const value = exposureFromSlider();
-      $('exposureRead').textContent = fmtMs(value);
-      $('exposureInput').value = String(Number(value.toFixed(6)));
-    });
-    $('exposureRange').addEventListener('change', () => {
-      const value = exposureFromSlider();
-      $('exposureInput').value = String(Number(value.toFixed(6)));
-      applyControl('Exposure', value);
-    });
-    $('exposureInput').addEventListener('input', () => {
-      state.editUntil.exposure = Date.now() + 1500;
-    });
-    function applyExposureInput() {
-      const value = Number($('exposureInput').value);
-      if (!finite(value)) { toast('曝光必须是数字', 'bad'); return; }
-      applyControl('Exposure', quantize(value, state.exposureStep, state.exposureBounds[0], state.exposureBounds[1]));
-    }
-    $('exposureInput').addEventListener('change', applyExposureInput);
-    $('exposureInput').addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') { event.preventDefault(); applyExposureInput(); }
-    });
-
-    $('gainRange').addEventListener('input', () => {
-      state.editUntil.gain = Date.now() + 1500;
-      const value = gainFromSlider();
-      $('gainRead').textContent = fmt(value, 2);
-      $('gainInput').value = String(Number(value.toFixed(6)));
-    });
-    $('gainRange').addEventListener('change', () => {
-      const value = gainFromSlider();
-      $('gainInput').value = String(Number(value.toFixed(6)));
-      applyControl('Gain', value);
-    });
-    $('gainInput').addEventListener('input', () => {
-      state.editUntil.gain = Date.now() + 1500;
-    });
-    function applyGainInput() {
-      const value = Number($('gainInput').value);
-      if (!finite(value)) { toast('增益必须是数字', 'bad'); return; }
-      applyControl('Gain', quantize(value, state.gainStep, state.gainBounds[0], state.gainBounds[1]));
-    }
-    $('gainInput').addEventListener('change', applyGainInput);
-    $('gainInput').addEventListener('keydown', (event) => {
-      if (event.key === 'Enter') { event.preventDefault(); applyGainInput(); }
-    });
+    bindParamRange('Exposure');
+    bindParamRange('Gain');
+    bindParamStepButton('exposureMinus', 'Exposure', -1);
+    bindParamStepButton('exposurePlus', 'Exposure', 1);
+    bindParamStepButton('gainMinus', 'Gain', -1);
+    bindParamStepButton('gainPlus', 'Gain', 1);
 
     buildPresets($('exposurePresets'), [10, 50, 100, 250, 500, 1000, 2000, 5000],
-                  (value) => applyControl('Exposure', value));
+      (value) => {
+        if (state.params.Exposure.editing) finishParamEditor('Exposure', true);
+        queueParamWrite('Exposure', value);
+      });
     buildGainPresets($('gainPresets'), [0, 50, 100, 200, 300, 400, 600],
-                     (value) => applyControl('Gain', value));
+      (value) => {
+        if (state.params.Gain.editing) finishParamEditor('Gain', true);
+        queueParamWrite('Gain', value);
+      });
 
     $('binningApply').addEventListener('click', () => {
       const value = Number($('binningSelect').value);
-      if (!finite(value) || value <= 0) { toast('Binning 不可用', 'bad'); return; }
+      if (!finite(value) || value <= 0) { toast(t('Binning 不可用'), 'bad'); return; }
       applyControl('Binning', value);
     });
 
@@ -2011,15 +4355,56 @@
       button.addEventListener('pointerdown', (event) => {
         event.preventDefault();
         if (button.disabled) return;
-        button.setPointerCapture(event.pointerId);
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        if (event.isPrimary === false) return;
+        if (state.jogPointer) return;
+        if (state.jog || state.jogStarting) {
+          startJog(button.dataset.axis, Number(button.dataset.direction));
+          return;
+        }
+        state.jogPointer = {pointerId: event.pointerId, button};
+        try { button.setPointerCapture(event.pointerId); } catch (error) {}
+        button.classList.add('held');
         startJog(button.dataset.axis, Number(button.dataset.direction));
+      });
+      button.addEventListener('pointermove', (event) => {
+        const pointer = state.jogPointer;
+        if (!pointer || pointer.pointerId !== event.pointerId || pointer.button !== button) return;
+        const rect = button.getBoundingClientRect();
+        const slack = 8;
+        if (event.clientX < rect.left - slack || event.clientX > rect.right + slack ||
+            event.clientY < rect.top - slack || event.clientY > rect.bottom + slack) {
+          releaseJogPointer(event.pointerId);
+        }
       });
       for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         button.addEventListener(name, (event) => {
           event.preventDefault();
-          stopJog();
+          releaseJogPointer(event.pointerId);
         });
       }
+      button.addEventListener('keydown', (event) => {
+        const keyToken = jogKeyToken(event);
+        if (!keyToken || event.repeat || button.disabled) return;
+        if (state.jogPointer) return;
+        event.preventDefault();
+        if (state.jog || state.jogStarting) return;
+        state.jogPointer = {
+          pointerId: 'keyboard-' + (++state.jogKeyboardSeq),
+          source: 'keyboard',
+          key: keyToken,
+          button
+        };
+        button.classList.add('held');
+        startJog(button.dataset.axis, Number(button.dataset.direction));
+      });
+      button.addEventListener('keyup', (event) => {
+        const keyToken = jogKeyToken(event);
+        if (!keyToken) return;
+        releaseKeyboardJog(button, keyToken);
+      });
+      button.addEventListener('blur', () => releaseKeyboardJog(button, ''));
+      button.addEventListener('focusout', () => releaseKeyboardJog(button, ''));
       button.addEventListener('contextmenu', (event) => event.preventDefault());
     });
     $('trackingBtn').addEventListener('click', toggleTracking);
@@ -2029,32 +4414,109 @@
     $('themeBtn').addEventListener('click', () => {
       setTheme(document.documentElement.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
     });
+    for (const id of ['languageSelect', 'languageSelectApp']) {
+      const select = $(id);
+      if (!select) continue;
+      select.addEventListener('change', () => { changeLanguage(select.value); });
+    }
 
+    $('rateSelect').addEventListener('change', () => {
+      const select = $('rateSelect');
+      let full = '';
+      for (const rate of state.rates) {
+        if (String(rate.index) === select.value) { full = rate.label || ''; break; }
+      }
+      select.title = full;
+    });
     $('catalogSearchBtn').addEventListener('click', catalogSearch);
     $('catalogSearch').addEventListener('keydown', (event) => {
       if (event.key === 'Enter') catalogSearch();
     });
+    $('catalogSearch').addEventListener('input', () => {
+      state.catalogSeq += 1;
+      clearCatalogSelection();
+      resetCatalogView();
+    });
+    $('catalogKind').addEventListener('change', () => {
+      state.catalogSeq += 1;
+      clearCatalogSelection();
+      resetCatalogView();
+      syncCatalogKindUi();
+      if (isDirectListKind($('catalogKind').value)) catalogSearch();
+    });
+    $('catalogMore').addEventListener('click', appendCatalogResults);
     $('solveBtn').addEventListener('click', () => { runSolve(); });
     $('annotateBtn').addEventListener('click', () => { annotate(); });
     $('solveSyncBtn').addEventListener('click', () => { solveAndSync(); });
     $('gotoSelected').addEventListener('click', () => { gotoSelectedTarget(); });
+    $('livePreviewStart').addEventListener('click', () => { startLivePreview(); });
+    $('livePreviewStop').addEventListener('click', () => { stopLivePreview(true); });
+    $('livePreviewCard').addEventListener('toggle', () => {
+      if (!$('livePreviewCard').open) stopLivePreview(true);
+      else renderLivePreview();
+    });
 
+    window.addEventListener('keyup', (event) => {
+      const keyToken = jogKeyToken(event);
+      if (!keyToken) return;
+      releaseKeyboardJog(null, keyToken);
+    }, true);
     window.addEventListener('blur', () => { stopMotion(false).catch(() => {}); });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) stopMotion(false).catch(() => {});
+      if (document.hidden) {
+        stopLivePreviewBeacon();
+        stopMotion(false).catch(() => {});
+      }
     });
     window.addEventListener('pagehide', () => {
       stopGotoBeacon();
+      stopLivePreviewBeacon();
       stopMotion(false).catch(() => {});
     });
     window.addEventListener('offline', () => {
+      const moving = Boolean(state.jog || state.jogStarting || state.gotoJob || state.jogPointer);
+      setPill('connPill', t('网络断开'), 'bad');
       stopGotoBeacon();
+      stopLivePreviewBeacon();
       stopMotion(false).catch(() => {});
-      toast('网络断开，已停止移动', 'bad');
+      toast(moving ? t('网络断开，停止未确认，请检查底座') : t('网络断开，请检查连接'), 'bad');
+    });
+    window.addEventListener('online', () => {
+      if (state.connected) setPill('connPill', t('已连接'), 'ok');
     });
   }
 
+  async function changeLanguage(language) {
+    const next = normalizeLanguage(language);
+    if (next !== uiLanguage) applyLanguage(next);
+    try {
+      await fetch('/api/ui-language', {
+        method: 'POST', cache: 'no-store',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({language: next})
+      });
+    } catch (error) {}
+  }
+
+  let languagePollBusy = false;
+  async function checkUiLanguage() {
+    if (languagePollBusy || document.hidden) return;
+    languagePollBusy = true;
+    try {
+      const response = await fetch('/api/ui-language', {cache: 'no-store'});
+      if (!response.ok) return;
+      const data = await response.json();
+      const next = normalizeLanguage(data && data.language);
+      if (next !== uiLanguage) applyLanguage(next);
+    } catch (error) {
+    } finally {
+      languagePollBusy = false;
+    }
+  }
+
   bindUi();
+  applyLanguage(uiLanguage, {refresh: false});
+  setInterval(checkUiLanguage, 2000);
 })();
 </script>
 </body>

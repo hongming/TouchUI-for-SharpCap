@@ -75,49 +75,6 @@ class SharpCapFeatureController(object):
                 pass
         return status
 
-    def inspect(self, params):
-        """Read-only introspection used to find SharpCap's annotation display switch."""
-        self._validate(params, ())
-
-        def members(obj):
-            rows = []
-            if obj is None:
-                return rows
-            for name in dir(obj):
-                if name.startswith('_'):
-                    continue
-                row = {'name': name}
-                try:
-                    value = getattr(obj, name)
-                    row['callable'] = callable(value)
-                    row['type'] = type(value).__name__
-                    if not callable(value) and isinstance(value, (bool, int, float, str)):
-                        text = str(value)
-                        row['value'] = text[:160]
-                except Exception as error:
-                    row['error'] = str(error)[:160]
-                rows.append(row)
-            return rows
-
-        def read():
-            annotation = getattr(self.application, 'DeepSkyAnnotation', None)
-            settings = getattr(self.application, 'Settings', None)
-            annotation_rows = members(annotation)
-            settings_rows = [row for row in members(settings)
-                             if any(key in row.get('name', '').lower()
-                                    for key in ('annot', 'deep', 'show', 'visible', 'display'))]
-            app_rows = [row for row in members(self.application)
-                        if any(key in row.get('name', '').lower()
-                               for key in ('annot', 'deep', 'sky'))]
-            return {
-                'annotation_type': str(type(annotation)) if annotation is not None else None,
-                'annotation_members': annotation_rows,
-                'settings_type': str(type(settings)) if settings is not None else None,
-                'settings_members': settings_rows,
-                'application_members': app_rows,
-            }
-        return self.invoke(read)
-
     def status(self, params):
         self._validate(params, ())
         def read():

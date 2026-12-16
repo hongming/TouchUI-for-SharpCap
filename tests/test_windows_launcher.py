@@ -3,6 +3,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 
 from scripts import windows_launcher as launcher
@@ -14,7 +15,7 @@ def make_root(build='test-build'):
     directory = tempfile.TemporaryDirectory()
     root = Path(directory.name)
     (root / 'bridge').mkdir()
-    (root / 'bridge' / 'gateway.py').write_text(
+    (root / 'bridge' / 'gateway_control.py').write_text(
         "GATEWAY_BUILD = '%s'\n" % build, encoding='utf-8')
     return directory, root
 
@@ -59,12 +60,14 @@ class BackendTests(unittest.TestCase):
             health_getter=self.health_getter,
             bridge_probe_fn=lambda token, host, port: {
                 'reachable': True, 'ping_ok': True, 'protocol': '0.2',
-                'backend': 'fake', 'error': None},
+                'backend': 'fake',
+                'adapter_commands': ['sharpcap.annotation.status'],
+                'error': None},
             process_finder=lambda names: [{'pid': 20828, 'name': 'sharpcap.exe',
                                            'create_time': 1.0}],
             process_lookup=lambda pid: {'pid': pid, 'create_time': 10.0,
                                         'cmdline': ['python', '-m',
-                                                    'bridge.gateway',
+                                                    'bridge.gateway_control',
                                                     '--port', '8080'],
                                         'name': 'python.exe'},
             listener_lookup=lambda port: 4321,
@@ -80,7 +83,10 @@ class BackendTests(unittest.TestCase):
             return {'json': None, 'error': 'refused', 'connected': False}
         if self.health_override is not None:
             return self.health_override
-        return {'json': {'gateway': 'up', 'build': 'test-build'},
+        return {'json': {'gateway': 'up', 'build': 'test-build',
+                         'features': ['control-panel', 'control-only'],
+                         'edition': 'control',
+                         'capabilities': {'control': True, 'observing': False}},
                 'error': None, 'connected': True}
 
     def spawn(self, *args, **kwargs):
@@ -147,7 +153,7 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(len(self.spawn_calls), 1)
         command = self.spawn_calls[0][0][0]
         joined = ' '.join(command)
-        self.assertIn('bridge.gateway', joined)
+        self.assertIn('bridge.gateway_control', joined)
         self.assertIn('--port 8080', joined)
         self.assertNotIn(TOKEN, joined)
 
@@ -210,13 +216,105 @@ class BackendTests(unittest.TestCase):
     def test_shutdown_notice_owned_child(self):
         backend = self.backend()
         backend.start_gateway()
-        self.assertIn('继续运行', backend.shutdown_notice())
+        self.assertIn('自动停止', backend.shutdown_notice())
+
+    def test_start_all_with_manual_sharpcap_without_bridge_does_not_touch_or_duplicate(self):
+        exe, script = self.make_sharpcap_files()
+        calls = []
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            process_finder=lambda names: [{'pid': 555, 'name': 'sharpcap.exe',
+                                           'create_time': 1.0}],
+            bridge_probe_fn=lambda *args: {
+                'reachable': True, 'ping_ok': False, 'error': 'bad_token'},
+            spawn_factory=lambda *a, **k: calls.append((a, k)))
+        result = backend.start_all(timeout=1)
+        self.assertFalse(result['ok'])
+        self.assertEqual(result['action'], 'sharpcap_already_running_no_bridge')
+        self.assertIn('Run Script', result['message'])
+        self.assertEqual(calls, [])
+        self.assertTrue(backend.probe()['sharpcap']['running'])
+
+    def test_start_all_with_manual_sharpcap_and_bridge_reuses_without_second_sharpcap(self):
+        exe, script = self.make_sharpcap_files()
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            process_finder=lambda names: [{'pid': 555, 'name': 'sharpcap.exe',
+                                           'create_time': 1.0}],
+            spawn_factory=self.spawn)
+        result = backend.start_all(timeout=1)
+        self.assertTrue(result['ok'], result)
+        self.assertEqual(result['action'], 'ready')
+        self.assertEqual(result['sharpcap']['action'], 'reused')
+        self.assertEqual(result['gateway']['action'], 'started')
+        self.assertEqual(len(self.spawn_calls), 1)
+        command = self.spawn_calls[0][0][0]
+        self.assertIn('bridge.gateway_control', ' '.join(command))
+        self.assertNotIn('/runscript', ' '.join(command))
+
+    def test_public_profile_checks_capability_and_omits_preview_flag(self):
+        (self.root / 'bridge' / 'gateway_control.py').write_text(
+            "GATEWAY_BUILD = 'test-build'\n", encoding='utf-8')
+        self.net['open'] = True
+        self.health_override = {
+            'json': {'gateway': 'up', 'build': 'test-build',
+                     'features': ['control-panel', 'control-only'],
+                     'edition': 'control',
+                     'capabilities': {'control': True, 'observing': False}},
+            'error': None, 'connected': True}
+        backend = launcher.LauncherBackend(
+            root=self.root, host='127.0.0.1', port=8080, bridge_port=8765,
+            token=TOKEN, health_getter=self.health_getter,
+            expected_edition='control', capabilities={'observing': False},
+            gateway_module='bridge.gateway_control',
+            gateway_source='bridge/gateway_control.py',
+            include_preview_fps=False,
+            tcp_probe=lambda host, port, timeout=0: self.net['open'],
+            process_finder=lambda names: [{'pid': 20828, 'name': 'sharpcap.exe'}],
+            process_lookup=lambda pid: None, listener_lookup=lambda port: 4321,
+            spawn_factory=self.spawn, sleep=lambda seconds: None,
+            bridge_probe_fn=lambda token, host, port: {
+                'reachable': True, 'ping_ok': True, 'protocol': '0.2',
+                'backend': 'fake',
+                'adapter_commands': ['sharpcap.annotation.status'],
+                'error': None})
+        command = ' '.join(backend.gateway_command())
+        self.assertIn('bridge.gateway_control', command)
+        self.assertNotIn('--preview-fps', command)
+        probe = backend.probe()
+        self.assertTrue(probe['gateway']['capability_matches'])
+        self.assertTrue(probe['bridge']['capability_matches'])
+        self.assertEqual(launcher.derive_launcher_view(probe)['state'], 'ready')
+        self.assertEqual(backend.start_gateway()['action'], 'reused')
+        self.health_override = {
+            'json': {'gateway': 'up', 'build': 'test-build',
+                     'features': ['observing-panel', 'control-panel'],
+                     'edition': 'internal',
+                     'capabilities': {'control': True, 'observing': True}},
+            'error': None, 'connected': True}
+        probe = backend.probe()
+        self.assertFalse(probe['gateway']['capability_matches'])
+        self.assertEqual(launcher.derive_launcher_view(probe)['state'],
+                         'capability_mismatch')
+        conflict = backend.start_gateway()
+        self.assertFalse(conflict['ok'])
+        self.assertEqual(conflict['action'], 'capability_conflict')
+        self.assertEqual(self.spawn_calls, [])
+        self.assertEqual(self.process.terminated, 0)
 
     def test_gateway_command_has_no_token(self):
         joined = ' '.join(self.backend().gateway_command())
         self.assertNotIn(TOKEN, joined)
         self.assertIn('--host 127.0.0.1', joined)
-        self.assertIn('--preview-fps 12', joined)
+        self.assertNotIn('--preview-fps', joined)
+
+    def test_gateway_command_prefers_bundled_runtime(self):
+        backend = self.backend()
+        self.assertEqual(backend.gateway_command()[0], launcher.sys.executable)
+        runtime_python = self.root / 'runtime' / 'python' / 'pythonw.exe'
+        runtime_python.parent.mkdir(parents=True)
+        runtime_python.write_bytes(b'MZ')
+        self.assertEqual(backend.gateway_command()[0], str(runtime_python))
 
     def test_ui_uses_worker_thread_and_main_thread_pump(self):
         text = Path(launcher.__file__).read_text(encoding='utf-8')
@@ -234,7 +332,14 @@ class BackendTests(unittest.TestCase):
 
     def test_ui_offers_control_and_observing_pages(self):
         text = Path(launcher.__file__).read_text(encoding='utf-8')
-        self.assertIn("text='打开控制页'", text)
+        view = launcher.derive_launcher_view({
+            'sharpcap': {'running': True, 'processes': []},
+            'bridge': {'ping_ok': True, 'reachable': True},
+            'gateway': {'health_ok': True, 'build_matches': True, 'owned': False},
+            'token_available': True})
+        self.assertEqual(view['button_key'], '打开控制台')
+        self.assertEqual(view['action'], 'open_page')
+        self.assertIn("'打开控制台'", text)
         self.assertIn("text='打开观测页'", text)
 
     def test_ui_offers_hidden_short_code_controls(self):
@@ -246,7 +351,14 @@ class BackendTests(unittest.TestCase):
 
     def test_ui_offers_one_click_start(self):
         text = Path(launcher.__file__).read_text(encoding='utf-8')
-        self.assertIn("text='一键启动'", text)
+        view = launcher.derive_launcher_view({
+            'sharpcap': {'running': False, 'processes': []},
+            'bridge': {'ping_ok': False, 'reachable': False},
+            'gateway': {'health_ok': False, 'occupied_by_other': False},
+            'token_available': True})
+        self.assertEqual(view['button_key'], '一键启动')
+        self.assertEqual(view['action'], 'start_all')
+        self.assertIn("'一键启动'", text)
         self.assertIn("--start-all", text)
         cmd = Path(launcher.__file__).with_name('windows_one_click.cmd').read_text(
             encoding='utf-8')
@@ -396,6 +508,507 @@ class BackendTests(unittest.TestCase):
         self.assertFalse(result['ok'])
         self.assertEqual(result['action'], 'token_unavailable')
         self.assertEqual(calls, [])
+
+
+
+def make_snapshot(sharpcap=False, bridge=False, gateway=False, build_matches=True,
+                  occupied=False, token=True, owned=False, build='test-build'):
+    return {
+        'sharpcap': {'running': bool(sharpcap),
+                     'processes': [{'pid': 2222, 'name': 'sharpcap.exe'}] if sharpcap else []},
+        'bridge': {'ping_ok': bool(bridge), 'reachable': bool(bridge),
+                   'protocol': '0.2' if bridge else None, 'error': None if bridge else 'refused'},
+        'gateway': {'health_ok': bool(gateway), 'build_matches': bool(build_matches),
+                    'build': build if gateway else None, 'expected_build': 'test-build',
+                    'occupied_by_other': bool(occupied), 'owned': bool(owned),
+                    'pid': 4321 if gateway else None, 'port_occupied': bool(occupied or gateway)},
+        'token_available': bool(token),
+    }
+
+
+class PrimaryViewTests(unittest.TestCase):
+    def test_busy_and_initial_states_are_non_interactive(self):
+        busy = launcher.derive_launcher_view(make_snapshot(), busy=True, busy_kind='start_all')
+        self.assertEqual(busy['state'], 'busy')
+        self.assertFalse(busy['enabled'])
+        self.assertEqual(busy['action'], 'none')
+        self.assertEqual(busy['button_key'], '启动中…')
+        initial = launcher.derive_launcher_view(None)
+        self.assertEqual(initial['state'], 'checking')
+        self.assertFalse(initial['enabled'])
+        self.assertEqual(initial['button_key'], '检查中…')
+
+    def test_idle_ready_gateway_and_sharpcap_states(self):
+        idle = launcher.derive_launcher_view(make_snapshot())
+        self.assertEqual((idle['action'], idle['button_key'], idle['enabled']),
+                         ('start_all', '一键启动', True))
+
+        no_bridge = launcher.derive_launcher_view(make_snapshot(sharpcap=True))
+        self.assertEqual((no_bridge['action'], no_bridge['button_key']),
+                         ('show_guidance', '查看处理方法'))
+        self.assertTrue(no_bridge['abnormal'])
+
+        gateway_down = launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True))
+        self.assertEqual((gateway_down['action'], gateway_down['button_key']),
+                         ('start_gateway', '启动控制服务'))
+
+        ready = launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True, gateway=True))
+        self.assertEqual((ready['state'], ready['action'], ready['button_key']),
+                         ('ready', 'open_page', '打开控制台'))
+
+    def test_error_guidance_priorities_do_not_start_or_stop_external_services(self):
+        occupied = launcher.derive_launcher_view(make_snapshot(occupied=True))
+        self.assertEqual((occupied['state'], occupied['action'], occupied['button_key']),
+                         ('port_occupied', 'show_guidance', '查看处理方法'))
+        self.assertTrue(occupied['abnormal'])
+
+        mismatch = launcher.derive_launcher_view(
+            make_snapshot(sharpcap=True, bridge=True, gateway=True, build_matches=False))
+        self.assertEqual(mismatch['state'], 'version_mismatch')
+        self.assertEqual(mismatch['action'], 'show_guidance')
+        self.assertEqual(mismatch['note_vars']['expected'], 'test-build')
+
+        capability = launcher.derive_launcher_view({
+            'sharpcap': {'running': True, 'processes': []},
+            'bridge': {'ping_ok': True, 'reachable': True,
+                       'capability_matches': True},
+            'gateway': {'health_ok': True, 'build_matches': True,
+                        'capability_matches': False, 'owned': False},
+            'token_available': True})
+        self.assertEqual(capability['state'], 'capability_mismatch')
+        self.assertEqual(capability['action'], 'show_guidance')
+        self.assertTrue(capability['abnormal'])
+        bridge_capability = launcher.derive_launcher_view({
+            'sharpcap': {'running': True, 'processes': []},
+            'bridge': {'ping_ok': True, 'reachable': True,
+                       'capability_matches': False},
+            'gateway': {'health_ok': True, 'build_matches': True,
+                        'capability_matches': True, 'owned': False},
+            'token_available': True})
+        self.assertEqual(bridge_capability['state'], 'capability_mismatch')
+        credentials = launcher.derive_launcher_view(make_snapshot(token=False))
+        self.assertEqual(credentials['state'], 'credentials_unavailable')
+        self.assertEqual(credentials['action'], 'show_guidance')
+
+    def test_all_view_keys_have_translations(self):
+        from scripts import launcher_i18n as li
+        views = [
+            launcher.derive_launcher_view(None),
+            launcher.derive_launcher_view(None, busy=True, busy_kind='probe'),
+            launcher.derive_launcher_view(None, busy=True, busy_kind='start_all'),
+            launcher.derive_launcher_view(None, busy=True, busy_kind='start_gateway'),
+            launcher.derive_launcher_view(None, busy=True, busy_kind='stop'),
+            launcher.derive_launcher_view(make_snapshot()),
+            launcher.derive_launcher_view(make_snapshot(sharpcap=True)),
+            launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True)),
+            launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True, gateway=True)),
+            launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True, gateway=True,
+                                                        build_matches=False)),
+            launcher.derive_launcher_view(make_snapshot(occupied=True)),
+            launcher.derive_launcher_view(make_snapshot(token=False)),
+        ]
+        for action in ('sharpcap_spawn_failed', 'gateway_timeout', 'gateway_exited',
+                       'exception', 'other'):
+            views.append(launcher.derive_launcher_view(
+                None, last_failure={'action': action, 'retry_action': 'start_all'}))
+        for view in views:
+            for field in ('status_key', 'button_key', 'note_key'):
+                key = view.get(field)
+                if key:
+                    self.assertIn(key, li.EN, field)
+                    self.assertIn(key, li.TW, field)
+
+    def test_retryable_failures_stay_visible_and_retry_same_action(self):
+        for action, retry_action in (('sharpcap_spawn_failed', 'start_all'),
+                                     ('gateway_timeout', 'start_gateway'),
+                                     ('exception', 'refresh')):
+            result = {'ok': False, 'action': action, 'message': 'detail'}
+            self.assertTrue(launcher.failure_is_retryable(result))
+            view = launcher.derive_launcher_view(
+                make_snapshot(sharpcap=True, bridge=True, gateway=True),
+                last_failure={'action': action, 'retry_action': retry_action})
+            self.assertEqual(view['state'], 'failure')
+            self.assertEqual(view['button_key'], '重试')
+            self.assertEqual(view['action'], retry_action)
+            self.assertTrue(view['enabled'])
+            self.assertTrue(view['abnormal'])
+        for action in ('gateway_refused', 'token_unavailable',
+                       'sharpcap_already_running_no_bridge'):
+            self.assertFalse(launcher.failure_is_retryable({'ok': False, 'action': action}))
+
+
+class FakeLauncherBackend(object):
+    def __init__(self, root, snapshot=None, capabilities=None, token=TOKEN):
+        self.language = 'zh-CN'
+        self.token = token
+        self.root = Path(root)
+        self.host = '127.0.0.1'
+        self.port = 8080
+        self.expected_build = 'test-build'
+        self.sharpcap_script = self.root / 'scripts' / 'sharpcap_start.py'
+        self.capabilities = {'observing': True} if capabilities is None else dict(capabilities)
+        self.snapshot = snapshot or make_snapshot()
+        self.calls = []
+        self.start_all_result = {'ok': True, 'action': 'ready', 'message': 'started'}
+        self.start_gateway_result = {'ok': True, 'action': 'started', 'message': 'gateway started'}
+        self.stop_result = {'ok': True, 'action': 'stopped', 'message': 'stopped'}
+
+    def probe(self):
+        self.calls.append('probe')
+        return json.loads(json.dumps(self.snapshot))
+
+    def start_all(self):
+        self.calls.append('start_all')
+        return dict(self.start_all_result)
+
+    def start_gateway(self):
+        self.calls.append('start_gateway')
+        return dict(self.start_gateway_result)
+
+    def stop_owned_gateway(self):
+        self.calls.append('stop_owned_gateway')
+        return dict(self.stop_result)
+
+    def page_url(self):
+        return 'http://127.0.0.1:8080/control'
+
+    def observing_page_url(self):
+        return 'http://127.0.0.1:8080/observing'
+
+    def shutdown_notice(self, snapshot=None):
+        return 'notice'
+
+
+class LauncherUiTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import tkinter as tk
+        try:
+            cls._tk_root = tk.Tk()
+        except Exception as error:
+            raise unittest.SkipTest('Tk unavailable: %s' % error)
+        cls._tk_root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        try:
+            cls._tk_root.destroy()
+        except Exception:
+            pass
+
+    def setUp(self):
+        self.root = self._tk_root
+        self.temp = tempfile.TemporaryDirectory()
+        self.load_patch = mock.patch.object(
+            launcher, 'load_ui_language', return_value='zh-CN')
+        self.save_patch = mock.patch.object(
+            launcher, 'save_ui_language')
+        self.load_patch.start()
+        self.save_patch.start()
+        self.apps = []
+
+    def tearDown(self):
+        for app in self.apps:
+            try:
+                app.closed = True
+                app._cancel_callbacks()
+            except Exception:
+                pass
+        try:
+            for widget in self.root.winfo_children():
+                widget.destroy()
+            self.root.unbind_all('<MouseWheel>')
+        except Exception:
+            pass
+        self.apps.clear()
+        self.load_patch.stop()
+        self.save_patch.stop()
+        self.temp.cleanup()
+
+
+    def new_app(self, snapshot=None, capabilities=None, token=TOKEN):
+        backend = FakeLauncherBackend(self.temp.name, snapshot, capabilities, token)
+        app = launcher.LauncherApp(self.root, backend)
+        app.smoke = True
+        self.apps.append(app)
+        self.wait_idle(app)
+        return app, backend
+
+    def wait_idle(self, app, timeout=3.0):
+        import time
+        end = time.time() + timeout
+        while time.time() < end:
+            self.root.update()
+            if not app.busy:
+                self.root.update()
+                return
+            time.sleep(0.01)
+        self.fail('launcher did not become idle')
+
+    def wait_for(self, predicate, timeout=3.0):
+        import time
+        end = time.time() + timeout
+        while time.time() < end:
+            self.root.update()
+            if predicate():
+                return True
+            time.sleep(0.01)
+        return False
+
+    def test_default_window_shows_primary_pin_and_collapsed_sections(self):
+        app, _ = self.new_app()
+        self.assertEqual(app.primary_button.cget('text'), '一键启动')
+        self.assertEqual(str(app.primary_button.cget('state')), 'normal')
+        self.assertIn('未启动', app.status_label.cget('text'))
+        self.assertTrue(app.note.cget('text'))
+        for name in ('status', 'advanced', 'log'):
+            self.assertFalse(app._section_expanded[name])
+            self.assertEqual(app.section_contents[name].winfo_manager(), '')
+        self.assertEqual(app.pin_label.cget('text'), '••••••')
+        self.assertNotEqual(str(app.stop_button.cget('state')), 'normal')
+
+    def test_sections_toggle_and_logs_stay_collapsed_on_refresh(self):
+        app, _ = self.new_app()
+        app.section_headers['log'].invoke()
+        self.root.update_idletasks()
+        self.assertTrue(app._section_expanded['log'])
+        self.assertEqual(app.section_contents['log'].winfo_manager(), 'pack')
+        app.section_headers['log'].invoke()
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        self.assertFalse(app._section_expanded['log'])
+        for text in [w.cget('text') for w in app.root.winfo_children()
+                     if hasattr(w, 'cget') and 'text' in w.keys()]:
+            self.assertNotIn('打开日志目录', text)
+
+    def test_accordion_content_stays_under_its_header_and_window_size_is_stable(self):
+        app, _ = self.new_app()
+        self.root.update_idletasks()
+        geometry_before = self.root.geometry()
+        for name in ('log', 'advanced', 'status'):
+            app.section_headers[name].invoke()
+        self.root.update_idletasks()
+        self.assertEqual(self.root.geometry(), geometry_before)
+        self.assertEqual(app.folds_frame.pack_slaves(),
+                         [app.section_wraps[name] for name in ('status', 'advanced', 'log')])
+        for name in ('status', 'advanced', 'log'):
+            self.assertEqual(app.section_wraps[name].pack_slaves(),
+                             [app.section_headers[name], app.section_contents[name]])
+
+    def test_ready_primary_action_opens_control_console(self):
+        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=True, gateway=True))
+        self.assertEqual(app.primary_button.cget('text'), '打开控制台')
+        self.assertIn('系统已就绪', app.status_label.cget('text'))
+        with mock.patch.object(launcher.webbrowser, 'open') as opened:
+            app.primary_button.invoke()
+        opened.assert_called_once_with('http://127.0.0.1:8080/control')
+        self.assertIn('probe', backend.calls)
+
+    def test_start_all_auto_opens_once_and_duplicate_callbacks_do_not_reopen(self):
+        app, backend = self.new_app(make_snapshot())
+        ready = make_snapshot(sharpcap=True, bridge=True, gateway=True)
+        backend.start_all = lambda: (backend.calls.append('start_all'), dict(backend.start_all_result))[1]
+        with mock.patch.object(launcher.webbrowser, 'open') as opened:
+            app.primary_button.invoke()
+            self.assertTrue(self.wait_for(lambda: not app.busy and 'start_all' in backend.calls))
+            app._on_start_all(dict(backend.start_all_result))
+            self.wait_idle(app)
+            app.set_language('en', persist=False)
+            app.refresh()
+            self.wait_idle(app)
+        self.assertEqual(opened.call_count, 1)
+        opened.assert_called_once_with('http://127.0.0.1:8080/control')
+        self.assertIn('probe', backend.calls)
+
+    def test_guidance_auto_expands_status_once_and_respects_manual_collapse(self):
+        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=False))
+        self.assertEqual(app.primary_button.cget('text'), '查看处理方法')
+        self.assertTrue(app._section_expanded['status'])
+        self.assertIn('Scripting → Run Script', app.note.cget('text'))
+        app.section_headers['status'].invoke()
+        self.assertFalse(app._section_expanded['status'])
+        backend.snapshot = make_snapshot(sharpcap=True, bridge=False)
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        self.assertFalse(app._section_expanded['status'])
+
+    def test_stop_gateway_requires_ownership_and_distinguishes_mount_stop(self):
+        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=True, gateway=True))
+        self.assertNotEqual(str(app.stop_button.cget('state')), 'normal')
+        app.stop_gateway()
+        self.assertNotIn('stop_owned_gateway', backend.calls)
+        self.assertIn('底座停止请在控制页操作', app.stop_hint.cget('text'))
+
+        backend.snapshot = make_snapshot(sharpcap=True, bridge=True, gateway=True, owned=True)
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        self.assertEqual(str(app.stop_button.cget('state')), 'normal')
+        app.stop_gateway()
+        self.assertTrue(self.wait_for(lambda: 'stop_owned_gateway' in backend.calls))
+        self.wait_idle(app)
+
+    def test_observing_entry_is_present_with_capability(self):
+        app, _ = self.new_app(capabilities={'observing': True})
+        self.assertIsNotNone(app.observing_button)
+        self.assertEqual(app.observing_button.cget('text'), '打开观测页')
+
+    def test_observing_entry_is_absent_without_capability(self):
+        app, _ = self.new_app(capabilities={'observing': False})
+        self.assertIsNone(app.observing_button)
+        def texts(widget):
+            result = []
+            try:
+                value = widget.cget('text')
+                if value:
+                    result.append(str(value))
+            except Exception:
+                pass
+            for child in widget.winfo_children():
+                result.extend(texts(child))
+            return result
+        self.assertFalse(any('打开观测页' in value or 'Observing' in value
+                             for value in texts(self.root)))
+
+    def test_language_switch_keeps_busy_snapshot_and_fold_state(self):
+        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=True, gateway=True))
+        app.section_headers['status'].invoke()
+        app.set_busy(True, kind='start_gateway')
+        snapshot_before = app.snapshot
+        app.set_language('en', persist=False)
+        self.assertTrue(app.busy)
+        self.assertIs(app.snapshot, snapshot_before)
+        self.assertTrue(app._section_expanded['status'])
+        self.assertEqual(app.primary_button.cget('text'), 'Starting…')
+        self.assertEqual(str(app.primary_button.cget('state')), 'disabled')
+        self.assertIn('Starting', app.status_label.cget('text'))
+        self.assertIn('Run status', app.section_headers['status'].cget('text'))
+        app.set_language('zh-TW', persist=False)
+        self.assertIn('啟動中', app.primary_button.cget('text'))
+        self.assertIn('執行狀態', app.section_headers['status'].cget('text'))
+        app.set_busy(False)
+        self.assertEqual(app.primary_button.cget('text'), '開啟控制台')
+
+    def test_short_code_masking_copy_feedback_and_no_secret_in_log(self):
+        app, _ = self.new_app()
+        from bridge.config import short_code
+        code = short_code(TOKEN)
+        self.assertEqual(app.pin_label.cget('text'), '••••••')
+        app.pin_visible.set(True)
+        app.render_pin()
+        self.assertEqual(app.pin_label.cget('text'), code)
+        app.copy_short_code()
+        self.assertEqual(app.pin_feedback.cget('text'), '已复制')
+        log_text = '\n'.join(app._log_text(entry) for entry in app._log_entries)
+        self.assertIn('已复制', log_text)
+        self.assertNotIn(TOKEN, log_text)
+        self.assertNotIn(code, log_text)
+        self.assertNotIn(code, app.pin_feedback.cget('text'))
+
+    def test_start_failure_shows_retry_and_keeps_detail_in_log(self):
+        app, backend = self.new_app(make_snapshot())
+        backend.start_all_result = {'ok': False, 'action': 'sharpcap_timeout',
+                                    'message': 'timeout detail for log'}
+        app.primary_button.invoke()
+        self.assertTrue(self.wait_for(lambda: app.last_failure is not None and not app.busy))
+        self.wait_idle(app)
+        self.assertEqual(app.primary_button.cget('text'), '重试')
+        self.assertEqual(str(app.primary_button.cget('state')), 'normal')
+        self.assertIn('启动超时', app.note.cget('text'))
+        self.assertTrue(any('timeout detail for log' in app._log_text(entry)
+                            for entry in app._log_entries))
+        count = backend.calls.count('start_all')
+        app.primary_button.invoke()
+        self.assertTrue(self.wait_for(lambda: backend.calls.count('start_all') > count))
+        self.wait_idle(app)
+
+    def test_duplicate_clicks_blocked_while_busy_and_slow_probe_keeps_ui_responsive(self):
+        import threading
+        import time
+        started = threading.Event()
+        release = threading.Event()
+        app_holder = {}
+        class SlowBackend(FakeLauncherBackend):
+            def probe(inner):
+                if not started.is_set():
+                    started.set()
+                    release.wait(2.0)
+                return FakeLauncherBackend.probe(inner)
+        backend = SlowBackend(self.temp.name)
+        app = launcher.LauncherApp(self.root, backend)
+        app.smoke = True
+        self.apps.append(app)
+        self.assertTrue(started.wait(1.0))
+        ticked = []
+        self.root.after(50, lambda: ticked.append(True))
+        end = time.time() + 1.0
+        while time.time() < end and not ticked:
+            self.root.update()
+            time.sleep(0.01)
+        self.assertTrue(ticked, 'Tk timer did not fire while probe was blocked')
+        app.start_all()
+        self.assertEqual(backend.calls.count('start_all'), 0)
+        release.set()
+        self.wait_idle(app)
+        backend.start_all_result = {'ok': True, 'action': 'ready', 'message': 'ok'}
+        app2, backend2 = self.new_app(make_snapshot())
+        with mock.patch.object(launcher.webbrowser, 'open'):
+            app2.start_all()
+            app2.start_all()
+        self.wait_idle(app2)
+        self.assertEqual(backend2.calls.count('start_all'), 1)
+
+    def test_closing_uses_shutdown_notice_without_touching_processes(self):
+        app, backend = self.new_app(make_snapshot())
+        with mock.patch.object(app.root, 'destroy') as destroyed:
+            app.on_close()
+        destroyed.assert_called_once()
+        self.assertTrue(app.closed)
+        self.assertNotIn('stop_owned_gateway', backend.calls)
+        self.assertTrue(any('notice' in app._log_text(entry)
+                            for entry in app._log_entries))
+
+    def test_closing_stops_launcher_owned_gateway_before_destroy(self):
+        app, backend = self.new_app(
+            make_snapshot(sharpcap=True, bridge=True, gateway=True, owned=True))
+        with mock.patch.object(app.root, 'destroy') as destroyed:
+            app.on_close()
+        self.assertIn('stop_owned_gateway', backend.calls)
+        destroyed.assert_called_once()
+        self.assertTrue(app.closed)
+        log_text = '\n'.join(app._log_text(entry) for entry in app._log_entries)
+        self.assertIn('stopped', log_text)
+        self.assertNotIn('notice', log_text)
+
+    def test_closing_does_not_stop_external_or_reused_gateway(self):
+        app, backend = self.new_app(
+            make_snapshot(sharpcap=True, bridge=True, gateway=True, owned=False))
+        with mock.patch.object(app.root, 'destroy') as destroyed:
+            app.on_close()
+        self.assertNotIn('stop_owned_gateway', backend.calls)
+        destroyed.assert_called_once()
+
+    def test_layout_metrics_target_primary_secondary_sections_and_scroll(self):
+        app, _ = self.new_app()
+        self.root.update_idletasks()
+        scale = app._scale
+        geometry = self.root.geometry().split('+')[0]
+        width, height = [int(part) for part in geometry.split('x')]
+        self.assertGreaterEqual(width, int(480 * scale) - 2)
+        self.assertLessEqual(width, int(560 * scale) + 2)
+        self.assertGreaterEqual(height, int(400 * scale) - 2)
+        self.assertLessEqual(height, int(500 * scale) + 2)
+        self.assertGreaterEqual(app.primary_button.winfo_reqheight(), int(60 * scale) - 1)
+        self.assertLessEqual(app.primary_button.winfo_reqheight(), int(72 * scale) + 2)
+        self.assertGreaterEqual(app.start_gateway_button.winfo_reqheight(), int(44 * scale) - 1)
+        self.assertLessEqual(app.start_gateway_button.winfo_reqheight(), int(52 * scale) + 2)
+        self.assertGreaterEqual(app.section_headers['status'].winfo_reqheight(), int(48 * scale) - 1)
+        for name in ('status', 'advanced', 'log'):
+            app.section_headers[name].invoke()
+        self.root.update_idletasks()
+        app._on_folds_configure()
+        bbox = app.canvas.bbox('all')
+        self.assertIsNotNone(bbox)
+        self.assertGreater(bbox[3], height)
 
 
 if __name__ == '__main__':

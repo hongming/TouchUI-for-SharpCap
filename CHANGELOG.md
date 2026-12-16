@@ -91,3 +91,10 @@
 - **暗夜与控制页交互**：`/control` 与 `/observing` 移除 GoTo 二次确认框；Tracking 未开启时点击 GoTo 仅提示“请先开启 Tracking 再 GoTo”且不发送底座命令，Tracking 已开启时直接执行。控制页主题切换与状态胶囊改为随页面滚动，停止移动改为右上角固定圆形急停；目标查询前置、深空标注提升为主按钮，显示拉伸与 Binning 折叠；移除主视图重复说明文字，空提示自动隐藏，卡片标题与按钮精简；显示拉伸标签改为“黑点/中间调/白点”。
 - **一键拍摄**：`/control` 左下角新增固定圆形按钮“拍摄一张”，调用 SharpCap 公开 `DisplayStretch.SaveAsViewed()` 触发原生“Save image exactly as shown”；保存文件夹、日期/时间子目录与文件名完全沿用 SharpCap 自身捕获设置，不修改相机、曝光或底座状态。
 - **验证**：Mac 与 Windows 各 257 项测试通过；Windows Test Camera 现场验证静态星表、GoTo 交互、控制页布局及 SharpCap 原生拍摄文件生成。
+
+## 2026-12-16 — 名称统一、统一产品包与预览优化
+
+- **名称与图标**：对外可见名称统一为 TouchUI for SharpCap；加入横屏触控场景应用图标并集成到安装器、快捷方式与启动器窗口；安装目录、数据目录、token 路径与 `POCKETHC_TOKEN` 等兼容标识保留。
+- **统一产品包**：合并为单一产品包、单一代码库与单一数据目录；默认入口只启动 Control 并提供受控最小实时预览，Observing 随包附带但默认未启用、仅通过手动脚本进入，页面与文档明确标注实验性、不受支持、不保证稳定性。
+- **许可与来源**：项目源代码采用 MIT License；OpenNGC/Messier 派生数据采用 CC BY-SA 4.0，Bright Star Catalog 数据保留上游 Public Domain 声明；恒星专名来源与第三方声明随包记录，内置 CPython/Tcl-Tk 运行时保留许可文件。
+- **构建与验证**：新增统一打包清单与 Windows per-user 安装包准备脚本；实时预览使用更快的 WPF/WIC 编码路径并支持首次预览预热。内部测试、干净统一包测试与浏览器行为测试均通过；正式发布状态仍为候选验收，真实星空、真实 iOptron、真实相机长时间运行、实体 iPhone Safari 与最终生产主机升级验证尚未完成。

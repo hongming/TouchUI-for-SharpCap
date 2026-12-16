@@ -11,6 +11,7 @@ import os, sys, tempfile, types
 system = types.ModuleType('System')
 system.Action = lambda callback: callback
 sys.modules['System'] = system
+import bridge.observing as observing
 import bridge.sharpcap as module
 
 class FakeFile:
@@ -54,7 +55,7 @@ class FakeImageFormat:
 class FakePixelFormat:
     Format24bppRgb = 'rgb'
 
-module.load_drawing = lambda: (FakeBitmap, FakeGraphics, FakeImageFormat, FakePixelFormat, FakeFile)
+observing.load_drawing = lambda: (FakeBitmap, FakeGraphics, FakeImageFormat, FakePixelFormat, FakeFile)
 with tempfile.TemporaryDirectory() as directory:
     adapter = module.SharpCapAdapter(object(), directory)
     adapter.invoke = lambda callback: callback()

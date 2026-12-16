@@ -55,7 +55,7 @@ camera = Camera()
 artifact_dir = tempfile.mkdtemp()
 adapter = SharpCapAdapter(Application(camera), artifact_dir, preview_budget=0)
 assert 'camera.save_viewed' in adapter.command_handlers
-assert ADAPTER_BUILD == 'sharpcap-features-20261215b', ADAPTER_BUILD
+assert ADAPTER_BUILD == 'sharpcap-features-20261216e', ADAPTER_BUILD
 
 result = adapter.save_viewed({})
 assert result['backend'] == 'DisplayStretch.SaveAsViewed', result

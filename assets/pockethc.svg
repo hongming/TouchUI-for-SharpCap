@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#0D1B2A"/>
+  <!-- touchscreen -->
+  <rect x="190" y="66" width="262" height="190" rx="34" fill="#0D1B2A" stroke="#F5F0E6" stroke-width="22"/>
+  <!-- night sky -->
+  <path d="M370 88 Q377 123 411 130 Q377 137 370 172 Q363 137 329 130 Q363 123 370 88 Z" fill="#F6B94A"/>
+  <circle cx="252" cy="112" r="8" fill="#F5F0E6"/>
+  <circle cx="272" cy="208" r="6" fill="#F5F0E6"/>
+  <circle cx="420" cy="204" r="5" fill="#F5F0E6"/>
+  <!-- touch ripples -->
+  <g fill="none" stroke="#F6B94A" stroke-width="15" stroke-linecap="round">
+    <path d="M304 186 Q292 206 302 228"/>
+    <path d="M360 186 Q372 206 362 228"/>
+  </g>
+  <!-- tapping arm -->
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M214 436 L286 316 L330 214" stroke="#0D1B2A" stroke-width="48"/>
+    <path d="M214 436 L286 316 L330 214" stroke="#F5F0E6" stroke-width="32"/>
+  </g>
+  <!-- person silhouette -->
+  <g fill="#F5F0E6">
+    <circle cx="160" cy="338" r="42"/>
+    <path d="M80 486 Q88 410 148 398 L184 398 Q240 406 250 486 Z"/>
+  </g>
+</svg>

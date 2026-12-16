@@ -18,11 +18,13 @@ class BridgeError(Exception):
 
 
 class Router(object):
-    def __init__(self, token, adapter):
+    def __init__(self, token, adapter, allowed_commands=None):
         if not token or len(token) < 16:
             raise ValueError('Token must contain at least 16 characters')
         self.token = token
         self.adapter = adapter
+        self.allowed_commands = (None if allowed_commands is None
+                                 else frozenset(allowed_commands))
 
     def handle(self, request):
         request_id = request.get('id') if isinstance(request, dict) else None
@@ -34,6 +36,8 @@ class Router(object):
             command = request.get('command')
             if not isinstance(command, str):
                 raise BridgeError('invalid_request', 'command must be a string')
+            if self.allowed_commands is not None and command not in self.allowed_commands:
+                raise BridgeError('unknown_command', 'Command is not allowed')
             params = request.get('params', {})
             if not isinstance(params, dict):
                 raise BridgeError('invalid_params', 'params must be an object')
@@ -49,8 +53,6 @@ class Router(object):
                 if isinstance(value, bool) or not isinstance(value, (int, float)) or math.isnan(value) or math.isinf(value):
                     raise BridgeError('invalid_params', 'value must be a finite number')
                 result = self.adapter.set_control(name, value)
-            elif command == 'preview.snapshot':
-                result = self.adapter.preview_snapshot()
             elif command == 'bridge.reload_adapter':
                 if params:
                     raise BridgeError('invalid_params', 'Adapter reload does not accept parameters')

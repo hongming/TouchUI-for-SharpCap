@@ -25,11 +25,12 @@ import sys, types, tempfile
 system = types.ModuleType('System')
 system.Action = lambda callback: callback
 sys.modules['System'] = system
+import bridge.observing as observing_module
 import bridge.sharpcap as adapter_module
 from bridge.core import BridgeError
 def fail():
     raise ImportError('test missing assembly')
-adapter_module.load_drawing = fail
+observing_module.load_drawing = fail
 with tempfile.TemporaryDirectory() as directory:
     adapter = adapter_module.SharpCapAdapter(object(), directory)
     for attempt in range(2):

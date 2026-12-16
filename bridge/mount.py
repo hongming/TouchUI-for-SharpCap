@@ -12,6 +12,7 @@ import uuid
 from bridge.core import BridgeError
 
 TERMINAL = ('succeeded', 'failed', 'cancelled')
+GOTO_MIN_ALTITUDE_DEG = 30.0
 
 # Explicit driver identity, not a substring match on a display name.  The
 # current ASCOM OmniSim/Alpaca telescope simulator reports this exact tuple.
@@ -226,6 +227,189 @@ def _validate_coordinates(ra_hours, dec_deg):
     return ra, dec
 
 
+def target_altitude_deg(ra_hours, dec_deg, site_latitude_deg, sidereal_time_hours):
+    """Geometric target altitude for the mount-reported site and sidereal time."""
+    ra = float(ra_hours) % 24.0
+    lst = float(sidereal_time_hours) % 24.0
+    latitude = math.radians(float(site_latitude_deg))
+    declination = math.radians(float(dec_deg))
+    hour_angle = math.radians(((lst - ra) % 24.0) * 15.0)
+    sin_altitude = (math.sin(latitude) * math.sin(declination) +
+                    math.cos(latitude) * math.cos(declination) * math.cos(hour_angle))
+    sin_altitude = max(-1.0, min(1.0, sin_altitude))
+    return math.degrees(math.asin(sin_altitude))
+
+
+def _finite_property(obj, name):
+    if obj is None:
+        return None
+    value = _number(obj, name)
+    if value is None or not math.isfinite(value):
+        return None
+    return value
+
+
+def _read_site_position(mount):
+    """Read only the mount's site coordinates and their origin."""
+    ascom = getattr(mount, 'AscomMount', None)
+    latitude = _finite_property(ascom, 'SiteLatitude')
+    longitude = _finite_property(ascom, 'SiteLongitude')
+    site_source = 'ascom-mount'
+    if latitude is None or longitude is None:
+        if latitude is None:
+            latitude = _finite_property(mount, 'Latitude')
+        if longitude is None:
+            longitude = _finite_property(mount, 'Longitude')
+        site_source = 'mount-proxy'
+    if latitude is None or longitude is None:
+        raise BridgeError('site_unavailable', 'Mount site latitude/longitude is unavailable')
+    if not -90.0 <= latitude <= 90.0 or not -180.0 <= longitude <= 180.0:
+        raise BridgeError('site_unavailable',
+                          'Mount site latitude/longitude is outside the ASCOM range')
+    return latitude, longitude, site_source
+
+
+def read_mount_site(application, mount=None):
+    """Return read-only site coordinates for display; never fails mount status."""
+    if mount is None:
+        mount = selected_mount(application)
+    if mount is None:
+        return {'selected': False, 'available': False, 'error': 'mount_not_selected'}
+    try:
+        latitude, longitude, site_source = _read_site_position(mount)
+    except BridgeError as error:
+        return {'selected': True, 'available': False,
+                'error': error.code, 'reason': str(error)}
+    return {
+        'selected': True,
+        'available': True,
+        'latitude_deg': round(latitude, 6),
+        'longitude_deg': round(longitude, 6),
+        'site_source': site_source,
+    }
+
+
+def _read_sidereal_time(application, mount):
+    sidereal_time = _finite_property(mount, 'SiderealTime')
+    sidereal_source = 'mount'
+    if sidereal_time is None:
+        sidereal_time = _finite_property(application, 'SiderealTime')
+        sidereal_source = 'application'
+    if sidereal_time is None or not 0.0 <= sidereal_time <= 24.0:
+        raise BridgeError('site_unavailable',
+                          'Mount local sidereal time is unavailable or invalid')
+    return sidereal_time % 24.0, sidereal_source
+
+
+def read_goto_site(application, mount):
+    """Read site coordinates and local sidereal time from the connected mount."""
+    try:
+        latitude, longitude, site_source = _read_site_position(mount)
+    except BridgeError as error:
+        raise BridgeError(error.code,
+                          '%s; GoTo refused before driver call' % error)
+    try:
+        sidereal_time, sidereal_source = _read_sidereal_time(application, mount)
+    except BridgeError as error:
+        raise BridgeError(error.code,
+                          '%s; GoTo refused before driver call' % error)
+    return latitude, longitude, sidereal_time, site_source, sidereal_source
+
+
+MAX_VISIBILITY_TARGETS = 400
+
+
+def _validate_visibility_targets(targets):
+    if not isinstance(targets, list) or len(targets) > MAX_VISIBILITY_TARGETS:
+        raise BridgeError('invalid_params',
+                          'visibility_targets must be a list of 1..%d targets'
+                          % MAX_VISIBILITY_TARGETS)
+    validated = []
+    for item in targets:
+        if not isinstance(item, dict):
+            raise BridgeError('invalid_params', 'Each visibility target must be an object')
+        if set(item) - {'id', 'ra_hours', 'dec_deg'}:
+            raise BridgeError('invalid_params', 'Unsupported visibility target parameters')
+        if 'ra_hours' not in item or 'dec_deg' not in item:
+            raise BridgeError('invalid_params', 'Each visibility target needs ra_hours and dec_deg')
+        ra_hours, dec_deg = _validate_coordinates(item['ra_hours'], item['dec_deg'])
+        target_id = item.get('id')
+        if target_id is not None and not isinstance(target_id, str):
+            raise BridgeError('invalid_params', 'Visibility target id must be a string')
+        validated.append((target_id, ra_hours, dec_deg))
+    return validated
+
+
+def targets_visibility(application, mount, targets):
+    """Predict GoTo altitude for J2000 catalog targets with SharpCap's conversion.
+
+    This is read-only and uses the same J2000->mount-epoch conversion, site and
+    sidereal time as goto_preflight so list selection matches the real gate.
+    """
+    validated = _validate_visibility_targets(targets)
+    unavailable_targets = [
+        {'id': target_id, 'altitude_deg': None,
+         'minimum_altitude_deg': GOTO_MIN_ALTITUDE_DEG,
+         'above_min_altitude': False}
+        for target_id, _ra, _dec in validated]
+    if mount is None:
+        return {'available': False, 'minimum_altitude_deg': GOTO_MIN_ALTITUDE_DEG,
+                'error': {'code': 'mount_not_selected', 'message': 'No mount selected'},
+                'targets': unavailable_targets}
+    try:
+        latitude, longitude, sidereal_time, site_source, sidereal_source = read_goto_site(
+            application, mount)
+    except BridgeError as error:
+        return {'available': False, 'minimum_altitude_deg': GOTO_MIN_ALTITUDE_DEG,
+                'error': {'code': error.code, 'message': str(error)},
+                'targets': unavailable_targets}
+    computed = []
+    for target_id, ra_hours, dec_deg in validated:
+        position, _target = _position_for_mount(mount, ra_hours, dec_deg, 'J2000')
+        altitude = target_altitude_deg(float(getattr(position, 'RightAscension')),
+                                       float(getattr(position, 'Declination')),
+                                       latitude, sidereal_time)
+        computed.append({
+            'id': target_id,
+            'altitude_deg': round(altitude, 3),
+            'minimum_altitude_deg': GOTO_MIN_ALTITUDE_DEG,
+            'above_min_altitude': altitude >= GOTO_MIN_ALTITUDE_DEG,
+        })
+    return {
+        'available': True,
+        'minimum_altitude_deg': GOTO_MIN_ALTITUDE_DEG,
+        'latitude_deg': round(latitude, 6),
+        'longitude_deg': round(longitude, 6),
+        'sidereal_time_hours': round(sidereal_time, 6),
+        'site_source': site_source,
+        'sidereal_time_source': sidereal_source,
+        'targets': computed,
+    }
+
+
+def goto_preflight(application, mount, position):
+    """Refuse GoTo targets below the configured altitude before any driver call."""
+    latitude, longitude, sidereal_time, site_source, sidereal_source = read_goto_site(
+        application, mount)
+    altitude = target_altitude_deg(float(getattr(position, 'RightAscension')),
+                                   float(getattr(position, 'Declination')),
+                                   latitude, sidereal_time)
+    if altitude < GOTO_MIN_ALTITUDE_DEG:
+        raise BridgeError(
+            'below_horizon',
+            'Target altitude %.1f deg is below the %.0f deg GoTo minimum; refused before driver call'
+            % (altitude, GOTO_MIN_ALTITUDE_DEG))
+    return {
+        'target_altitude_deg': round(altitude, 3),
+        'minimum_altitude_deg': GOTO_MIN_ALTITUDE_DEG,
+        'site_latitude_deg': round(latitude, 6),
+        'site_longitude_deg': round(longitude, 6),
+        'sidereal_time_hours': round(sidereal_time, 6),
+        'site_source': site_source,
+        'sidereal_time_source': sidereal_source,
+    }
+
+
 def convert_coordinates(ra_hours, dec_deg, source_epoch, target_epoch):
     """Convert explicit RA/Dec hours/degrees between J2000 and JNOW."""
     ra, dec = _validate_coordinates(ra_hours, dec_deg)
@@ -300,9 +484,12 @@ def read_mount_snapshot(application):
     """Read the selected mount state without issuing any mount command."""
     mount = selected_mount(application)
     if mount is None:
-        return {'selected': False, 'identity': mount_identity(None), 'state': None}
+        return {'selected': False, 'identity': mount_identity(None), 'state': None,
+                'site': {'selected': False, 'available': False,
+                         'error': 'mount_not_selected'}}
     identity = mount_identity(mount)
-    return {'selected': True, 'identity': identity, 'state': _mount_state(mount, identity)}
+    return {'selected': True, 'identity': identity, 'state': _mount_state(mount, identity),
+            'site': read_mount_site(application, mount)}
 
 
 def _axis_number(axis):
@@ -451,11 +638,7 @@ class MountController(object):
         return self.current is None or self.current['state'] in TERMINAL
 
     def _read_mount(self):
-        mount = selected_mount(self.application)
-        if mount is None:
-            return {'selected': False, 'identity': mount_identity(None), 'state': None}
-        identity = mount_identity(mount)
-        return {'selected': True, 'identity': identity, 'state': _mount_state(mount, identity)}
+        return read_mount_snapshot(self.application)
 
     def _public(self):
         jog = self._jog_public(include_mount=False)
@@ -465,6 +648,7 @@ class MountController(object):
         job = self.current
         return {
             'job_id': job['id'], 'state': job['state'], 'target': job['target'],
+            'preflight': job.get('preflight'),
             'timeout_seconds': job['timeout_seconds'],
             'elapsed_seconds': round((job.get('finished') or time.monotonic()) - job['started'], 3),
             'error': job.get('error'), 'before': job.get('before'), 'after': job.get('after'),
@@ -535,13 +719,23 @@ class MountController(object):
                     pass
 
     def status(self, params):
-        self._validate(params, ('job_id',))
+        self._validate(params, ('job_id', 'visibility_targets'))
         job_id = params.get('job_id')
+        if 'visibility_targets' in params:
+            # Validate before entering the lock/invoke path.
+            _validate_visibility_targets(params.get('visibility_targets'))
         with self.lock:
             self._refresh()
             if job_id is not None and (self.current is None or self.current['id'] != job_id):
                 raise BridgeError('job_not_found', 'Mount job not found')
-            return self._public()
+            result = self._public()
+            if 'visibility_targets' in params:
+                requested = params.get('visibility_targets')
+                result['visibility'] = self.invoke(
+                    lambda: targets_visibility(self.application,
+                                               selected_mount(self.application),
+                                               requested))
+            return result
 
     def start(self, params):
         self._validate(params, ('ra_hours', 'dec_deg', 'epoch', 'timeout_seconds'))
@@ -575,6 +769,7 @@ class MountController(object):
                 if not _flag(mount, 'Tracking'):
                     raise BridgeError('tracking_required',
                                       'Mount tracking is False; GoTo was refused before the driver call and tracking was not changed')
+                preflight = goto_preflight(self.application, mount, position)
                 from System.Threading import CancellationTokenSource
                 source = CancellationTokenSource()
                 source.CancelAfter(int(timeout * 1000))
@@ -584,7 +779,8 @@ class MountController(object):
                     raise BridgeError('mount_start_failed', _error_text(error))
                 if task is None:
                     raise BridgeError('mount_start_failed', 'Driver returned no slew task')
-                return {'identity': identity, 'target': target, 'before': _mount_state(mount, identity),
+                return {'identity': identity, 'target': target, 'preflight': preflight,
+                        'before': _mount_state(mount, identity),
                         'task': task, 'source': source}
 
             started = self.invoke(begin)
@@ -606,6 +802,7 @@ class MountController(object):
             self.current = {'id': str(uuid.uuid4()), 'state': 'running', 'started': started_at,
                             'deadline': started_at + float(timeout),
                             'timeout_seconds': float(timeout), 'target': started['target'],
+                            'preflight': started.get('preflight'),
                             'before': started['before'], 'task': started['task'],
                             'source': started['source'], 'identity': started['identity'],
                             'device_key': _device_key(started['identity']),
@@ -639,8 +836,14 @@ class MountController(object):
                                   'Task device was lost; refusing to operate a reconnected or replacement device')
             if current is not None and _device_key(identity) != current['device_key']:
                 raise BridgeError('mount_changed', 'Selected mount changed; refusing to stop another device')
+            # This callback runs on the SharpCap UI dispatcher.  It must
+            # never acquire jog_lock: a concurrent jog_stop holds that lock
+            # while waiting for the same dispatcher, which would deadlock the
+            # UI thread.  Clear the cleared jog on the request thread after
+            # invoke() returns instead.
             jog = self.jog
             jog_stop = None
+            stopped_jog = None
             if jog is not None:
                 try:
                     self._stop_jog_native(jog, allow_reconnect=True)
@@ -652,7 +855,7 @@ class MountController(object):
                         % error.code)
                 jog_stop = {'reconnected': bool(jog.get('stop_on_reconnected_device')),
                             'attempts': int(jog.get('stop_attempts', 0)) + 1}
-                self._clear_jog()
+                stopped_jog = jog
             try:
                 _stop_preserving_tracking(mount)
             except Exception as error:
@@ -663,9 +866,11 @@ class MountController(object):
                     current['source'].Cancel()
                 except Exception:
                     pass
-            return identity, mount, jog_stop
+            return identity, mount, jog_stop, stopped_jog
         stop_started = time.monotonic()
-        identity, _, jog_stop = self.invoke(do_stop)
+        identity, _, jog_stop, stopped_jog = self.invoke(do_stop)
+        if stopped_jog is not None:
+            self._clear_jog(stopped_jog)
         stop_call_ms = round((time.monotonic() - stop_started) * 1000, 1)
         stopped = False
         deadline = time.monotonic() + 3.0
@@ -700,9 +905,10 @@ class MountController(object):
                 'jog_stop': jog_stop,
                 'mount': self.invoke(self._read_mount), 'identity': identity}
 
-    def _clear_jog(self):
+    def _clear_jog(self, expected=None):
         with self.jog_lock:
-            self.jog = None
+            if expected is None or self.jog is expected:
+                self.jog = None
 
     def _record_jog_stop(self, jog, identity, attempts=None):
         with self.jog_lock:

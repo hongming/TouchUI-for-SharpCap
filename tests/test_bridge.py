@@ -63,7 +63,7 @@ class BridgeTests(unittest.TestCase):
     def test_mock_does_not_claim_to_export_real_images(self):
         response = self.command('preview.snapshot')
         self.assertFalse(response['ok'])
-        self.assertEqual(response['error']['code'], 'unsupported')
+        self.assertEqual(response['error']['code'], 'unknown_command')
 
     def test_reload_does_not_accept_script_or_module_parameters(self):
         response = self.command('bridge.reload_adapter', {'module': 'anything'})
@@ -113,14 +113,236 @@ class BridgeTests(unittest.TestCase):
         self.assertFalse(bad['ok'])
         self.assertEqual(bad['error']['code'], 'invalid_params')
 
+
+    def test_solar_catalog_forwards_to_adapter_with_solar_kind_and_returns_j2000_targets(self):
+        captured = []
+
+        def fake_exchange(host, port, request, timeout=5.0):
+            captured.append(request)
+            return {'id': request.get('id'), 'ok': True, 'result': {
+                'catalog': 'SharpCap solar system', 'dynamic': True,
+                'position_time_utc': '2026-12-15T12:00:00Z',
+                'targets': [{'id': 'Mars', 'name': 'Mars', 'kind': 'solar-system',
+                             'ra_deg': 180.0, 'dec_deg': -5.0, 'epoch': 'J2000',
+                             'dynamic': True,
+                             'position_time_utc': '2026-12-15T12:00:00Z'}]}}
+
+        with patch('bridge.gateway.exchange', side_effect=fake_exchange):
+            response = self.command('catalog.query',
+                                    {'q': 'Mars', 'kinds': ['solar-system'], 'limit': 5})
+        self.assertTrue(response['ok'])
+        self.assertEqual([target['id'] for target in response['result']['targets']],
+                         ['Mars'])
+        self.assertEqual(len(captured), 1)
+        self.assertEqual(captured[0]['command'], 'catalog.query')
+        self.assertEqual(captured[0]['params']['kinds'], ['solar-system'])
+        self.assertEqual(captured[0]['params']['q'], 'Mars')
+
+    def test_all_text_search_merges_static_and_solar_and_tolerates_adapter_failure(self):
+        solar_result = {'id': 'test', 'ok': True, 'result': {
+            'catalog': 'SharpCap solar system', 'dynamic': True,
+            'position_time_utc': '2026-12-15T12:00:00Z',
+            'targets': [{'id': 'Mars', 'name': 'Mars', 'kind': 'solar-system',
+                         'type': 'Planet', 'ra_deg': 180.0, 'dec_deg': -5.0,
+                         'epoch': 'J2000', 'dynamic': True}]}}
+
+        with patch('bridge.gateway.exchange', return_value=solar_result) as mocked:
+            response = self.command('catalog.query', {'q': 'Mars', 'limit': 10})
+        self.assertTrue(response['ok'])
+        targets = response['result']['targets']
+        self.assertIn('Mars', [target['id'] for target in targets])
+        self.assertEqual(mocked.call_count, 1)
+        self.assertEqual(mocked.call_args.args[2]['params']['kinds'], ['solar-system'])
+
+        with patch('bridge.gateway.exchange', side_effect=OSError('bridge down')):
+            fallback = self.command('catalog.query',
+                                    {'q': 'M42', 'kinds': ['messier', 'solar-system']})
+        self.assertTrue(fallback['ok'])
+        self.assertEqual([target['id'] for target in fallback['result']['targets']], ['M42'])
+        self.assertEqual(fallback['result']['dynamic_error']['code'], 'bridge_unavailable')
+
+        with patch('bridge.gateway.exchange',
+                   return_value={'ok': False, 'error': {'code': 'unsupported',
+                                                        'message': 'no catalog'}}):
+            failed = self.command('catalog.query',
+                                  {'q': 'M42', 'kinds': ['messier', 'solar-system']})
+        self.assertTrue(failed['ok'])
+        self.assertEqual([target['id'] for target in failed['result']['targets']], ['M42'])
+        self.assertEqual(failed['result']['dynamic_error']['code'], 'unsupported')
+
+    def test_unknown_catalog_kind_is_rejected_before_adapter_forwarding(self):
+        with patch('bridge.gateway.exchange',
+                   side_effect=AssertionError('invalid kind must not forward')):
+            response = self.command('catalog.query',
+                                    {'q': 'Mars', 'kinds': ['solar-system', 'planet']})
+        self.assertFalse(response['ok'])
+        self.assertEqual(response['error']['code'], 'invalid_params')
+
+    def test_messier_list_with_altitude_uses_exact_mount_visibility(self):
+        calls = []
+
+        def fake_exchange(host, port, request, timeout=5.0):
+            calls.append(request)
+            if request.get('command') != 'mount.status':
+                raise AssertionError('list altitude must only ask mount.status')
+            requested = request['params']['visibility_targets']
+            items = []
+            for index, item in enumerate(requested):
+                altitude = 55.0 if index == 0 else 12.0
+                items.append({'id': item['id'], 'altitude_deg': altitude,
+                              'minimum_altitude_deg': 30.0,
+                              'above_min_altitude': altitude >= 30.0})
+            return {'id': request.get('id'), 'ok': True, 'result': {
+                'state': 'idle', 'mount': {'selected': True, 'state': {}}, 'jog': {},
+                'visibility': {
+                    'available': True, 'minimum_altitude_deg': 30.0,
+                    'latitude_deg': 31.215, 'longitude_deg': 121.39,
+                    'sidereal_time_hours': 1.5, 'site_source': 'ascom-mount',
+                    'sidereal_time_source': 'mount', 'targets': items}}}
+
+        with patch('bridge.gateway.exchange', side_effect=fake_exchange):
+            response = self.command('catalog.query',
+                                    {'kinds': ['messier'], 'limit': 200,
+                                     'with_altitude': True})
+        self.assertTrue(response['ok'])
+        result = response['result']
+        self.assertEqual(result['count'], 110)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]['command'], 'mount.status')
+        self.assertEqual(len(calls[0]['params']['visibility_targets']), 110)
+        first, second = result['targets'][0], result['targets'][1]
+        self.assertEqual(first['altitude_deg'], 55.0)
+        self.assertEqual(first['minimum_altitude_deg'], 30.0)
+        self.assertTrue(first['above_min_altitude'])
+        self.assertEqual(second['altitude_deg'], 12.0)
+        self.assertFalse(second['above_min_altitude'])
+        self.assertTrue(result['visibility']['available'])
+        self.assertEqual(result['visibility']['latitude_deg'], 31.215)
+
+    def test_solar_list_with_altitude_strips_helper_param_and_enriches_dynamic_targets(self):
+        calls = []
+
+        def fake_exchange(host, port, request, timeout=5.0):
+            calls.append(request)
+            if request.get('command') == 'mount.status':
+                requested = request['params']['visibility_targets']
+                items = []
+                for index, item in enumerate(requested):
+                    altitude = 55.0 if index == 0 else 9.5
+                    items.append({'id': item['id'], 'altitude_deg': altitude,
+                                  'minimum_altitude_deg': 30.0,
+                                  'above_min_altitude': altitude >= 30.0})
+                return {'id': request.get('id'), 'ok': True, 'result': {
+                    'state': 'idle', 'mount': {'selected': True, 'state': {}}, 'jog': {},
+                    'visibility': {'available': True, 'minimum_altitude_deg': 30.0,
+                                   'latitude_deg': 31.215, 'longitude_deg': 121.39,
+                                   'sidereal_time_hours': 1.5,
+                                   'site_source': 'ascom-mount',
+                                   'sidereal_time_source': 'mount', 'targets': items}}}
+            self.assertEqual(request.get('command'), 'catalog.query')
+            self.assertNotIn('with_altitude', request['params'])
+            self.assertEqual(request['params']['kinds'], ['solar-system'])
+            self.assertEqual(request['params']['q'], '')
+            return {'id': request.get('id'), 'ok': True, 'result': {
+                'catalog': 'SharpCap solar system', 'dynamic': True,
+                'position_time_utc': '2026-12-15T12:00:00Z',
+                'targets': [
+                    {'id': 'Mars', 'name': 'Mars', 'kind': 'solar-system',
+                     'ra_deg': 180.0, 'dec_deg': -5.0, 'epoch': 'J2000',
+                     'dynamic': True,
+                     'position_time_utc': '2026-12-15T12:00:00Z'},
+                    {'id': 'Jupiter', 'name': 'Jupiter', 'kind': 'solar-system',
+                     'ra_deg': 45.0, 'dec_deg': 20.0, 'epoch': 'J2000',
+                     'dynamic': True,
+                     'position_time_utc': '2026-12-15T12:00:00Z'}]}}
+
+        with patch('bridge.gateway.exchange', side_effect=fake_exchange):
+            response = self.command('catalog.query',
+                                    {'q': '', 'kinds': ['solar-system'], 'limit': 100,
+                                     'with_altitude': True})
+        self.assertTrue(response['ok'])
+        targets = response['result']['targets']
+        self.assertEqual([target['id'] for target in targets], ['Mars', 'Jupiter'])
+        self.assertEqual(targets[0]['altitude_deg'], 55.0)
+        self.assertTrue(targets[0]['above_min_altitude'])
+        self.assertEqual(targets[1]['altitude_deg'], 9.5)
+        self.assertFalse(targets[1]['above_min_altitude'])
+        self.assertEqual([call['command'] for call in calls],
+                         ['catalog.query', 'mount.status'])
+
+    def test_direct_deep_sky_list_chunks_visibility_and_preserves_number_order(self):
+        from bridge.mount import MAX_VISIBILITY_TARGETS
+        calls = []
+
+        def fake_exchange(host, port, request, timeout=5.0):
+            calls.append(request)
+            self.assertEqual(request.get('command'), 'mount.status')
+            requested = request['params']['visibility_targets']
+            self.assertLessEqual(len(requested), MAX_VISIBILITY_TARGETS)
+            items = []
+            for index, item in enumerate(requested):
+                altitude = 50.0 if index % 2 == 0 else 12.5
+                items.append({'id': item['id'], 'altitude_deg': altitude,
+                              'minimum_altitude_deg': 30.0,
+                              'above_min_altitude': altitude >= 30.0})
+            return {'id': request.get('id'), 'ok': True, 'result': {
+                'state': 'idle', 'mount': {'selected': True, 'state': {}}, 'jog': {},
+                'visibility': {
+                    'available': True, 'minimum_altitude_deg': 30.0,
+                    'latitude_deg': 31.215, 'longitude_deg': 121.39,
+                    'sidereal_time_hours': 1.5, 'site_source': 'ascom-mount',
+                    'sidereal_time_source': 'mount', 'targets': items}}}
+
+        with patch('bridge.gateway.exchange', side_effect=fake_exchange):
+            response = self.command('catalog.query',
+                                    {'q': '', 'kinds': ['deep-sky'], 'limit': 20000,
+                                     'with_altitude': True})
+        self.assertTrue(response['ok'])
+        result = response['result']
+        self.assertEqual(result['count'], 13262)
+        self.assertEqual(result['targets'][0]['id'], 'NGC1')
+        self.assertEqual(result['targets'][0]['designation'], 'NGC1')
+        self.assertEqual(result['targets'][1]['id'], 'NGC2')
+        self.assertTrue(result['targets'][0]['above_min_altitude'])
+        self.assertFalse(result['targets'][1]['above_min_altitude'])
+        self.assertTrue(result['visibility']['available'])
+        total = sum(len(call['params']['visibility_targets']) for call in calls)
+        self.assertEqual(total, 13262)
+        self.assertEqual(len(calls), -(-13262 // MAX_VISIBILITY_TARGETS))
+        self.assertTrue(all(call['command'] == 'mount.status' for call in calls))
+
+    def test_with_altitude_unavailable_keeps_static_results_but_marks_unselectable(self):
+        with patch('bridge.gateway.exchange',
+                   side_effect=OSError('mount bridge down')):
+            response = self.command('catalog.query',
+                                    {'q': 'M42', 'kinds': ['messier'],
+                                     'with_altitude': True})
+        self.assertTrue(response['ok'])
+        target = response['result']['targets'][0]
+        self.assertEqual(target['id'], 'M42')
+        self.assertIsNone(target['altitude_deg'])
+        self.assertFalse(target['above_min_altitude'])
+        self.assertFalse(response['result']['visibility']['available'])
+        self.assertEqual(response['result']['visibility']['error']['code'],
+                         'bridge_unavailable')
+
+    def test_with_altitude_must_be_boolean(self):
+        with patch('bridge.gateway.exchange',
+                   side_effect=AssertionError('invalid option must not forward')):
+            response = self.command('catalog.query',
+                                    {'q': 'M42', 'with_altitude': 'yes'})
+        self.assertFalse(response['ok'])
+        self.assertEqual(response['error']['code'], 'invalid_params')
+
     def test_control_page_is_served_without_image_assets(self):
         url = 'http://127.0.0.1:%s/control' % self.http.server_port
         with urllib.request.urlopen(url) as response:
             body = response.read().decode('utf-8')
         self.assertIn('id="app"', body)
-        self.assertIn('不传输图像', body)
+        self.assertIn('控制与可选只读预览 · 不保存图像', body)
         self.assertNotIn('/api/preview', body)
-        self.assertNotIn('<img', body)
+        self.assertIn('/api/live/frame', body)
+        self.assertIn('<img id="livePreviewImage"', body)
 
     def test_health_advertises_control_panel(self):
         url = 'http://127.0.0.1:%s/health' % self.http.server_port

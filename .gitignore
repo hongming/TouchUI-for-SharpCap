@@ -30,3 +30,11 @@ scripts/*
 !scripts/windows_one_click.cmd
 !scripts/windows_launcher_requirements.txt
 !scripts/windows_prepare.py
+!scripts/launcher_i18n.py
+!scripts/sharpcap_observing_start.py
+!scripts/start_observing_gateway.ps1
+
+# Build outputs and internal prototypes
+dist/
+prototypes/
+packaging/windows/PocketHC.iss

@@ -1,4 +1,4 @@
-# SharpCap Bridge Windows launcher dependency list.
+# Windows launcher dependency list.
 #
 # Required: Python 3.11+ with the standard-library tkinter module.
 # Optional: psutil for read-only process/listener details (already installed

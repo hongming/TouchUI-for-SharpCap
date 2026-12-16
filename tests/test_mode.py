@@ -149,7 +149,7 @@ class ModeTests(unittest.TestCase):
         self.assertIsNotNone(result['after'])
 
     def test_control_write_does_not_restore_area(self):
-        source = (Path(__file__).resolve().parents[1] / 'bridge' / 'sharpcap.py').read_text()
+        source = (Path(__file__).resolve().parents[1] / 'bridge' / 'sharpcap_control.py').read_text()
         start = source.index('def _set_control(')
         end = source.index('def reload_adapter(', start)
         block = source[start:end]

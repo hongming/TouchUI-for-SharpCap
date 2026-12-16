@@ -1,1 +1,1 @@
-"""SharpCap Bridge technical spike."""
+"""Shared control core package."""

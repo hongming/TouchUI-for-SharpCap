@@ -3,8 +3,9 @@
 
 Sources:
   - OpenNGC NGC.csv + addendum.csv (CC BY-SA 4.0), J2000 coordinates.
-  - HEASARC Hipparcos TDAT dump (ESA Hipparcos catalogue), ICRS J1991.25
-    coordinates propagated to J2000 with the catalogue proper motions.
+  - BSC.json from aduboisforge/Bright-Star-Catalog-JSON, a JSON conversion of
+    the Yale Bright Star Catalog v5 (J2000 HR stars, public domain per the
+    upstream README).
 
 The generated files live in bridge/catalog_data/ and are committed so the
 bridge/Gateway runtime never downloads data or needs network access.
@@ -13,12 +14,10 @@ import argparse
 import csv
 import gzip
 import io
+import json
 import math
 import os
 import re
-
-J2000_MINUS_HIPPARCOS_EPOCH_YEARS = 8.75
-MAS_PER_DEGREE = 3600000.0
 
 TYPE_NAMES = {
     '*': 'Star',
@@ -42,25 +41,28 @@ TYPE_NAMES = {
     'Other': 'Other',
 }
 
-# Proper names already used by the local observing pages.  Positions and
-# magnitudes come from Hipparcos; HIP numbers are stable cross-references.
+# Manually curated proper names already used by the local observing pages.
+# Positions and magnitudes come from Bright Star Catalog HR entries. This is a
+# small project-maintained table (IAU WGSN-style names, common names and Bayer
+# designations), not a copy of the full IAU-CSN; see
+# bridge/catalog_data/README.md for provenance and release-review notes.
 NAMED_STARS = {
-    26221: ('Theta1OriC', 'Theta1 Ori C / Trapezium', ['Trapezium', 'Theta1 Orionis C']),
-    32349: ('Sirius', 'Sirius', ['Alpha CMa']),
-    30438: ('Canopus', 'Canopus', ['Alpha Car']),
-    69673: ('Arcturus', 'Arcturus', ['Alpha Boo']),
-    91262: ('Vega', 'Vega', ['Alpha Lyr']),
-    24608: ('Capella', 'Capella', ['Alpha Aur']),
-    24436: ('Rigel', 'Rigel', ['Beta Ori']),
-    37279: ('Procyon', 'Procyon', ['Alpha CMi']),
-    27989: ('Betelgeuse', 'Betelgeuse', ['Alpha Ori']),
-    97649: ('Altair', 'Altair', ['Alpha Aql']),
-    102098: ('Deneb', 'Deneb', ['Alpha Cyg']),
-    11767: ('Polaris', 'Polaris', ['Alpha UMi']),
-    21421: ('Aldebaran', 'Aldebaran', ['Alpha Tau']),
-    80763: ('Antares', 'Antares', ['Alpha Sco']),
-    65474: ('Spica', 'Spica', ['Alpha Vir']),
-    113368: ('Fomalhaut', 'Fomalhaut', ['Alpha PsA']),
+    424: ('Polaris', 'Polaris', ['Alpha UMi']),
+    1457: ('Aldebaran', 'Aldebaran', ['Alpha Tau']),
+    1708: ('Capella', 'Capella', ['Alpha Aur']),
+    1713: ('Rigel', 'Rigel', ['Beta Ori']),
+    1895: ('Theta1OriC', 'Theta1 Ori C / Trapezium', ['Trapezium', 'Theta1 Orionis C']),
+    2061: ('Betelgeuse', 'Betelgeuse', ['Alpha Ori']),
+    2326: ('Canopus', 'Canopus', ['Alpha Car']),
+    2491: ('Sirius', 'Sirius', ['Alpha CMa']),
+    2943: ('Procyon', 'Procyon', ['Alpha CMi']),
+    5056: ('Spica', 'Spica', ['Alpha Vir']),
+    5340: ('Arcturus', 'Arcturus', ['Alpha Boo']),
+    6134: ('Antares', 'Antares', ['Alpha Sco']),
+    7001: ('Vega', 'Vega', ['Alpha Lyr']),
+    7557: ('Altair', 'Altair', ['Alpha Aql']),
+    7924: ('Deneb', 'Deneb', ['Alpha Cyg']),
+    8728: ('Fomalhaut', 'Fomalhaut', ['Alpha PsA']),
 }
 
 ID_RE = re.compile(r'^([A-Za-z]+)0*(\d+)(.*)$')
@@ -210,39 +212,36 @@ def build_openngc(rows):
     return messier, deepsky
 
 
-def build_hipparcos(path):
+def build_bsc(path):
+    with open(path, 'r', encoding='utf-8') as stream:
+        rows = json.load(stream)
+    if not isinstance(rows, list):
+        raise ValueError('Bright Star Catalog JSON must contain a list')
     stars = []
-    with gzip.open(path, 'rt', encoding='utf-8', errors='replace') as stream:
-        for line in stream:
-            if line.strip() == '<DATA>':
-                break
-        for line in stream:
-            if line.strip() == '<END>':
-                break
-            parts = line.rstrip('\r\n').split('|')
-            if len(parts) < 16:
-                continue
-            hip_text = parts[5].strip()
-            if not hip_text:
-                continue
-            hip = int(hip_text)
-            ra = float(parts[1])
-            dec = float(parts[2])
-            if parts[10].strip() and abs(float(parts[10]) - ra) > 1e-5:
-                raise ValueError('Hipparcos RA mismatch for HIP %d' % hip)
-            if parts[11].strip() and abs(float(parts[11]) - dec) > 1e-5:
-                raise ValueError('Hipparcos Dec mismatch for HIP %d' % hip)
-            pm_ra = float(parts[14]) if parts[14].strip() else 0.0
-            pm_dec = float(parts[15]) if parts[15].strip() else 0.0
-            mag = float(parts[7]) if parts[7].strip() else None
-            dt = J2000_MINUS_HIPPARCOS_EPOCH_YEARS
-            ra_j2000 = ra + (pm_ra * dt / MAS_PER_DEGREE) / math.cos(math.radians(dec))
-            dec_j2000 = dec + pm_dec * dt / MAS_PER_DEGREE
-            ra_j2000 %= 360.0
-            stars.append((hip, ra_j2000, dec_j2000, mag))
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict):
+            raise ValueError('Bright Star Catalog JSON entry must be an object')
+        hr = row.get('harvard_ref_#')
+        if isinstance(hr, bool) or not isinstance(hr, int) or hr <= 0:
+            raise ValueError('Invalid HR number: %r' % (hr,))
+        if hr in seen:
+            raise ValueError('Duplicate HR number: %d' % hr)
+        seen.add(hr)
+        epoch = row.get('Epoch')
+        if isinstance(epoch, bool) or epoch != 2000:
+            raise ValueError('Unexpected Bright Star Catalog epoch for HR %d: %r' % (hr, epoch))
+        ra = parse_ra(row.get('RA'))
+        dec = parse_dec(row.get('DEC'))
+        if not 0.0 <= ra < 360.0 or not -90.0 <= dec <= 90.0:
+            raise ValueError('Bright Star Catalog coordinates out of range for HR %d' % hr)
+        mag = float(row.get('MAG'))
+        if not math.isfinite(mag):
+            raise ValueError('Invalid magnitude for HR %d' % hr)
+        stars.append((hr, ra, dec, mag))
     stars.sort(key=lambda item: item[0])
-    if len(stars) != 118218 or len({item[0] for item in stars}) != len(stars):
-        raise ValueError('Unexpected Hipparcos row count: %d' % len(stars))
+    if len(stars) != 9096 or len(seen) != len(stars):
+        raise ValueError('Unexpected Bright Star Catalog row count: %d' % len(stars))
     return stars
 
 
@@ -263,15 +262,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--openngc', nargs='+', required=True,
                         help='OpenNGC NGC.csv and addendum.csv paths')
-    parser.add_argument('--hipparcos', required=True,
-                        help='HEASARC heasarc_hipparcos.tdat.gz path')
+    parser.add_argument('--bsc-json', required=True,
+                        help='Bright-Star-Catalog-JSON BSC.json path')
     parser.add_argument('--out', required=True,
                         help='Output directory (normally bridge/catalog_data)')
     args = parser.parse_args()
 
     rows = read_openngc(args.openngc)
     messier, deepsky = build_openngc(rows)
-    stars = build_hipparcos(args.hipparcos)
+    stars = build_bsc(args.bsc_json)
     os.makedirs(args.out, exist_ok=True)
 
     def object_row(item):
@@ -285,17 +284,17 @@ def main():
     write_gzip_tsv(os.path.join(args.out, 'openngc.tsv.gz'),
                    ['id', 'ra_deg', 'dec_deg', 'mag', 'type', 'name', 'aliases'],
                    [object_row(item) for item in deepsky])
-    write_gzip_tsv(os.path.join(args.out, 'hipparcos.tsv.gz'),
-                   ['hip', 'ra_deg', 'dec_deg', 'mag'],
-                   [[str(hip), '%.6f' % ra, '%.6f' % dec, format_mag(mag)]
-                    for hip, ra, dec, mag in stars])
+    write_gzip_tsv(os.path.join(args.out, 'stars.tsv.gz'),
+                   ['hr', 'ra_deg', 'dec_deg', 'mag'],
+                   [[str(hr), '%.6f' % ra, '%.6f' % dec, format_mag(mag)]
+                    for hr, ra, dec, mag in stars])
     name_rows = []
-    for hip in sorted(NAMED_STARS):
-        identifier, name, aliases = NAMED_STARS[hip]
-        name_rows.append([str(hip), identifier, name, '|'.join(aliases)])
+    for hr in sorted(NAMED_STARS):
+        identifier, name, aliases = NAMED_STARS[hr]
+        name_rows.append([str(hr), identifier, name, '|'.join(aliases)])
     write_gzip_tsv(os.path.join(args.out, 'star_names.tsv.gz'),
-                   ['hip', 'id', 'name', 'aliases'], name_rows)
-    print('Built %d Messier, %d OpenNGC deep-sky, %d Hipparcos entries' %
+                   ['hr', 'id', 'name', 'aliases'], name_rows)
+    print('Built %d Messier, %d OpenNGC deep-sky, %d Bright Star entries' %
           (len(messier), len(deepsky), len(stars)))
 
 
