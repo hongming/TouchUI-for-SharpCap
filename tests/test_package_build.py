@@ -1,5 +1,6 @@
 """Unified product package manifest and build metadata checks (no ISCC)."""
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +22,9 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 'THIRD_PARTY_NOTICES.md', 'assets/pockethc.svg',
                 'assets/readme/control-desktop.png', 'assets/readme/control-mobile.png',
                 'assets/readme/control-login.png', 'assets/readme/observing-experimental.png',
+                'assets/readme/field-pc-plate-solve.png',
+                'assets/readme/field-mobile-liveview.png',
+                'docs/README.md', 'docs/developer/first-change.md', 'docs/project/field-tests.md',
                 'docs/QUICK_START.md', 'docs/MOBILE_CONNECTION.md',
                 'docs/COMPATIBILITY.md', 'docs/TROUBLESHOOTING.md',
                 'docs/SECURITY.md', 'docs/ARCHITECTURE.md', 'docs/DEVELOPMENT.md',
@@ -87,8 +91,14 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 localized = (built / name).read_text(encoding='utf-8')
                 self.assertIn('src="assets/pockethc.svg"', localized, name)
                 for shot in ('control-desktop.png', 'control-mobile.png',
-                             'control-login.png', 'observing-experimental.png'):
+                             'field-pc-plate-solve.png', 'field-mobile-liveview.png'):
                     self.assertIn('assets/readme/' + shot, localized, (name, shot))
+            for page in [*built.glob('README*.md'), *(built / 'docs').rglob('*.md')]:
+                for link in re.findall(r'(?:\]\(|src=")([^)"\s]+)', page.read_text(encoding='utf-8')):
+                    if link.startswith(('https://', 'http://', '#')):
+                        continue
+                    target = (page.parent / link.split('#')[0]).resolve()
+                    self.assertTrue(target.is_relative_to(built.resolve()) and target.exists(), (page, link))
             self.assertTrue((built / 'scripts' / 'sharpcap_observing_start.py').is_file())
             self.assertIn('testpaths = tests',
                           (built / 'pytest.ini').read_text(encoding='utf-8'))

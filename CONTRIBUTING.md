@@ -24,6 +24,8 @@ Please read:
 
 ## Development setup
 
+[Try a first change without hardware](docs/developer/first-change.md) or [share a field report](docs/project/field-tests.md).
+
 - Python 3.11 or newer with Tkinter for the launcher/tests (Windows is the target platform for real-device validation; macOS/Linux can run the automated suite).
 - Optional `psutil` improves read-only launcher process details.
 - Headless Chrome/Chromium is needed for `tools/control_behavior_test.py`.

@@ -1,5 +1,7 @@
 # Development
 
+[First change and code index](developer/first-change.md) · [All guides](README.md)
+
 This guide covers local setup, tests, packaging and the conventions used in this repository. For runtime internals see [ARCHITECTURE.md](ARCHITECTURE.md); for the security model see [SECURITY.md](SECURITY.md).
 
 ## Requirements
@@ -20,7 +22,7 @@ This guide covers local setup, tests, packaging and the conventions used in this
 | `tools/` | Package builder, installer staging, static catalog builder, headless browser behavior suite, screenshot helpers, development-only launcher visual review (`launcher_visual_review.py`, not packaged) |
 | `packaging/` | Explicit package manifest and Inno Setup script |
 | `assets/` | Logo and README screenshots |
-| `docs/` | Public technical documentation (see list in `.gitignore`); other local engineering records stay ignored |
+| `docs/` | Public technical documentation (see list in `.gitignore`); private records and raw photos belong in the ignored top-level `internal/` directory |
 | `README.md`, `README.zh-CN.md`, `README.zh-TW.md` | User-facing READMEs |
 | `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`, `pytest.ini` | AI/contributor guidance, vulnerability reporting policy and test discovery config |
 | `.github/` | Issue forms and CI workflow |
@@ -107,16 +109,3 @@ When adding a feature:
 3. If changing build markers, update expected markers in `tests/test_package_build.py` and embedded subprocess assertions.
 4. Update public docs under `docs/`, `CHANGELOG.md` and, when user-facing, the three READMEs. New launcher runtime modules must be listed in `packaging/package-files.txt` and the installer required-file check; keep development-only tools and prototypes out of the package.
 5. Run internal tests, browser behavior tests, rebuild the clean package and run clean-package tests. Report verified items and unverified items plainly (physical phone Safari edge cases, other mount models/modes/firmware, long-run camera, explicit Solve + Sync and broader optics, installer code signing/upgrade, deployment host) instead of assuming success.
-
-## Public documentation set
-
-- [QUICK_START.md](QUICK_START.md)
-- [MOBILE_CONNECTION.md](MOBILE_CONNECTION.md)
-- [COMPATIBILITY.md](COMPATIBILITY.md)
-- [TROUBLESHOOTING.md](TROUBLESHOOTING.md)
-- [SECURITY.md](SECURITY.md)
-- [ARCHITECTURE.md](ARCHITECTURE.md)
-- [DEVELOPMENT.md](DEVELOPMENT.md)
-- [OBSERVING_EXPERIMENTAL.md](OBSERVING_EXPERIMENTAL.md)
-- [RELEASE_REVIEW.md](RELEASE_REVIEW.md)
-- [LIVE_PREVIEW_EVALUATION.md](LIVE_PREVIEW_EVALUATION.md) (supporting Phase 1 evaluation)

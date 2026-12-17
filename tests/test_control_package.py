@@ -232,12 +232,15 @@ class PackageIsolationTests(unittest.TestCase):
         self.assertIn('# TouchUI for SharpCap', readme)
         self.assertIn('**Same SharpCap. A more touch-friendly experience.**', readme)
         self.assertIn('not affiliated with or endorsed by SharpCap', readme)
-        public_docs = ('QUICK_START.md', 'MOBILE_CONNECTION.md', 'COMPATIBILITY.md',
+        index = (ROOT / 'docs/README.md').read_text(encoding='utf-8')
+        public_docs = ('developer/first-change.md', 'project/field-tests.md',
+                       'LIVE_PREVIEW_EVALUATION.md', 'QUICK_START.md', 'MOBILE_CONNECTION.md', 'COMPATIBILITY.md',
                        'TROUBLESHOOTING.md', 'SECURITY.md', 'ARCHITECTURE.md',
                        'DEVELOPMENT.md', 'OBSERVING_EXPERIMENTAL.md', 'RELEASE_REVIEW.md')
         for doc in public_docs:
             self.assertTrue((ROOT / 'docs' / doc).is_file(), doc)
-            self.assertIn('docs/' + doc, readme, doc)
+            self.assertIn('](' + doc + ')', index, doc)
+        self.assertIn('docs/README.md', readme)
         self.assertIn('README.zh-CN.md', readme)
         self.assertIn('README.zh-TW.md', readme)
         quick_start = (ROOT / 'docs' / 'QUICK_START.md').read_text(encoding='utf-8')
@@ -258,8 +261,7 @@ class PackageIsolationTests(unittest.TestCase):
         for name in ('README.zh-CN.md', 'README.zh-TW.md'):
             text = (ROOT / name).read_text(encoding='utf-8')
             self.assertIn('Same SharpCap. A more touch-friendly experience.', text, name)
-            for doc in public_docs:
-                self.assertIn('docs/' + doc, text, (name, doc))
+            self.assertIn('docs/README.md', text, name)
         self.assertIn('AI 编程工具', (ROOT / 'README.zh-CN.md').read_text(encoding='utf-8'))
         self.assertIn('AI 程式設計工具', (ROOT / 'README.zh-TW.md').read_text(encoding='utf-8'))
         observing_doc = (ROOT / 'docs' / 'OBSERVING_EXPERIMENTAL.md').read_text(encoding='utf-8')
@@ -360,8 +362,13 @@ class PackageIsolationTests(unittest.TestCase):
         for name in ('README.md', 'README.zh-CN.md', 'README.zh-TW.md'):
             readme = (ROOT / name).read_text(encoding='utf-8')
             self.assertIn('src="assets/pockethc.svg"', readme, name)
+            self.assertLess(readme.index('/releases)'), readme.index('field-pc-plate-solve.png'))
+            for doc, image in [('QUICK_START.md', 'control-login.png'),
+                               ('OBSERVING_EXPERIMENTAL.md', 'observing-experimental.png')]:
+                self.assertIn('../assets/readme/' + image, (ROOT / 'docs' / doc).read_text(encoding='utf-8'))
+                self.assertTrue((ROOT / 'assets/readme' / image).is_file())
             for shot in ('control-desktop.png', 'control-mobile.png',
-                         'control-login.png', 'observing-experimental.png'):
+                         'field-pc-plate-solve.png', 'field-mobile-liveview.png'):
                 self.assertIn('assets/readme/' + shot, readme, (name, shot))
                 self.assertTrue((ROOT / 'assets' / 'readme' / shot).is_file(), shot)
         for name in ('control_panel.html', 'observing_panel.html', 'live_annotation.html'):

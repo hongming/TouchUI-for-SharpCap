@@ -63,6 +63,6 @@ Observing ships in the same package but is disabled by default, is not started b
 
 ## Known limitations of the preview build
 
-- LAN pairing and device control are still in field validation; physical iPhone Safari acceptance is pending.
+- Physical iPhone Safari pairing and direction controls passed in the field. Background, lock-screen, offline stop and preview recovery checks remain open. See [compatibility](COMPATIBILITY.md).
 - The local server is plain HTTP; there is no account system or multi-user isolation beyond the credential and pairing model.
 - Do not expose the service to the public internet or run it on untrusted networks.

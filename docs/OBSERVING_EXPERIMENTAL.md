@@ -24,6 +24,8 @@
    For a manually extracted source package without a bundled runtime, use `python -m bridge.gateway --host 127.0.0.1 --port 8081 --bridge-port 8765`.
 4. Open `http://127.0.0.1:8081/observing` in a browser and sign in with the same 6-digit code or full credential used for Control.
 
+![Experimental workspace warning](../assets/readme/observing-experimental.png)
+
 ## Notes
 
 - The experimental Observing Gateway reports edition `internal` / capabilities `observing: true` on `/health`. The default launcher treats this as a capability mismatch and will not automatically reuse or stop it.

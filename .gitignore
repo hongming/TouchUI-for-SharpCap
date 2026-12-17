@@ -51,3 +51,14 @@ scripts/*
 dist/
 prototypes/
 packaging/windows/PocketHC.iss
+
+# Private working materials and explicitly published guides
+/internal/
+/assets/photos/
+!docs/README.md
+!docs/developer/
+docs/developer/*
+!docs/developer/first-change.md
+!docs/project/
+docs/project/*
+!docs/project/field-tests.md

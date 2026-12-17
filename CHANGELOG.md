@@ -139,3 +139,9 @@
 - **方向键标签与真实 iOptron 转向修复**：`/control` 与实验性 Observing 方向键不再标注 RA/Dec、东西南北，仅保留箭头（无障碍标签改为向上/下/左/右移动），移动状态文字同步使用方向箭头，避免 AltAz/地平模式误导。2026-12-17 在 iOptron HAE 29C EC（AA/AltAz 模式）+ ASCOM V10.02 真机测试确认上下与左右都需要按轴校正：新增该 iOptron 驱动的精确覆盖，轴 1（上下）为标准正向 `+1.0`、轴 0（左右）为 `-1.0`；通用 ASCOM 默认仍为标准正向 `+1.0`（OmniSim/Sky Simulator 的已测覆盖保持 `-1.0`），并补充真实 iOptron 身份与四方向正负映射回归测试。
 
 - **公开预览发布准备（0.1.0-preview-20261217）**：版本默认值统一为 `0.1.0-preview-20261217`，`release-manifest.json` 的 `distribution_status` 切换为 `public-preview`（保留已知限制字段）；安装器 Inno 脚本更新默认版本，并将发布者/支持/更新链接修正为 `https://github.com/hongming/TouchUI-for-SharpCap`、`/issues`、`/releases`。三语 README、Quick Start、兼容性、发布评审、第三方许可说明、开发/实验性说明与 AGENTS 同步改为公开预览状态，加入 GitHub Releases 下载与 SHA-256 校验说明、未签名安装包 SmartScreen 提示、升级/卸载与用户数据保留说明、实体 iPhone Safari 与方向键修复结果及剩余预览限制。更新实机验证清单记录实体 iPhone Safari 验证、Gateway 所有权修复与 iOptron 按轴方向校正结果；干净包测试 123 项通过、发布扫描 0 问题。
+
+- **README 实机照片与截图更新**：三语 README 新增 2026-12-17 真机现场照片小节，选用 PC 端星点解析与标注、实体 iPhone Safari 夜视实时预览与底座控制两张照片；已去除设备序列号、本机用户路径与局域网地址等可识别信息并压缩为 PNG。同步用当前箭头版界面重新生成桌面与手机模拟截图，替换旧的 N/S/E/W、RA/Dec 方向键截图；新增图片纳入打包清单与包测试。
+
+## 2026-12-18 — 首页与文档导航
+
+- 三语首页前置下载与实机照片，登录和实验界面截图移入对应指南。新增文档索引、无硬件开发入门、代码索引及实机反馈指南。

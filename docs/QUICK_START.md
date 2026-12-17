@@ -2,7 +2,7 @@
 
 This guide takes you from a clean Windows computer to a working TouchUI for SharpCap console. TouchUI is a companion to SharpCap: SharpCap keeps control of the camera and image capture, while TouchUI provides a touch-friendly browser console and a Windows launcher.
 
-> **Preview release.** Download the per-user Windows installer and source package from [GitHub Releases](https://github.com/hongming/TouchUI-for-SharpCap/releases). This is an early public preview (pre-release): automated checks and a **2026-12-17 real-hardware field test** pass with an **iOptron HAE 29C EC mount in AA mode**, **ZWO ASI585MC camera** and **Surface Go 3**; physical **iPhone Safari** LAN pairing and direction controls are also confirmed. Broader mount coverage, long camera runs, explicit Solve + Sync and broader optics, some iPhone Safari edge cases and code signing remain outside the verified scope. The preview installer is unsigned. See [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
+> **Public preview.** Check [tested equipment and limitations](COMPATIBILITY.md) before connecting devices.
 
 ## Requirements
 
@@ -19,6 +19,8 @@ This guide takes you from a clean Windows computer to a working TouchUI for Shar
 4. Click **Start** in the launcher. It starts SharpCap with the fixed control script if SharpCap is not already running, waits for the local bridge, starts the local control service, and then shows two large choices: **This PC** and **Phone or tablet**.
 5. Choose **This PC** to open `http://127.0.0.1:8080/control` in your browser. The local login screen shows the **6-digit connection code** masked as `••••••`; click **Show code** or **Copy connection code** if needed, enter it in the console and click **Connect SharpCap**.
 6. Use the console to adjust exposure and gain, control the mount, query the offline catalogs, optionally open the read-only live preview, or capture the current SharpCap view to your computer.
+
+![Local connection screen](../assets/readme/control-login.png)
 
 To update, run a newer installer over the existing per-user installation; your settings and connection credential under `%LOCALAPPDATA%\PocketHC` are preserved. When you uninstall, `%LOCALAPPDATA%\PocketHC` is intentionally kept; remove it manually only if you want to erase the credential and settings.
 
