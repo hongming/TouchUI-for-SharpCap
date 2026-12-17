@@ -237,8 +237,9 @@ class BackendTests(unittest.TestCase):
 
     def test_shutdown_notice_owned_child(self):
         backend = self.backend()
+        self.assertEqual(backend.language, 'en')
         backend.start_gateway()
-        self.assertIn('自动停止', backend.shutdown_notice())
+        self.assertIn('stops the Gateway it started', backend.shutdown_notice())
 
     def test_start_all_with_manual_sharpcap_without_bridge_does_not_touch_or_duplicate(self):
         exe, script = self.make_sharpcap_files()
@@ -1060,8 +1061,10 @@ class LauncherUiTests(unittest.TestCase):
         self.temp.cleanup()
 
     def new_app(self, snapshot=None, capabilities=None, token=TOKEN,
-                auto_pump=True):
+                auto_pump=True, language=None):
         backend = FakeLauncherBackend(self.temp.name, snapshot, capabilities, token)
+        if language is not None:
+            backend.language = language
         app = launcher.LauncherApp(self.root, backend)
         app.smoke = True
         self.apps.append(app)
@@ -1610,10 +1613,12 @@ class LauncherUiTests(unittest.TestCase):
         pair_before = dict(app.pairing)
         app.open_settings()
         self.assertEqual(app.page, 'settings')
-        self.assertEqual(set(app.ui.settings_language_buttons), {'zh-CN', 'zh-TW', 'en'})
+        self.assertIsNotNone(app.ui.language_button)
+        self.assertEqual(app.ui.language_button.cget('text'), '简体中文')
         joined = '\n'.join(self.texts())
-        for label in ('设置', '常规', '界面语言', '连接', '帮助与诊断', '关于'):
+        for label in ('设置', '连接', '帮助与诊断', '关于'):
             self.assertIn(label, joined)
+        self.assertNotIn('界面语言', joined)
         self.assertEqual(len(backend.calls), calls_before)
         app.go_back()
         self.assertEqual(app.page, 'phone_qr')
@@ -1649,6 +1654,96 @@ class LauncherUiTests(unittest.TestCase):
         self.assertIs(app.snapshot, snapshot)
         app.busy = False
         app._render()
+
+    def test_default_english_and_header_language_menu_switches_qr_in_place(self):
+        with mock.patch.object(launcher, 'load_ui_language', return_value='en'):
+            app, backend = self.new_app(make_ready_snapshot(lan=True), language='')
+        self.assertEqual(app.language, 'en')
+        self.assertEqual(app.ui.language_button.cget('text'), 'English')
+        self.assertIn('Where would you like to control SharpCap?',
+                      '\n'.join(self.texts()))
+        app.on_card_phone()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'phone_qr')
+        pairing = dict(app.pairing)
+        snapshot = app.snapshot
+        calls = list(backend.calls)
+        create_calls = backend.pair_create_calls
+        app.toggle_language_menu()
+        self.assertTrue(app.language_menu_open)
+        self.assertEqual(set(app.ui.language_menu_buttons),
+                         {'zh-CN', 'zh-TW', 'en'})
+        self.assertEqual(app.ui.language_menu_buttons['zh-CN'].cget('text'),
+                         '简体中文')
+        self.assertEqual(app.ui.language_menu_buttons['zh-TW'].cget('text'),
+                         '繁體中文')
+        self.assertEqual(app.ui.language_menu_buttons['en'].cget('text'),
+                         'English')
+        self.assertIn('Language', '\n'.join(self.texts()))
+        app.ui.language_menu_buttons['zh-CN'].invoke()
+        self.assertFalse(app.language_menu_open)
+        self.assertIsNone(app.ui.language_menu)
+        self.assertEqual(app.language, 'zh-CN')
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertIn('用手机相机扫码连接', '\n'.join(self.texts()))
+        self.assertEqual(app.ui.language_button.cget('text'), '简体中文')
+        self.assertEqual(app.pairing['flow_id'], pairing['flow_id'])
+        self.assertIs(app.snapshot, snapshot)
+        self.assertEqual(backend.calls, calls)
+        self.assertEqual(backend.pair_create_calls, create_calls)
+        self.save_mock.assert_called_with('zh-CN')
+
+    def test_header_language_button_visible_on_pages_and_escape_closes_menu(self):
+        app, _ = self.new_app(make_ready_snapshot(lan=False))
+        self.assertIsNotNone(app.ui.language_button)
+        self.assertEqual(app.ui.language_button.cget('text'), '简体中文')
+        app.open_settings()
+        self.assertEqual(app.page, 'settings')
+        self.assertIsNotNone(app.ui.language_button)
+        app.go_back()
+        self.assertEqual(app.page, 'ready')
+        app.show_diagnostics()
+        self.assertEqual(app.page, 'diagnostics')
+        self.assertIsNotNone(app.ui.language_button)
+        app.go_back()
+        app.show_logs()
+        self.assertEqual(app.page, 'logs')
+        self.assertIsNotNone(app.ui.language_button)
+        app.go_back()
+        app.open_settings()
+        app.show_advanced()
+        self.assertEqual(app.page, 'advanced')
+        self.assertIsNotNone(app.ui.language_button)
+        app.go_back()
+        self.assertEqual(app.page, 'settings')
+        self.assertIsNotNone(app.ui.language_button)
+        app.go_back()
+        app.on_card_phone()
+        self.assertEqual(app.page, 'phone_permission')
+        self.assertIsNotNone(app.ui.language_button)
+        app.toggle_language_menu()
+        self.assertTrue(app.language_menu_open)
+        self.assertIsNotNone(app.ui.language_menu)
+        app.toggle_language_menu()
+        self.assertFalse(app.language_menu_open)
+        self.assertIsNone(app.ui.language_menu)
+        app.toggle_language_menu()
+        app.busy = True
+        app.busy_kind = 'probe'
+        app.handle_escape()
+        self.assertFalse(app.language_menu_open)
+        self.assertEqual(app.page, 'phone_permission')
+        self.assertTrue(app.busy)
+        app.busy = False
+
+    def test_language_menu_stays_available_on_missing_bridge_page(self):
+        app, _ = self.new_app(make_snapshot(sharpcap=True, bridge=False))
+        self.assertEqual(app.page, 'missing_bridge')
+        self.assertIsNotNone(app.ui.language_button)
+        app.toggle_language_menu()
+        self.assertTrue(app.language_menu_open)
+        self.assertEqual(set(app.ui.language_menu_buttons),
+                         {'zh-CN', 'zh-TW', 'en'})
 
     def test_diagnostics_show_technical_details_without_credentials(self):
         app, backend = self.make_ready_lan_app(lan=False)

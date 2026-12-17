@@ -132,6 +132,10 @@ class LauncherUI(object):
         self.cleanup = []
         self.back_button = None
         self.settings_button = None
+        self.language_button = None
+        self.language_menu = None
+        self.language_menu_buttons = {}
+        self.language_menu_heading = None
         self.primary_button = None
         self.secondary_button = None
         self.status_label = None
@@ -146,7 +150,6 @@ class LauncherUI(object):
         self.pin_copy = None
         self.pin_feedback = None
         self.allow_lan_switch = None
-        self.settings_language_buttons = {}
         self._setup_window()
         self._build_shell()
 
@@ -189,6 +192,7 @@ class LauncherUI(object):
             pass
 
     def destroy(self):
+        self._destroy_language_menu()
         self._run_cleanup()
         try:
             self.root.unbind_all('<MouseWheel>')
@@ -381,6 +385,7 @@ class LauncherUI(object):
         scroll_pos = self.scroll.yview_fraction() if self.scroll else 0.0
         had_scroll = self.scroll is not None
         self._run_cleanup()
+        self._destroy_language_menu()
         self.wrap_labels = []
         self.primary_button = None
         self.secondary_button = None
@@ -396,7 +401,6 @@ class LauncherUI(object):
         self.pin_copy = None
         self.pin_feedback = None
         self.allow_lan_switch = None
-        self.settings_language_buttons = {}
         self._mirror_aliases()
         if self.page_frame is not None:
             try:
@@ -412,6 +416,8 @@ class LauncherUI(object):
         if method is None:
             method = self._render_error
         method()
+        if getattr(self.app, 'language_menu_open', False):
+            self._build_language_menu()
         self._mirror_aliases()
         self.root.update_idletasks()
         self._update_wraps()
@@ -444,6 +450,7 @@ class LauncherUI(object):
             child.destroy()
         self.back_button = None
         self.settings_button = None
+        self.language_button = None
         pad = t.px(14)
         target = self.app.back_target()
         show_back = target is not None and self.app.page not in (
@@ -475,6 +482,78 @@ class LauncherUI(object):
                 bg=t.color('header'), text_color=t.color('muted'),
                 icon_color=t.color('muted'))
             self.settings_button.pack(side='right', padx=(0, t.px(12)))
+        self.language_button = TouchButton(
+            self.header, t, text=self.app._language_name(self.app.language),
+            command=self.app.toggle_language_menu, kind='secondary',
+            icon='globe', height=44, font=t.fonts['button_small'],
+            radius=12)
+        self.language_button.pack(
+            side='right',
+            padx=(0, t.px(8) if self.settings_button is not None else t.px(12)))
+
+    # -- language menu ----------------------------------------------------
+    def show_language_menu(self):
+        if self.app.closed:
+            return
+        self._build_language_menu()
+
+    def hide_language_menu(self):
+        self._destroy_language_menu()
+
+    def _destroy_language_menu(self):
+        if self.language_menu is not None:
+            try:
+                self.language_menu.destroy()
+            except Exception:
+                pass
+        self.language_menu = None
+        self.language_menu_buttons = {}
+        self.language_menu_heading = None
+
+    def _focus_language_menu_button(self, button):
+        if self.language_menu is None or self.app.closed:
+            return
+        try:
+            if button is not None and button.winfo_exists():
+                button.focus_set()
+        except Exception:
+            pass
+
+    def _build_language_menu(self):
+        if self.app.closed or not getattr(self.app, 'language_menu_open', False):
+            return
+        self._destroy_language_menu()
+        t = self.theme
+        menu = tk.Frame(self.root, bg=t.color('card'),
+                        highlightbackground=t.color('line'),
+                        highlightthickness=max(1, t.px(1)), bd=0)
+        heading = tk.Label(menu, text=self.app._t('界面语言'),
+                           bg=t.color('card'), fg=t.color('muted'),
+                           font=t.fonts['small_bold'], anchor='w')
+        heading.pack(fill='x', padx=t.px(14), pady=(t.px(10), t.px(6)))
+        for code in ('zh-CN', 'zh-TW', 'en'):
+            selected = (code == self.app.language)
+            btn = TouchButton(
+                menu, t, text=self.app._language_name(code),
+                command=lambda c=code: self.app.choose_language(c),
+                kind='primary' if selected else 'secondary',
+                height=48, font=t.fonts['button_small'])
+            btn.pack(fill='x', padx=t.px(10),
+                     pady=(0, t.px(10) if code == 'en' else t.px(6)))
+            self.language_menu_buttons[code] = btn
+        menu.place(relx=1.0, x=-t.px(12),
+                   y=t.px(HEADER_HEIGHT) + t.px(6),
+                   anchor='ne', width=t.px(236))
+        menu.lift()
+        self.language_menu = menu
+        self.language_menu_heading = heading
+        focus = self.language_menu_buttons.get(self.app.language) or \
+            self.language_menu_buttons.get('en')
+        try:
+            self.root.after_idle(
+                lambda w=focus: self._focus_language_menu_button(w))
+        except Exception:
+            self._focus_language_menu_button(focus)
 
     def _prepare(self, scroll=False, pad_x=PAGE_PAD_X, pad_y=PAGE_PAD_Y):
         if scroll:
@@ -912,23 +991,6 @@ class LauncherUI(object):
         title = self.make_label(body, self.app._t('设置'), style='title',
                                 anchor='w')
         title.pack(fill='x', pady=(0, self.s(4)))
-        self._group_heading(body, self.app._t('常规'))
-        lang_lbl = self.make_label(body, self.app._t('界面语言'), style='body',
-                                   anchor='w')
-        lang_lbl.pack(fill='x', pady=(0, self.s(4)))
-        lang_row = tk.Frame(body, bg=self.color('window'))
-        lang_row.pack(fill='x', pady=(0, self.s(4)))
-        for i, code in enumerate(('zh-CN', 'zh-TW', 'en')):
-            selected = (code == self.app.language)
-            btn = TouchButton(
-                lang_row, self.theme, text=self.app._language_name(code),
-                command=lambda c=code: self.app.set_language(c, persist=True),
-                kind='primary' if selected else 'secondary',
-                height=48, font=self.theme.fonts['button_small'])
-            btn.grid(row=0, column=i, sticky='ew', padx=(0 if i == 0 else self.s(6), 0))
-            lang_row.grid_columnconfigure(i, weight=1, uniform='lang')
-            self.settings_language_buttons[code] = btn
-
         self._group_heading(body, self.app._t('连接'))
         gateway = (self.app.snapshot or {}).get('gateway') or {}
         ready = self.app.runtime_state == 'ready'

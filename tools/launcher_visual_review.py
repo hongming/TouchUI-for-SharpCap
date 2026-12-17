@@ -119,7 +119,8 @@ SCENES = (
     'idle', 'starting', 'ready', 'local', 'phone_permission',
     'phone_enabling', 'phone_qr', 'phone_paired', 'phone_expired',
     'phone_help', 'missing_bridge', 'startup_failed', 'settings',
-    'diagnostics', 'advanced', 'logs', 'disable_lan', 'troubleshooting')
+    'diagnostics', 'advanced', 'logs', 'disable_lan', 'troubleshooting',
+    'language_menu')
 
 
 def wait_idle(root, app, timeout=4.0):
@@ -136,7 +137,7 @@ def wait_idle(root, app, timeout=4.0):
 def setup_scene(root, language, scene):
     snapshot = base_snapshot()
     if scene in ('ready', 'local', 'settings', 'diagnostics', 'advanced',
-                 'logs', 'troubleshooting'):
+                 'logs', 'troubleshooting', 'language_menu'):
         snapshot = base_snapshot(True, True, True, lan=False, owned=False)
     elif scene in ('phone_permission',):
         snapshot = base_snapshot(True, True, True, lan=False, owned=False)
@@ -205,6 +206,9 @@ def setup_scene(root, language, scene):
     elif scene == 'troubleshooting':
         app.open_settings()
         app.show_troubleshooting()
+    elif scene == 'language_menu':
+        app.toggle_language_menu()
+        root.update()
     return app, backend
 
 

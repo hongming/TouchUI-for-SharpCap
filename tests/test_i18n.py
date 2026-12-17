@@ -17,11 +17,11 @@ PAGE = ROOT / 'bridge' / 'control_panel.html'
 
 
 class PreferenceTests(unittest.TestCase):
-    def test_default_is_simplified_chinese(self):
+    def test_default_is_english(self):
         with patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(config.load_ui_language(), 'zh-CN')
-            self.assertEqual(config.normalize_ui_language(None), 'zh-CN')
-            self.assertEqual(config.normalize_ui_language('fr-FR'), 'zh-CN')
+            self.assertEqual(config.load_ui_language(), 'en')
+            self.assertEqual(config.normalize_ui_language(None), 'en')
+            self.assertEqual(config.normalize_ui_language('fr-FR'), 'en')
 
     def test_aliases_normalize_to_supported_codes(self):
         self.assertEqual(config.canonical_ui_language('zh-Hans'), 'zh-CN')
@@ -45,13 +45,13 @@ class PreferenceTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     config.save_ui_language('invalid')
 
-    def test_invalid_file_value_falls_back_to_simplified(self):
+    def test_invalid_file_value_falls_back_to_english(self):
         with tempfile.TemporaryDirectory() as directory:
             with patch.dict(os.environ, {'LOCALAPPDATA': directory}):
                 path = Path(config.settings_path())
                 path.parent.mkdir(parents=True)
                 path.write_text('{broken', encoding='utf-8')
-                self.assertEqual(config.load_ui_language(), 'zh-CN')
+                self.assertEqual(config.load_ui_language(), 'en')
 
 
 class LauncherTranslationTests(unittest.TestCase):
@@ -88,9 +88,12 @@ class LauncherTranslationTests(unittest.TestCase):
         for needle in ('save_ui_language', 'load_ui_language', 'set_language',
                        'UI_LANGUAGE_NAMES'):
             self.assertIn(needle, source)
-        for needle in ("('zh-CN', 'zh-TW', 'en')", 'settings_language_buttons',
-                       'set_language'):
+        for needle in ('language_button', 'language_menu_buttons',
+                       "('zh-CN', 'zh-TW', 'en')", 'toggle_language_menu',
+                       'choose_language'):
             self.assertIn(needle, ui_source)
+        self.assertNotIn('settings_language_buttons', ui_source)
+        self.assertIn('language_menu_open', source)
 
     def test_launcher_placeholders_match_and_core_copy_is_present(self):
         from string import Formatter
@@ -264,20 +267,22 @@ class GatewayLanguageTests(unittest.TestCase):
         with urllib.request.urlopen(request) as response:
             return response.read().decode('utf-8')
 
-    def test_default_served_page_is_simplified_chinese(self):
-        body = self.request('/control')
-        self.assertIn('<html lang="zh-CN" data-ui-language="zh-CN">', body)
-        self.assertEqual(json.loads(self.request('/api/ui-language')),
-                         {'language': 'zh-CN'})
-
-    def test_post_saves_language_and_injects_it_on_next_load(self):
-        result = json.loads(self.request('/api/ui-language', {'language': 'en'}))
-        self.assertEqual(result, {'ok': True, 'language': 'en'})
-        self.assertEqual(json.loads(self.request('/api/ui-language')), {'language': 'en'})
+    def test_default_served_page_is_english(self):
         body = self.request('/control')
         self.assertIn('<html lang="en" data-ui-language="en">', body)
+        self.assertEqual(json.loads(self.request('/api/ui-language')),
+                         {'language': 'en'})
+
+    def test_post_saves_language_and_injects_it_on_next_load(self):
+        result = json.loads(self.request('/api/ui-language', {'language': 'zh-CN'}))
+        self.assertEqual(result, {'ok': True, 'language': 'zh-CN'})
+        self.assertEqual(json.loads(self.request('/api/ui-language')), {'language': 'zh-CN'})
+        body = self.request('/control')
+        self.assertIn('<html lang="zh-CN" data-ui-language="zh-CN">', body)
         self.request('/api/ui-language', {'language': 'zh-TW'})
         self.assertIn('<html lang="zh-TW" data-ui-language="zh-TW">', self.request('/control'))
+        self.request('/api/ui-language', {'language': 'en'})
+        self.assertIn('<html lang="en" data-ui-language="en">', self.request('/control'))
 
     def test_invalid_and_cross_origin_writes_are_refused(self):
         with self.assertRaises(urllib.error.HTTPError) as error:
@@ -288,7 +293,7 @@ class GatewayLanguageTests(unittest.TestCase):
                          {'Origin': 'http://evil.example'})
         self.assertEqual(error.exception.code, 403)
         self.assertEqual(json.loads(self.request('/api/ui-language')),
-                         {'language': 'zh-CN'})
+                         {'language': 'en'})
 
 
 if __name__ == '__main__':

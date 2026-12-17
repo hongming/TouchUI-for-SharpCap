@@ -45,7 +45,7 @@ def token_matches(candidate, token):
                                 short_code(token).encode('utf-8')))
 
 
-UI_LANGUAGE_DEFAULT = 'zh-CN'
+UI_LANGUAGE_DEFAULT = 'en'
 UI_LANGUAGE_CODES = ('zh-CN', 'zh-TW', 'en')
 UI_LANGUAGE_NAMES = {
     'zh-CN': '简体中文',
@@ -90,7 +90,7 @@ def _read_settings(path):
 
 
 def load_ui_language():
-    """Read the shared UI preference; missing/invalid settings default to zh-CN."""
+    """Read the shared UI preference; missing/invalid settings default to English."""
     path = settings_path()
     if not path:
         return UI_LANGUAGE_DEFAULT

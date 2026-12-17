@@ -627,11 +627,13 @@ TW = {
 
 def normalize_language(value):
     raw = str(value or '').strip().lower().replace('_', '-')
+    if raw in ('zh-cn', 'zh-hans', 'zh-hans-cn') or raw.startswith('zh-hans'):
+        return 'zh-CN'
     if raw.startswith('zh-hant') or raw == 'zh-tw':
         return 'zh-TW'
     if raw == 'en' or raw.startswith('en-'):
         return 'en'
-    return 'zh-CN'
+    return 'en'
 
 
 def has_key(key):

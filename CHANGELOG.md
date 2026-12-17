@@ -129,3 +129,5 @@
 
 - **启动器交互修正（不提前打开 Web）**：`--start-all` / `windows_one_click.cmd` 仍会自动启动 SharpCap、Bridge 与 Gateway，但成功后只进入 READY 双入口页，不再提前自动打开浏览器；只有用户在本机控制页点击 **打开本机控制台** 时才调用 `webbrowser.open`，避免浏览器已提前打开、复制连接码后再次点击又出现第二个页面。桌面快捷方式与普通启动器使用同一明确流程；新增测试覆盖 start-all → READY → 本机入口均不打开浏览器、确认按钮仅打开一次。
 - **TouchUI 构建标识**：`GATEWAY_BUILD` 改为 `touchui-control-20261217b`，Control `ADAPTER_BUILD` 改为 `touchui-adapter-20261217c`，设置页“关于”和连接诊断中的构建信息不再出现 PocketHC 字样。兼容标识（`PocketHC` 数据目录、`POCKETHC_TOKEN`、安装器 AppId、`assets/pockethc.ico`/`.svg`）按约束保持不变。
+
+- **全局默认英文与顶部栏语言按钮**：共享语言偏好默认值由 `zh-CN` 改为 `en`（`bridge/config.py`、启动器 `read_token` 与 `launcher_i18n` 回退同步），新安装或无效设置下启动器与 `/control` 均默认英文；已保存的语言偏好保持不变。语言选择从设置页移到启动器顶部栏常驻地球语言按钮，所有页面（含首页、错误、SharpCap 未加载脚本、二维码、设置、忙碌状态）均可见；点击展开三选一菜单（原生名称 `简体中文 / 繁體中文 / English`），当前语言高亮，支持键盘焦点与 Esc 关闭，选择后立即切换并保持当前页面、忙碌状态、配对状态、二维码对象与倒计时，不重启服务、不重新签发二维码。设置页移除语言分组；更新三语 README、快速开始、故障排查、架构、开发说明与视觉回归场景（新增 `language_menu`）。

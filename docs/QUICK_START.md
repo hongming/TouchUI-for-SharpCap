@@ -71,11 +71,12 @@ SharpCap does not automatically select a camera or connect a mount. Choose your 
 
 Local-browser connections on the same computer are the default. To use a phone on the same Wi-Fi or LAN, choose **Phone or tablet** in the launcher, explicitly allow local-network access when asked, and scan the one-time QR code. The launcher shows "Device paired" only after the phone reports a successful redemption to the local service. See [MOBILE_CONNECTION.md](MOBILE_CONNECTION.md) for every step, firewall guidance and how to turn it off again.
 
-## Launcher settings
+## Language and launcher settings
+
+The launcher and Control page default to **English** when no language has been saved yet. A globe language button is always visible in the launcher's top bar on every page. Click it and choose **简体中文**, **繁體中文** or **English**; the change applies immediately, keeps the current page, busy state and QR countdown, and never restarts the local service or reissues a QR code. The choice is shared with the Control page on the same computer.
 
 Click the gear button in the top-right corner to open **Settings**:
 
-- **Language:** switch between Simplified Chinese, Traditional Chinese and English immediately without restarting the local service or reissuing a QR code.
 - **LAN access:** enable or disable phone access. Turning it off asks for confirmation and restarts only a launcher-owned service on loopback.
 - **Local connection code:** show, hide or copy the 6-digit code for this computer.
 - **Connection details, Troubleshooting and Logs:** diagnose SharpCap, bridge and Gateway state, and open the launcher log folder.

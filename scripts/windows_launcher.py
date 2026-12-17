@@ -39,7 +39,8 @@ from urllib.request import Request, urlopen
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
-from bridge.config import load_ui_language, normalize_ui_language, save_ui_language
+from bridge.config import (UI_LANGUAGE_DEFAULT, load_ui_language,
+                           normalize_ui_language, save_ui_language)
 from bridge.edition import (DATA_DIR_NAME, EDITION, OBSERVING, PRODUCT_NAME,
                             TOKEN_ENV_VAR, GATEWAY_MODULE as EDITION_GATEWAY_MODULE,
                             GATEWAY_SOURCE as EDITION_GATEWAY_SOURCE)
@@ -87,7 +88,7 @@ def read_expected_build(root=PROJECT_ROOT, source=None):
     return match.group(1) if match else None
 
 
-def read_token(root=PROJECT_ROOT, language='zh-CN'):
+def read_token(root=PROJECT_ROOT, language=UI_LANGUAGE_DEFAULT):
     """Load the existing token without returning it in any user-facing text."""
     token = os.environ.get(TOKEN_ENV_VAR)
     if not token:
@@ -1086,6 +1087,8 @@ class LauncherApp(object):
         self._log_entries = []
         self._pump_after = None
         self._language_poll_counter = 0
+        self.language_menu_open = False
+        self._language_menu_page = None
         self.page = 'checking'
         self._back_targets = {'checking': None, 'idle': None, 'ready': None,
                               'starting': None, 'phone_paired': None,
@@ -1110,6 +1113,33 @@ class LauncherApp(object):
     def _language_name(self, code):
         return UI_LANGUAGE_NAMES.get(code, code)
 
+    def open_language_menu(self):
+        if self.closed:
+            return
+        self.language_menu_open = True
+        self._language_menu_page = self.page
+        self.ui.show_language_menu()
+
+    def close_language_menu(self):
+        if not getattr(self, 'language_menu_open', False):
+            return
+        self.language_menu_open = False
+        self._language_menu_page = None
+        if not self.closed:
+            self.ui.hide_language_menu()
+
+    def toggle_language_menu(self):
+        if self.closed:
+            return
+        if self.language_menu_open:
+            self.close_language_menu()
+        else:
+            self.open_language_menu()
+
+    def choose_language(self, code):
+        self.close_language_menu()
+        self.set_language(code, persist=True)
+
     def _mirror_ui_aliases(self):
         self.primary_button = self.ui.primary_button
         self.status_label = self.ui.status_label
@@ -1125,6 +1155,10 @@ class LauncherApp(object):
     def _render(self, preserve_scroll=True):
         if self.closed:
             return
+        if (getattr(self, 'language_menu_open', False) and
+                self._language_menu_page != self.page):
+            self.language_menu_open = False
+            self._language_menu_page = None
         self.ui.render(preserve_scroll=preserve_scroll)
         self._mirror_ui_aliases()
 
@@ -1181,6 +1215,8 @@ class LauncherApp(object):
     # -- language ---------------------------------------------------------
     def set_language(self, code, persist=True, refresh=True):
         code = normalize_ui_language(code)
+        if getattr(self, 'language_menu_open', False):
+            self.close_language_menu()
         changed = (code != getattr(self, 'language', None))
         self.language = code
         try:
@@ -1431,7 +1467,12 @@ class LauncherApp(object):
             self._render()
 
     def handle_escape(self):
-        if self.closed or self.busy:
+        if self.closed:
+            return
+        if getattr(self, 'language_menu_open', False):
+            self.close_language_menu()
+            return
+        if self.busy:
             return
         if self.page == 'disable_lan':
             self.cancel_disable_lan()

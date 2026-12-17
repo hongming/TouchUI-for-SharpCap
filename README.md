@@ -70,7 +70,8 @@ A Windows installer for your user account is planned after final validation, but
 5. Start observing: adjust exposure or gain, choose a target, open the optional preview, or click **Capture**.
 
 - **Connecting from a phone** needs the phone and computer on the same Wi-Fi/LAN, an explicit opt-in in the launcher and a one-time QR scan. Step-by-step instructions, firewall guidance and how to turn it off are in [Mobile Connection](docs/MOBILE_CONNECTION.md).
-- **Launcher settings** group language, LAN access, the local connection code, connection details, logs, troubleshooting and advanced tools behind the gear button. The launcher follows the current state, so technical details stay out of the main flow unless needed.
+- **Language:** the launcher and console default to English. A globe button in the launcher's top bar stays visible on every page and opens **简体中文 / 繁體中文 / English** choices; switching applies immediately without restarting the service or reissuing a QR code.
+- **Launcher settings** group LAN access, the local connection code, connection details, logs, troubleshooting and advanced tools behind the gear button. The launcher follows the current state, so technical details stay out of the main flow unless needed.
 - **Night and touch modes** are available from the **Night** button in the console header; details are in [Quick Start — Night and touch modes](docs/QUICK_START.md#night-and-touch-modes).
 - Something not working? See [Troubleshooting](docs/TROUBLESHOOTING.md).
 
