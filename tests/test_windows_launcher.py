@@ -57,7 +57,7 @@ class BackendTests(unittest.TestCase):
     def backend(self, **overrides):
         options = dict(
             root=self.root, host='127.0.0.1', port=8080, bridge_port=8765,
-            token=TOKEN, expected_build='test-build',
+            token=TOKEN, expected_build='test-build', language='en',
             health_getter=self.health_getter,
             bridge_probe_fn=lambda token, host, port: {
                 'reachable': True, 'ping_ok': True, 'protocol': '0.2',

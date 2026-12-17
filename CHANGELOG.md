@@ -131,3 +131,5 @@
 - **TouchUI 构建标识**：`GATEWAY_BUILD` 改为 `touchui-control-20261217b`，Control `ADAPTER_BUILD` 改为 `touchui-adapter-20261217c`，设置页“关于”和连接诊断中的构建信息不再出现 PocketHC 字样。兼容标识（`PocketHC` 数据目录、`POCKETHC_TOKEN`、安装器 AppId、`assets/pockethc.ico`/`.svg`）按约束保持不变。
 
 - **全局默认英文与顶部栏语言按钮**：共享语言偏好默认值由 `zh-CN` 改为 `en`（`bridge/config.py`、启动器 `read_token` 与 `launcher_i18n` 回退同步），新安装或无效设置下启动器与 `/control` 均默认英文；已保存的语言偏好保持不变。语言选择从设置页移到启动器顶部栏常驻地球语言按钮，所有页面（含首页、错误、SharpCap 未加载脚本、二维码、设置、忙碌状态）均可见；点击展开三选一菜单（原生名称 `简体中文 / 繁體中文 / English`），当前语言高亮，支持键盘焦点与 Esc 关闭，选择后立即切换并保持当前页面、忙碌状态、配对状态、二维码对象与倒计时，不重启服务、不重新签发二维码。设置页移除语言分组；更新三语 README、快速开始、故障排查、架构、开发说明与视觉回归场景（新增 `language_menu`）。
+
+- **真机现场验收通过（2026-12-17）**：项目所有者在 **iOptron HAE 29C EC（AA 模式）** + **ZWO ASI585MC** + **Surface Go 3** 上完成真机现场测试：连接赤道仪、相机功能、GoTo、Tracking、解析、标注、天体列表与拍照均成功，判定真机测试通过；同日通过 Inno Setup 安装包 `0.1.0-preview-20261217` 在 Surface Go 3 上完成干净安装，随包运行 122 项测试与启动器自检通过。同步更新三语 README、兼容性、发布评审、快速开始、开发与实验性说明以及真机验证清单；仍待验证：真实星空下的显式 Solve + Sync 与更多光学配置、其他 iOptron 型号/连接模式/固件及长时或断连边界、相机长时间运行、实体 iPhone Safari 与安装包原地升级。

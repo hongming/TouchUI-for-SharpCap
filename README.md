@@ -18,7 +18,7 @@ English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 TouchUI for SharpCap is an independent, unofficial companion interface for SharpCap. SharpCap still runs on your Windows computer and handles the camera, live view and image capture. TouchUI adds a large-button browser console and a Windows launcher so you can operate comfortably from a touchscreen, tablet or phone — including in the dark with a red night-vision mode.
 
-> **Preview status.** TouchUI for SharpCap is an early preview candidate. Automated tests and initial Windows checks are passing, including the **iOptron HAE 29C EC mount in AA mode** with a simulated **Sky Simulator** camera. Real-sky/optics, broader mount coverage, long camera runs, physical iPhone Safari and final installer validation are still in progress. See the [Release review](docs/RELEASE_REVIEW.md) for current status.
+> **Preview status.** TouchUI for SharpCap is an early preview candidate. Automated tests and initial Windows checks are passing, including a **2026-12-17 real-hardware field test** with an **iOptron HAE 29C EC mount in AA mode**, a **ZWO ASI585MC camera** and a **Surface Go 3**: mount and camera connection, GoTo, Tracking, plate solving, annotation, offline catalog and capture. Broader mount coverage, long camera runs, explicit Solve + Sync on real sky, physical iPhone Safari and installer upgrade validation are still in progress. See the [Release review](docs/RELEASE_REVIEW.md) for current status.
 
 ## What can I do?
 
@@ -53,7 +53,7 @@ The Control console on desktop (simulated camera and mount):
 - SharpCap 4.1, 64-bit, with scripting enabled
 - A modern browser: Edge, Chrome or Safari
 
-**Tested so far:** automated and initial Windows checks, SharpCap Test Camera, ZWO ASI585MC desktop checks, an ASCOM OmniSim simulated mount, and an **iOptron HAE 29C EC mount in AA mode** (with a **Sky Simulator** simulated camera). **Still being field-validated:** real sky and optics, other iOptron models/connection modes/firmware and long-session or disconnect edge cases, long camera runs, physical iPhone Safari and the final Windows installer. TouchUI never changes mount Tracking, GoTo, Sync or movement on its own.
+**Tested so far:** automated and initial Windows checks; SharpCap Test Camera; **ZWO ASI585MC**; an ASCOM OmniSim simulated mount; an **iOptron HAE 29C EC mount in AA mode** with a **Sky Simulator** simulated camera; and a **2026-12-17 real-hardware field test** on an **iOptron HAE 29C EC mount in AA mode** with a **ZWO ASI585MC camera** on a **Surface Go 3** (mount connection, camera controls, GoTo, Tracking, plate solving, annotation, offline catalog and capture). **Still being field-validated:** other iOptron models/connection modes/firmware and long-session or disconnect edge cases, long camera runs, explicit Solve + Sync and broader optics/fields, physical iPhone Safari and Windows installer upgrade validation. TouchUI never changes mount Tracking, GoTo, Sync or movement on its own.
 
 See [Compatibility](docs/COMPATIBILITY.md) for the full list and known limits.
 

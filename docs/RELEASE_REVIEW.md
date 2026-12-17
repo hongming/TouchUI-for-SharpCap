@@ -22,14 +22,16 @@ On 2026-12-16 the project owner confirmed the following recommendations item by 
 
 ## Field-validation update (2026-12-17)
 
-- **iOptron HAE 29C EC in AA mode:** current end-to-end checks passed on the real mount. The camera used for this run was **Sky Simulator** (simulated), so real-camera and real-sky coverage are still open. This partially closes the mount validation blocker; see blocker 2 below for what remains.
+- **iOptron HAE 29C EC in AA mode with Sky Simulator (earlier run):** current end-to-end checks passed on the real mount with a **Sky Simulator** simulated camera; this remains the simulator integration baseline.
+- **Real-hardware field test (passed):** the project owner tested an **iOptron HAE 29C EC in AA mode** with a **ZWO ASI585MC** camera on a **Surface Go 3**. Mount connection, camera controls, GoTo, Tracking, plate solving, annotation, offline catalog/object list and native capture all succeeded, and the operator recorded field acceptance as passed for this equipment combination. Explicit Solve + Sync, broader optics/fields, other mount models/modes/firmware, long runs and physical phone Safari remain open below.
+- **Windows installer:** per-user installer `0.1.0-preview-20261217` was built on Windows with Inno Setup and clean-installed on the Surface Go 3 (`%LOCALAPPDATA%\Programs\PocketHC`); bundled-runtime tests ran 122 OK, the launcher self-test passed without token leakage, and legacy directories and old shortcuts were removed.
 
 ## Field-validation blockers (still open; status remains `internal-acceptance-only`)
 
-1. **Real sky**: solving, deep-sky annotation, Solve + Sync, catalog GoTo and Tracking boundaries with real optics and a real star field.
-2. **Broader real-mount coverage**: the iOptron HAE 29C EC in AA mode has passed current checks; other iOptron models, connection modes and firmware versions, and long-session/disconnect/stop-lease edge cases are still open. Keep the 30° altitude gate, explicit Tracking and stop obligations guarded on every mount.
+1. **Real sky (remaining scope)**: explicit Solve + Sync on real sky and broader optics/fields. Real-sky plate solving, annotation, catalog GoTo and Tracking passed in the 2026-12-17 field test; keep automated coverage for the rest.
+2. **Broader real-mount coverage**: the iOptron HAE 29C EC in AA mode has passed current checks with both a Sky Simulator camera and a real ZWO ASI585MC camera; other iOptron models, connection modes and firmware versions, and long-session/disconnect/stop-lease edge cases are still open. Keep the 30° altitude gate, explicit Tracking and stop obligations guarded on every mount.
 3. **Real camera long-duration runs and exception paths**: repeated sessions/long runs, session expiry/exhaustion, reconnect/switch, Binning re-identification, temporary preview file limits and cleanup, SharpCap stability.
 4. **Physical iPhone Safari**: Control page touch, long-press move/background/lock-screen/offline stop and preview recovery; use an approved temporary tunnel and do not open the firewall by default.
-5. **Final build, deployment and upgrade validation**: sync to the final production host, clean old shortcuts, verify credential/user-data preservation and real ASI585MC preview.
+5. **Final build, deployment and upgrade validation**: clean per-user installer installation is verified on the Surface Go 3; in-place upgrade over an older install, public release-artifact validation and real ASI585MC preview re-check remain open.
 
 Observing is an experimental, unsupported module; its feature completeness is not a release blocker for the official package, but default Control isolation, the manual entry point and the experimental warning must pass package tests.

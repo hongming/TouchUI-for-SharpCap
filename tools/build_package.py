@@ -27,7 +27,7 @@ PACKAGE_DISPLAY_NAME = 'TouchUI for SharpCap'
 PACKAGE_VERSION = '0.1.0-preview-20261215'
 ZIP_TIMESTAMP = (2026, 12, 15, 0, 0, 0)
 BLOCKERS = [
-    'Field validation pending: real sky, real iOptron, long-running camera, physical iPhone Safari, and final production-host upgrade.',
+    'Field validation pending: broader mount models/modes/firmware and disconnect edge cases, long-running camera, explicit Solve + Sync on real sky, physical iPhone Safari, and installer upgrade validation.',
 ]
 FORBIDDEN_SUFFIXES = ('.pyc', '.pyo', '.png', '.jpg', '.jpeg', '.gif', '.bmp',
                       '.webp', '.pdf', '.log', '.pem', '.key', '.pfx', '.p12',

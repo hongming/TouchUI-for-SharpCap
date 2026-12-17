@@ -2,7 +2,7 @@
 
 This guide takes you from a clean Windows computer to a working TouchUI for SharpCap console. TouchUI is a companion to SharpCap: SharpCap keeps control of the camera and image capture, while TouchUI provides a touch-friendly browser console and a Windows launcher.
 
-> **Preview status.** A Windows installer is planned after final validation but is not yet published on GitHub Releases. Until then, use the **Run from source** section below. Current checks pass on an iOptron HAE 29C EC mount in AA mode with a Sky Simulator camera; real-sky/optics, broader mount coverage, long-run camera, physical iPhone Safari and final installer validation are still in progress. See [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
+> **Preview status.** A Windows installer is planned after final validation but is not yet published on GitHub Releases. Until then, use the **Run from source** section below. Automated checks and a **2026-12-17 real-hardware field test** pass with an **iOptron HAE 29C EC mount in AA mode**, **ZWO ASI585MC camera** and **Surface Go 3** (mount/camera connection, GoTo, Tracking, solving, annotation, catalog and capture); the per-user preview installer has been built and clean-installed on that host. Broader mount coverage, long camera runs, explicit Solve + Sync on real sky, physical iPhone Safari and installer upgrade validation are still in progress. See [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
 
 ## Requirements
 

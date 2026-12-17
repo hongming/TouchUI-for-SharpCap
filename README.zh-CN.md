@@ -20,7 +20,7 @@
 
 TouchUI for SharpCap 是一个独立、非官方的 SharpCap 触控伴随界面。SharpCap 仍在你的 Windows 电脑上负责相机、实时画面和图像采集；TouchUI 提供大按钮的浏览器控制台和 Windows 启动器，让你在触控屏、平板或手机上都能顺手操作，并支持适合暗夜观测的红色夜视模式。
 
-> **预览状态。** TouchUI for SharpCap 目前是早期候选预览版。自动测试和初步 Windows 验证已通过，并已在 **iOptron HAE 29C EC 底座（AA 模式）** 上测试通过（相机仍使用 **Sky Simulator** 模拟）；真实星空与光学系统、更多底座型号与模式、相机长时间运行、实体 iPhone Safari 以及最终安装包的现场验收仍在进行。详细状态见[发布评审记录](docs/RELEASE_REVIEW.md)。
+> **预览状态。** TouchUI for SharpCap 目前是早期候选预览版。自动测试和初步 Windows 验证已通过，并已在 **2026-12-17 真机现场测试** 中通过：**iOptron HAE 29C EC 底座（AA 模式）**、**ZWO ASI585MC 摄像头** 与 **Surface Go 3**，完成底座与相机连接、GoTo、Tracking、解析、标注、离线星表与拍照。更多底座型号与模式、相机长时间运行、真实星空下的显式 Solve + Sync、实体 iPhone Safari 以及安装包升级验证仍在进行。详细状态见[发布评审记录](docs/RELEASE_REVIEW.md)。
 
 ## 我能做什么？
 
@@ -55,7 +55,7 @@ TouchUI for SharpCap 是一个独立、非官方的 SharpCap 触控伴随界面�
 - SharpCap 4.1（64 位），并已启用脚本功能
 - 现代浏览器：Edge、Chrome 或 Safari
 
-**目前已验证：** 自动测试和初步 Windows 检查、SharpCap Test Camera、ZWO ASI585MC 桌面检查、ASCOM OmniSim 模拟底座，以及 **iOptron HAE 29C EC 底座（AA 模式）**（相机使用 **Sky Simulator** 模拟）。**仍在现场验收：** 真实星空与光学系统、其他 iOptron 型号/连接模式/固件及长时间运行或断开等边界、相机长时间运行、实体 iPhone Safari 以及最终 Windows 安装包。TouchUI 不会自动修改底座的 Tracking、GoTo、Sync 或移动状态。
+**目前已验证：** 自动测试和初步 Windows 检查、SharpCap Test Camera、**ZWO ASI585MC**、ASCOM OmniSim 模拟底座、**iOptron HAE 29C EC 底座（AA 模式）**（相机使用 **Sky Simulator** 模拟），以及 **2026-12-17 真机现场测试**：**iOptron HAE 29C EC 底座（AA 模式）** + **ZWO ASI585MC 摄像头** + **Surface Go 3**（底座连接、相机功能、GoTo、Tracking、解析、标注、星表与拍照）。**仍在现场验收：** 其他 iOptron 型号/连接模式/固件及长时间运行或断开等边界、相机长时间运行、真实星空下的显式 Solve + Sync 与更多光学配置、实体 iPhone Safari 以及 Windows 安装包升级验证。TouchUI 不会自动修改底座的 Tracking、GoTo、Sync 或移动状态。
 
 完整列表与已知限制见[兼容性](docs/COMPATIBILITY.md)。
 

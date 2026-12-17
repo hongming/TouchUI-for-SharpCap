@@ -106,7 +106,7 @@ When adding a feature:
 2. Add new runtime files to `packaging/package-files.txt`; update `required` lists in `tools/build_windows_installer.py` / `tests/test_package_build.py` when public docs are added.
 3. If changing build markers, update expected markers in `tests/test_package_build.py` and embedded subprocess assertions.
 4. Update public docs under `docs/`, `CHANGELOG.md` and, when user-facing, the three READMEs. New launcher runtime modules must be listed in `packaging/package-files.txt` and the installer required-file check; keep development-only tools and prototypes out of the package.
-5. Run internal tests, browser behavior tests, rebuild the clean package and run clean-package tests. Report verified items and unverified items plainly (physical phone Safari, real sky/optics, other mount models/modes, Windows installer build, deployment host) instead of assuming success.
+5. Run internal tests, browser behavior tests, rebuild the clean package and run clean-package tests. Report verified items and unverified items plainly (physical phone Safari, other mount models/modes/firmware, long-run camera, explicit Solve + Sync and broader optics, installer upgrade, deployment host) instead of assuming success.
 
 ## Public documentation set
 
