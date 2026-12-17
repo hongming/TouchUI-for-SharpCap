@@ -50,16 +50,43 @@ KNOWN_DRIVER_OVERRIDES = (
         # unit; verified again with a bounded move before acceptance.
         'jog_rate_scale': 1.0 / SIDEREAL_RATE_DEG_PER_SECOND,
     },
+    {
+        'key': 'ioptron_ascom',
+        'name': 'iOptron CEM120,70,40,26, GEM, HEM, HAE, HAZ series and SkyHunter Mount',
+        'description': 'iOptron CEM120,70,40,26, GEM, HEM, HAE, HAZ series and SkyHunter Mount',
+        'driver_prefix': 'iOptron CEM120,70,40,26, GEM, HEM, HAE, HAZ series and SkyHunter Mount Driver',
+        # Real-hardware verification 2026-12-17: iOptron HAE 29C EC in
+        # AltAz/AA mode with iOptron ASCOM driver V10.02.  Vertical axis 1 uses
+        # standard positive ASCOM direction; horizontal axis 0 is reversed
+        # relative to the UI right/left arrows (observed after a first pass
+        # that made both axes positive and left/right remained inverted).
+        # Other iOptron models/modes sharing this driver need separate checks.
+        'jog_axis_signs': (-1.0, 1.0),
+        'jog_rate_mode': 'degrees_per_second',
+        'jog_rate_scale': 1.0 / SIDEREAL_RATE_DEG_PER_SECOND,
+    },
 )
 
+def _profile_axis_signs(profile):
+    """Return (axis0_sign, axis1_sign) for a driver profile."""
+    signs = profile.get('jog_axis_signs')
+    if signs is None:
+        scalar = float(profile.get('jog_axis_sign', 1.0))
+        return (scalar, scalar)
+    if len(signs) != 2:
+        raise ValueError('jog_axis_signs must contain two signs')
+    return (float(signs[0]), float(signs[1]))
+
 # Default profile for connected ASCOM / ASCOM Alpaca drivers that do not need
-# one of the measured overrides above.  ASCOM MoveAxis rates are expressed in
-# degrees/second and positive axes match the verified -1 UI convention through
-# SharpCap's MountProxy; keep this profile explicit so UI direction and units
-# stay consistent.
+# one of the measured overrides above.  ASCOM MoveAxis uses positive axis rates
+# to increase the commanded axis; this was verified on a real iOptron HAE 29C EC
+# in AltAz/AA mode with iOptron ASCOM driver V10.02 on 2026-12-17 (the previous
+# -1 assumption reversed all four UI arrows).  Simulator quirks remain isolated
+# in KNOWN_DRIVER_OVERRIDES; the rate scale still converts UI degrees/second to
+# SharpCap's sidereal-multiple MoveAxis convention.
 GENERIC_ASCOM_PROFILE = {
     'key': 'ascom',
-    'jog_axis_sign': -1.0,
+    'jog_axis_sign': 1.0,
     'jog_rate_mode': 'degrees_per_second',
     'jog_rate_scale': 1.0 / SIDEREAL_RATE_DEG_PER_SECOND,
 }
@@ -164,6 +191,7 @@ def mount_identity(mount):
         'ascom_object_id': str(id(ascom)) if ascom is not None else None,
         'driver_key': None,
         'jog_axis_sign': None,
+        'jog_axis_signs': None,
         'jog_rate_mode': None,
         'jog_rate_scale': 1.0,
         'allowed': False,
@@ -192,11 +220,13 @@ def mount_identity(mount):
         if identity['connected'] or identity['sharpcap_connected']:
             profile = matched or GENERIC_ASCOM_PROFILE
             identity['allowed'] = True
+            signs = _profile_axis_signs(profile)
             identity['driver_key'] = profile.get('key')
-            identity['jog_axis_sign'] = float(profile.get('jog_axis_sign', -1.0))
+            identity['jog_axis_signs'] = [signs[0], signs[1]]
+            identity['jog_axis_sign'] = (signs[0] if signs[0] == signs[1] else None)
             identity['jog_rate_mode'] = profile.get('jog_rate_mode', 'degrees_per_second')
             identity['jog_rate_scale'] = float(profile.get('jog_rate_scale', 1.0))
-            identity['reason'] = ('Explicit simulator driver identity matched' if matched
+            identity['reason'] = ('Explicit measured driver override matched' if matched
                                   else 'Connected ASCOM/ASCOM Alpaca mount')
         else:
             identity['reason'] = 'ASCOM/ASCOM Alpaca mount is not connected'
@@ -1203,7 +1233,11 @@ class MountController(object):
                 if multiplier is None:
                     multiplier = _rate_multiplier(list(mount.GetSlewRates())[0], 0) if list(mount.GetSlewRates()) else rate
                 command_rate = _jog_command_rate(identity, rate, multiplier)
-                axis_sign = float(identity.get('jog_axis_sign') or 1.0)
+                signs = identity.get('jog_axis_signs')
+                if not (isinstance(signs, (list, tuple)) and len(signs) == 2):
+                    scalar = float(identity.get('jog_axis_sign') or 1.0)
+                    signs = (scalar, scalar)
+                axis_sign = float(signs[axis_number])
                 try:
                     mount.MoveAxis(axis_number, float(direction) * axis_sign * command_rate)
                 except Exception as error:

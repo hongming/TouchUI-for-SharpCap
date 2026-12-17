@@ -1048,20 +1048,20 @@
         </div>
         <div class="pad" role="group" aria-label="底座方向">
           <button class="jog blank" tabindex="-1" type="button" aria-hidden="true"></button>
-          <button class="jog" data-axis="dec" data-direction="1" type="button" aria-label="向北移动 Dec 正" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg><span>北</span><small>Dec+</small>
+          <button class="jog" data-axis="dec" data-direction="1" type="button" aria-label="向上移动" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
           </button>
           <button class="jog blank" tabindex="-1" type="button" aria-hidden="true"></button>
-          <button class="jog" data-axis="ra" data-direction="-1" type="button" aria-label="向西移动 RA 负" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" transform="rotate(-90 12 12)"/></svg><span>西</span><small>RA−</small>
+          <button class="jog" data-axis="ra" data-direction="-1" type="button" aria-label="向左移动" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" transform="rotate(-90 12 12)"/></svg>
           </button>
           <button id="jogStop" class="jog stop" type="button" aria-label="停止移动" disabled>停</button>
-          <button class="jog" data-axis="ra" data-direction="1" type="button" aria-label="向东移动 RA 正" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" transform="rotate(90 12 12)"/></svg><span>东</span><small>RA+</small>
+          <button class="jog" data-axis="ra" data-direction="1" type="button" aria-label="向右移动" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" transform="rotate(90 12 12)"/></svg>
           </button>
           <button class="jog blank" tabindex="-1" type="button" aria-hidden="true"></button>
-          <button class="jog" data-axis="dec" data-direction="-1" type="button" aria-label="向南移动 Dec 负" disabled>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" transform="rotate(180 12 12)"/></svg><span>南</span><small>Dec−</small>
+          <button class="jog" data-axis="dec" data-direction="-1" type="button" aria-label="向下移动" disabled>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7" transform="rotate(180 12 12)"/></svg>
           </button>
           <button class="jog blank" tabindex="-1" type="button" aria-hidden="true"></button>
         </div>
@@ -1299,14 +1299,10 @@
   "移动速度": "Move speed",
   "读取中…": "Loading…",
   "底座方向": "Mount direction",
-  "北": "N",
-  "西": "W",
-  "东": "E",
-  "南": "S",
-  "向北移动 Dec 正": "Move north (Dec +)",
-  "向西移动 RA 负": "Move west (RA −)",
-  "向东移动 RA 正": "Move east (RA +)",
-  "向南移动 Dec 负": "Move south (Dec −)",
+  "向上移动": "Move up",
+  "向下移动": "Move down",
+  "向左移动": "Move left",
+  "向右移动": "Move right",
   "停止移动": "Stop motion",
   "停": "Stop",
   "移动状态": "Motion",
@@ -1601,14 +1597,10 @@
   "移动速度": "移動速度",
   "读取中…": "讀取中…",
   "底座方向": "底座方向",
-  "北": "北",
-  "西": "西",
-  "东": "東",
-  "南": "南",
-  "向北移动 Dec 正": "向北移動 Dec 正",
-  "向西移动 RA 负": "向西移動 RA 負",
-  "向东移动 RA 正": "向東移動 RA 正",
-  "向南移动 Dec 负": "向南移動 Dec 負",
+  "向上移动": "向上移動",
+  "向下移动": "向下移動",
+  "向左移动": "向左移動",
+  "向右移动": "向右移動",
   "停止移动": "停止移動",
   "停": "停",
   "移动状态": "移動狀態",
@@ -3190,6 +3182,13 @@
     el.title = site.site_source || '';
   }
 
+  function jogArrow(axis, direction) {
+    if (String(axis || '').toLowerCase() === 'dec') {
+      return Number(direction) > 0 ? '↑' : '↓';
+    }
+    return Number(direction) > 0 ? '→' : '←';
+  }
+
   function renderMount(result) {
     const snapshot = (result && result.mount) ? result.mount : result;
     const serverJog = (result && result.jog) ? result.jog : null;
@@ -3267,8 +3266,7 @@
       } else if (!state.jogStopPromise && !state.jogStarting) {
         state.jog = Object.assign({}, serverJog);
         $('jogState').textContent =
-          String(serverJog.axis || '').toUpperCase() + ' ' +
-          (serverJog.direction > 0 ? '+' : '−') + ' ' +
+          jogArrow(serverJog.axis, serverJog.direction) + ' ' +
           fmt(serverJog.rate_deg_s, 3) + ' °/s';
         $('jogState').className = 'value';
         $('jogState').style.color = '';
@@ -3444,8 +3442,7 @@
       state.jog = jog;
       renderMount(jog);
       $('jogState').textContent =
-        axis.toUpperCase() + ' ' + (direction > 0 ? '+' : '−') + ' ' +
-        fmt(jog.rate_deg_s, 3) + ' °/s';
+        jogArrow(axis, direction) + ' ' + fmt(jog.rate_deg_s, 3) + ' °/s';
       $('jogState').className = 'value';
       $('jogState').style.color = '';
       clearInterval(state.jogHeartbeat);

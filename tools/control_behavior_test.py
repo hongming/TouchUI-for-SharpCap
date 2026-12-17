@@ -1363,7 +1363,7 @@ def attach_stop_scenarios(scenarios):
             "b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:81," 
             "pointerType:'touch',isPrimary:true,button:0,clientX:10,clientY:10}));})()")
         b.wait_command('mount.jog.start')
-        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         lease = b.jog['lease_id']
         stop_calls = {'n': 0}
         def jog_stop_hook(c, p, bk):
@@ -1406,7 +1406,7 @@ def attach_stop_scenarios(scenarios):
             "document.querySelector('.jog[data-axis=\"dec\"][data-direction=\"1\"]').focus()")
         h.key_event('rawKeyDown', 'Enter', 'Enter', 13)
         b.wait_command('mount.jog.start')
-        h.wait_js("document.getElementById('jogState').textContent.match(/DEC|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         h.evaluate(
             "Object.defineProperty(navigator,'onLine',{get:function(){return false;},configurable:true});"
             "window.dispatchEvent(new Event('offline'));")
@@ -1515,7 +1515,7 @@ def attach_keyboard_scenarios(scenarios):
         jog_focus()
         h.key_event('rawKeyDown', 'Enter', 'Enter', 13)
         b.wait_command('mount.jog.start')
-        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         lease = b.jog['lease_id']
         h.evaluate(
             "document.activeElement.dispatchEvent(new KeyboardEvent('keydown',"
@@ -1541,7 +1541,7 @@ def attach_keyboard_scenarios(scenarios):
         jog_focus()
         h.key_event('rawKeyDown', 'Enter', 'Enter', 13)
         b.wait_command('mount.jog.start')
-        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         h.evaluate(
             "document.body.dispatchEvent(new KeyboardEvent('keyup',{key:'a',bubbles:true}))")
         time.sleep(0.2)
@@ -1557,7 +1557,7 @@ def attach_keyboard_scenarios(scenarios):
         jog_focus()
         h.key_event('rawKeyDown', 'Enter', 'Enter', 13)
         b.wait_command('mount.jog.start')
-        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         h.evaluate("document.activeElement.blur()")
         b.wait_command('mount.jog.stop', timeout=3)
         h.key_event('keyUp', 'Enter', 'Enter', 13)
@@ -1568,7 +1568,7 @@ def attach_keyboard_scenarios(scenarios):
         jog_focus()
         h.key_event('rawKeyDown', 'Enter', 'Enter', 13)
         b.wait_command('mount.jog.start')
-        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         h.evaluate("window.dispatchEvent(new Event('blur'))")
         b.wait_command('mount.jog.stop', timeout=3)
         h.key_event('keyUp', 'Enter', 'Enter', 13)
@@ -1579,7 +1579,7 @@ def attach_keyboard_scenarios(scenarios):
         h.login()
         jog_focus()
         h.key_event('rawKeyDown', 'Enter', 'Enter', 13)
-        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         h.evaluate(
             "Object.defineProperty(document,'hidden',{get:function(){return true;},configurable:true});"
             "document.dispatchEvent(new Event('visibilitychange'));")
@@ -1592,7 +1592,7 @@ def attach_keyboard_scenarios(scenarios):
         jog_focus()
         h.key_event('rawKeyDown', 'Enter', 'Enter', 13)
         b.wait_command('mount.jog.start')
-        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         with b.lock:
             b.mount['identity']['allowed'] = False
         b.wait_command('mount.jog.stop', timeout=3)
@@ -1648,7 +1648,7 @@ def attach_keyboard_scenarios(scenarios):
             "pointerType:'touch',isPrimary:true,button:0,clientX:%f,clientY:%f}));})()" %
             (json.dumps(selector), r['x'], r['y']))
         b.wait_command('mount.jog.start')
-        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         # Touch-first mode allows 20px of finger drift; 15px outside must not stop.
         h.evaluate(
             "(function(){var b=document.querySelector(%s);"
@@ -1675,7 +1675,7 @@ def attach_keyboard_scenarios(scenarios):
             "pointerType:'touch',isPrimary:true,button:0,clientX:%f,clientY:%f}));})()" %
             (json.dumps(selector2), r2['x'], r2['y']))
         b.wait_command('mount.jog.start', after=1, timeout=3)
-        h.wait_js("document.getElementById('jogState').textContent.match(/DEC|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         h.evaluate(
             "(function(){var b=document.querySelector(%s);"
             "b.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:52,"
@@ -1724,7 +1724,7 @@ def attach_keyboard_scenarios(scenarios):
             "pointerType:'touch',isPrimary:true,button:0,clientX:%f,clientY:%f}));})()" %
             (json.dumps(selector), r['x'], r['y']))
         b.wait_command('mount.jog.start')
-        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.wait_js("document.getElementById('jogState').textContent.match(/°|租约/)", timeout=3)
         h.evaluate(
             "(function(){var b=document.querySelector(%s);"
             "b.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:61,"

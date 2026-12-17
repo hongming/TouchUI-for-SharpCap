@@ -388,13 +388,13 @@
         <div class="jog-state"><span>速度</span><select id="rateSelect"></select></div>
         <div class="pad">
           <button class="btn blank" tabindex="-1"></button>
-          <button class="btn jog" data-axis="dec" data-direction="1">北 Dec+</button>
+          <button class="btn jog" data-axis="dec" data-direction="1" aria-label="向上移动">↑</button>
           <button class="btn blank" tabindex="-1"></button>
-          <button class="btn jog" data-axis="ra" data-direction="-1">西 RA−</button>
+          <button class="btn jog" data-axis="ra" data-direction="-1" aria-label="向左移动">←</button>
           <button id="jogStop" class="btn stop">停</button>
-          <button class="btn jog" data-axis="ra" data-direction="1">东 RA+</button>
+          <button class="btn jog" data-axis="ra" data-direction="1" aria-label="向右移动">→</button>
           <button class="btn blank" tabindex="-1"></button>
-          <button class="btn jog" data-axis="dec" data-direction="-1">南 Dec−</button>
+          <button class="btn jog" data-axis="dec" data-direction="-1" aria-label="向下移动">↓</button>
           <button class="btn blank" tabindex="-1"></button>
         </div>
         <p class="notice">按住方向键移动，松开即停。页面失焦、切到后台、触摸取消或断线时，客户端会停止；服务器还有独立租约看门狗。</p>

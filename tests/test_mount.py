@@ -261,7 +261,8 @@ class MountTests(unittest.TestCase):
         identity = mount_module.mount_identity(mount)
         self.assertTrue(identity['allowed'])
         self.assertEqual(identity['driver_key'], 'ascom')
-        self.assertEqual(identity['jog_axis_sign'], -1.0)
+        self.assertEqual(identity['jog_axis_sign'], 1.0)
+        self.assertEqual(identity['jog_axis_signs'], [1.0, 1.0])
         self.assertEqual(identity['jog_rate_mode'], 'degrees_per_second')
         self.assertAlmostEqual(identity['jog_rate_scale'], 239.344, places=2)
         self.assertTrue(mount_module.guarded_mount(controller.application)[1]['allowed'])
@@ -330,7 +331,7 @@ class MountTests(unittest.TestCase):
         controller.jog_stop({'lease_id': started['lease_id']})
         self.assertEqual(mount.move_axis_calls[-1], (1, 0.0))
 
-    def test_generic_ascom_driver_gets_default_jog_controls(self):
+    def test_generic_ascom_driver_uses_standard_positive_jog_directions(self):
         ascom = FakeAscom(Name='iOptron CEM120 Driver',
                           Description='iOptron CEM120 Driver',
                           DriverInfo='iOptron CEM120 Driver V10.02')
@@ -339,7 +340,8 @@ class MountTests(unittest.TestCase):
         identity = mount_module.mount_identity(mount)
         self.assertTrue(identity['allowed'])
         self.assertEqual(identity['driver_key'], 'ascom')
-        self.assertEqual(identity['jog_axis_sign'], -1.0)
+        self.assertEqual(identity['jog_axis_sign'], 1.0)
+        self.assertEqual(identity['jog_axis_signs'], [1.0, 1.0])
         self.assertEqual(identity['jog_rate_mode'], 'degrees_per_second')
         self.assertEqual(controller.status({})['mount']['identity']['allowed'], True)
         rates = controller.jog_rates({})
@@ -347,13 +349,47 @@ class MountTests(unittest.TestCase):
         self.assertEqual(rates['rate_mode'], 'degrees_per_second')
         started = controller.jog_start({'axis': 'dec', 'direction': 1,
                                         'rate_index': 1, 'lease_seconds': 1.0})
-        self.assertAlmostEqual(mount.move_axis_calls[0][1], -239.344, places=2)
+        self.assertAlmostEqual(mount.move_axis_calls[0][1], 239.344, places=2)
         controller.jog_stop({'lease_id': started['lease_id']})
         self.assertEqual(mount.move_axis_calls[-1], (1, 0.0))
         started = controller.jog_start({'axis': 'ra', 'direction': 1,
-                                        'rate_index': 0, 'lease_seconds': 0.5})
-        self.assertAlmostEqual(mount.move_axis_calls[-1][1], -59.836, places=2)
+                                        'rate_index': 0, 'lease_seconds': 1.0})
+        self.assertAlmostEqual(mount.move_axis_calls[-1][1], 59.836, places=2)
         controller.jog_stop({'lease_id': started['lease_id']})
+
+    def test_ioptron_altaz_driver_signs_match_verified_arrow_directions(self):
+        # Real identity observed on 2026-12-17: iOptron HAE 29C EC in AltAz/AA
+        # mode with the unified iOptron ASCOM driver V10.02.  Vertical arrows
+        # use positive axis 1; horizontal arrows use negative axis 0.
+        name = ('iOptron CEM120,70,40,26, GEM, HEM, HAE, HAZ series and '
+                'SkyHunter Mount')
+        ascom = FakeAscom(Name=name, Description=name,
+                          DriverInfo=name + ' Driver V10.02',
+                          DriverVersion='10.02', AlignmentMode='AltAz')
+        mount = FakeMount(name=name, ascom=ascom)
+        mount.MountType = 'AltAz'
+        controller, _ = self.controller(mount)
+        identity = mount_module.mount_identity(mount)
+        self.assertTrue(identity['allowed'])
+        self.assertEqual(identity['driver_key'], 'ioptron_ascom')
+        self.assertEqual(identity['jog_axis_signs'], [-1.0, 1.0])
+        self.assertIsNone(identity['jog_axis_sign'])
+        calls = []
+        for axis, direction, expected_axis, expected_sign in (
+                ('dec', 1, 1, 1.0), ('dec', -1, 1, -1.0),
+                ('ra', 1, 0, -1.0), ('ra', -1, 0, 1.0)):
+            started = controller.jog_start({
+                'axis': axis, 'direction': direction,
+                'rate_index': 1, 'lease_seconds': 1.0})
+            command = mount.move_axis_calls[-1]
+            calls.append(command)
+            self.assertEqual(command[0], expected_axis)
+            self.assertAlmostEqual(command[1],
+                                   expected_sign * 239.344, places=2)
+            controller.jog_stop({'lease_id': started['lease_id']})
+            self.assertEqual(mount.move_axis_calls[-1], (expected_axis, 0.0))
+        self.assertEqual([c[1] > 0 for c in calls],
+                         [True, False, False, True])
 
     def test_empty_driver_rates_use_labelled_fallback_only_for_deg_s_driver(self):
         class NoRatesMount(FakeMount):

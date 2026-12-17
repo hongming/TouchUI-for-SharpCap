@@ -135,3 +135,5 @@
 - **真机现场验收通过（2026-12-17）**：项目所有者在 **iOptron HAE 29C EC（AA 模式）** + **ZWO ASI585MC** + **Surface Go 3** 上完成真机现场测试：连接赤道仪、相机功能、GoTo、Tracking、解析、标注、天体列表与拍照均成功，判定真机测试通过；同日通过 Inno Setup 安装包 `0.1.0-preview-20261217` 在 Surface Go 3 上完成干净安装，随包运行 122 项测试与启动器自检通过。同步更新三语 README、兼容性、发布评审、快速开始、开发与实验性说明以及真机验证清单；仍待验证：真实星空下的显式 Solve + Sync 与更多光学配置、其他 iOptron 型号/连接模式/固件及长时或断连边界、相机长时间运行、实体 iPhone Safari 与安装包原地升级。
 
 - **Windows 内置运行时监听 PID 回退修复**：内置 Python 运行时不含 `psutil` 时，启动器 `listener_pid` 在 Windows 返回 `None`，导致启动器无法确认自己启动的 Gateway 所有权，开启手机局域网/二维码时误报 `external_gateway`（“运行中的 Gateway 不是本启动器启动的”）。新增只读 `netstat -ano -p tcp` 回退解析监听 PID（按本地端口与远端端口 0，不依赖 Windows 显示语言），补充 Windows 路径与失败/杂数据回归测试；不改动 Gateway、SharpCap 或设备逻辑。
+
+- **方向键标签与真实 iOptron 转向修复**：`/control` 与实验性 Observing 方向键不再标注 RA/Dec、东西南北，仅保留箭头（无障碍标签改为向上/下/左/右移动），移动状态文字同步使用方向箭头，避免 AltAz/地平模式误导。2026-12-17 在 iOptron HAE 29C EC（AA/AltAz 模式）+ ASCOM V10.02 真机测试确认上下与左右都需要按轴校正：新增该 iOptron 驱动的精确覆盖，轴 1（上下）为标准正向 `+1.0`、轴 0（左右）为 `-1.0`；通用 ASCOM 默认仍为标准正向 `+1.0`（OmniSim/Sky Simulator 的已测覆盖保持 `-1.0`），并补充真实 iOptron 身份与四方向正负映射回归测试。
