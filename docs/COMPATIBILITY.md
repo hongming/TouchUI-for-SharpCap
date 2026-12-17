@@ -25,7 +25,7 @@ This page describes supported platforms, features and the equipment that has act
 | Live preview (Control) | Optional, read-only, bounded single-frame JPEG polling at roughly 3–4 fps; off by default; stops when hidden, closed or offline |
 | Capture | SharpCap native `SaveAsViewed` path; saves to the folder SharpCap is configured to use |
 | Phone connection | Opt-in LAN mode with one-time QR pairing; temporary memory-only session; no long-term credential in the QR code |
-| Night and touch modes | Red night vision, brightness 45%–100%, high-contrast large buttons, glove mode; preferences stored in browser only |
+| Night and touch modes | Touch-first large controls by default, optional compact mode, red night vision, brightness 45%–100%, high-contrast buttons; preferences stored in browser only |
 | Interface languages | English, Simplified Chinese, Traditional Chinese |
 
 ## Tested so far

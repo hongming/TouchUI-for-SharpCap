@@ -184,7 +184,11 @@ class ControlPageTranslationTests(unittest.TestCase):
         for key, en_value in (('红色夜视', 'Red night vision'),
                               ('整体亮度', 'Overall brightness'),
                               ('高对比度大按钮', 'High-contrast large buttons'),
-                              ('戴手套模式', 'Glove mode'),
+                              ('紧凑模式', 'Compact mode'),
+                              ('缩小按钮、方向键与滑块的触控区域，适合鼠标与高密度桌面',
+                               'Reduce button, directional-pad and slider sizes for mouse and dense desktop use'),
+                              ('默认使用手指友好的大触控尺寸；需要鼠标高密度操作时可开启紧凑模式。',
+                               'Touch-first large controls are on by default; turn on Compact mode for denser mouse operation'),
                               ('显示与夜视', 'Display & night vision'),
                               ('夜视', 'Night')):
             self.assertEqual(self.table['en'].get(key), en_value)

@@ -44,7 +44,7 @@
     --capture-bg: rgba(16,72,100,.94);
     --capture-fg: #eaf8ff;
     --capture-line: rgba(121,215,255,.7);
-    --scrollbar-size: 18px;
+    --scrollbar-size: 22px;
     --scrollbar-track: #0c1520;
     --scrollbar-thumb: #40556e;
     --scrollbar-thumb-hover: #617b99;
@@ -199,37 +199,40 @@
     --scrollbar-thumb: var(--muted);
     --scrollbar-thumb-hover: var(--accent);
   }
-  :root[data-glove="true"] { --scrollbar-size: 22px; }
-  :root[data-glove="true"] .btn,
-  :root[data-glove="true"] .top-action,
-  :root[data-glove="true"] .theme-btn,
-  :root[data-glove="true"] .seg-btn,
-  :root[data-glove="true"] .readout-btn,
-  :root[data-glove="true"] .step-btn,
-  :root[data-glove="true"] select,
-  :root[data-glove="true"] input[type="search"],
-  :root[data-glove="true"] input[type="number"],
-  :root[data-glove="true"] details.fold-card > summary {
+  :root[data-compact="true"] { --scrollbar-size: 18px; }
+  :root:not([data-compact="true"]) .btn,
+  :root:not([data-compact="true"]) .top-action,
+  :root:not([data-compact="true"]) .theme-btn,
+  :root:not([data-compact="true"]) .seg-btn,
+  :root:not([data-compact="true"]) .readout-btn,
+  :root:not([data-compact="true"]) .step-btn,
+  :root:not([data-compact="true"]) select,
+  :root:not([data-compact="true"]) input[type="search"],
+  :root:not([data-compact="true"]) input[type="number"],
+  :root:not([data-compact="true"]) .display-toggle,
+  :root:not([data-compact="true"]) details.fold-card > summary,
+  :root:not([data-compact="true"]) details.diag summary,
+  :root:not([data-compact="true"]) .login-card details.advanced-login summary {
     min-height: 64px;
   }
-  :root[data-glove="true"] .btn { padding: 12px 16px; font-size: 17px; }
-  :root[data-glove="true"] .reticule-btn { min-height: 56px; padding: 8px 13px; font-size: 15px; }
-  :root[data-glove="true"] .btn-row, :root[data-glove="true"] .target-actions { gap: 12px; }
-  :root[data-glove="true"] .stretch-grid { gap: 12px; }
-  :root[data-glove="true"] .mount-toolbar { gap: 10px; }
-  :root[data-glove="true"] .adjust-row { grid-template-columns: 64px minmax(0, 1fr) 64px; gap: 10px; }
-  :root[data-glove="true"] .pad { gap: 12px; max-width: 344px; }
-  :root[data-glove="true"] .jog,
-  :root[data-glove="true"] .pad .blank { min-height: 90px; }
-  :root[data-glove="true"] .jog { padding: 6px; font-size: 17px; }
-  :root[data-glove="true"] .jog svg { width: 30px; height: 30px; }
-  :root[data-glove="true"] input[type="range"] { height: 64px; }
-  :root[data-glove="true"] input[type="range"]::-webkit-slider-runnable-track { height: 12px; }
-  :root[data-glove="true"] input[type="range"]::-webkit-slider-thumb { width: 40px; height: 40px; margin-top: -14px; }
-  :root[data-glove="true"] input[type="range"]::-moz-range-track { height: 12px; }
-  :root[data-glove="true"] input[type="range"]::-moz-range-thumb { width: 38px; height: 38px; }
-  :root[data-glove="true"] .presets { gap: 10px; }
-  :root[data-glove="true"] .presets .btn { min-height: 58px; }
+  :root:not([data-compact="true"]) .btn { padding: 12px 16px; font-size: 17px; }
+  :root:not([data-compact="true"]) .reticule-btn { min-height: 64px; padding: 8px 14px; font-size: 16px; }
+  :root:not([data-compact="true"]) .btn-row, :root:not([data-compact="true"]) .target-actions { gap: 12px; }
+  :root:not([data-compact="true"]) .stretch-grid { gap: 12px; }
+  :root:not([data-compact="true"]) .mount-toolbar { gap: 10px; }
+  :root:not([data-compact="true"]) .adjust-row { grid-template-columns: 64px minmax(0, 1fr) 64px; gap: 10px; }
+  :root:not([data-compact="true"]) .pad { gap: 12px; max-width: 344px; }
+  :root:not([data-compact="true"]) .jog,
+  :root:not([data-compact="true"]) .pad .blank { min-height: 90px; }
+  :root:not([data-compact="true"]) .jog { padding: 6px; font-size: 17px; }
+  :root:not([data-compact="true"]) .jog svg { width: 30px; height: 30px; }
+  :root:not([data-compact="true"]) input[type="range"] { height: 64px; }
+  :root:not([data-compact="true"]) input[type="range"]::-webkit-slider-runnable-track { height: 12px; }
+  :root:not([data-compact="true"]) input[type="range"]::-webkit-slider-thumb { width: 40px; height: 40px; margin-top: -14px; }
+  :root:not([data-compact="true"]) input[type="range"]::-moz-range-track { height: 12px; }
+  :root:not([data-compact="true"]) input[type="range"]::-moz-range-thumb { width: 38px; height: 38px; }
+  :root:not([data-compact="true"]) .presets { gap: 10px; }
+  :root:not([data-compact="true"]) .presets .btn { min-height: 58px; }
 
   .display-sheet {
     position: fixed;
@@ -969,7 +972,7 @@
   try {
     var prefs = JSON.parse(localStorage.getItem('sharpcap-control-display') || '{}');
     if (prefs && prefs.contrast === true) document.documentElement.setAttribute('data-high-contrast', 'true');
-    if (prefs && prefs.glove === true) document.documentElement.setAttribute('data-glove', 'true');
+    if (prefs && prefs.compact === true) document.documentElement.setAttribute('data-compact', 'true');
   } catch (error) {}
 })();
 </script>
@@ -1252,9 +1255,10 @@
       <span><strong>高对比度大按钮</strong><small>更亮的边界与文字，更大的触控按钮</small></span>
     </label>
     <label class="display-toggle">
-      <input id="gloveToggle" type="checkbox">
-      <span><strong>戴手套模式</strong><small>扩大按钮、方向键与滑块的触控区域</small></span>
+      <input id="compactToggle" type="checkbox">
+      <span><strong>紧凑模式</strong><small>缩小按钮、方向键与滑块的触控区域，适合鼠标与高密度桌面</small></span>
     </label>
+    <p class="display-note">默认使用手指友好的大触控尺寸；需要鼠标高密度操作时可开启紧凑模式。</p>
     <p class="display-note">夜视设置只保存在本机浏览器，不会上传，也不会改变相机或底座状态。</p>
   </section>
 </div>
@@ -1556,8 +1560,9 @@
   "整体亮度": "Overall brightness",
   "高对比度大按钮": "High-contrast large buttons",
   "更亮的边界与文字，更大的触控按钮": "Brighter borders and text, larger touch targets",
-  "戴手套模式": "Glove mode",
-  "扩大按钮、方向键与滑块的触控区域": "Enlarge touch areas for buttons, directional pad, and sliders",
+  "紧凑模式": "Compact mode",
+  "缩小按钮、方向键与滑块的触控区域，适合鼠标与高密度桌面": "Reduce button, directional-pad and slider sizes for mouse and dense desktop use",
+  "默认使用手指友好的大触控尺寸；需要鼠标高密度操作时可开启紧凑模式。": "Touch-first large controls are on by default; turn on Compact mode for denser mouse operation",
   "十字准线": "Crosshair",
   "切换 SharpCap 十字准线": "Toggle SharpCap crosshair",
   "SharpCap 十字准线不可用": "SharpCap crosshair unavailable",
@@ -1857,8 +1862,9 @@
   "整体亮度": "整體亮度",
   "高对比度大按钮": "高對比大按鈕",
   "更亮的边界与文字，更大的触控按钮": "更亮的邊界與文字，更大的觸控按鈕",
-  "戴手套模式": "戴手套模式",
-  "扩大按钮、方向键与滑块的触控区域": "擴大按鈕、方向鍵與滑塊的觸控區域",
+  "紧凑模式": "緊湊模式",
+  "缩小按钮、方向键与滑块的触控区域，适合鼠标与高密度桌面": "縮小按鈕、方向鍵與滑桿的觸控區域，適合滑鼠與高密度桌面",
+  "默认使用手指友好的大触控尺寸；需要鼠标高密度操作时可开启紧凑模式。": "預設使用手指友善的大觸控尺寸；需要滑鼠高密度操作時可開啟緊湊模式。",
   "十字准线": "十字準線",
   "切换 SharpCap 十字准线": "切換 SharpCap 十字準線",
   "SharpCap 十字准线不可用": "SharpCap 十字準線不可用",
@@ -2004,11 +2010,13 @@
     return Math.max(45, Math.min(100, Math.round(number)));
   }
 
-  const displaySettings = { contrast: false, glove: false, brightness: 100 };
+  // Touch-first sizing is the default. The compact option restores denser
+  // mouse-oriented controls; legacy preferences are superseded.
+  const displaySettings = { contrast: false, compact: false, brightness: 100 };
   try {
     const stored = JSON.parse(localStorage.getItem(DISPLAY_KEY) || '{}');
     if (stored && stored.contrast === true) displaySettings.contrast = true;
-    if (stored && stored.glove === true) displaySettings.glove = true;
+    if (stored && stored.compact === true) displaySettings.compact = true;
   } catch (error) {}
   try {
     displaySettings.brightness = clampBrightness(localStorage.getItem(BRIGHTNESS_KEY));
@@ -2021,8 +2029,8 @@
     if (read) read.textContent = displaySettings.brightness + '%';
     const contrast = $('contrastToggle');
     if (contrast) contrast.checked = displaySettings.contrast;
-    const glove = $('gloveToggle');
-    if (glove) glove.checked = displaySettings.glove;
+    const compact = $('compactToggle');
+    if (compact) compact.checked = displaySettings.compact;
     const theme = normalizeTheme(document.documentElement.getAttribute('data-theme'));
     document.querySelectorAll('[data-theme-choice]').forEach((button) => {
       const active = button.getAttribute('data-theme-choice') === theme;
@@ -2035,14 +2043,14 @@
     const root = document.documentElement;
     root.style.setProperty('--ui-brightness', String(displaySettings.brightness / 100));
     root.setAttribute('data-high-contrast', displaySettings.contrast ? 'true' : 'false');
-    root.setAttribute('data-glove', displaySettings.glove ? 'true' : 'false');
+    root.setAttribute('data-compact', displaySettings.compact ? 'true' : 'false');
     syncDisplayControls();
   }
 
   function saveDisplaySettings() {
     try {
       localStorage.setItem(DISPLAY_KEY, JSON.stringify({
-        contrast: displaySettings.contrast, glove: displaySettings.glove
+        contrast: displaySettings.contrast, compact: displaySettings.compact
       }));
       localStorage.setItem(BRIGHTNESS_KEY, String(displaySettings.brightness));
     } catch (error) {}
@@ -5042,8 +5050,8 @@
         if (!pointer || pointer.pointerId !== event.pointerId || pointer.button !== button) return;
         const rect = button.getBoundingClientRect();
         const slack = 8;
-        const allowedSlack = document.documentElement.getAttribute('data-glove') === 'true'
-          ? slack + 12 : slack;
+        const allowedSlack = document.documentElement.getAttribute('data-compact') === 'true'
+          ? slack : slack + 12;
         if (event.clientX < rect.left - allowedSlack || event.clientX > rect.right + allowedSlack ||
             event.clientY < rect.top - allowedSlack || event.clientY > rect.bottom + allowedSlack) {
           releaseJogPointer(event.pointerId);
@@ -5099,8 +5107,8 @@
       applyDisplaySettings();
       saveDisplaySettings();
     });
-    $('gloveToggle').addEventListener('change', () => {
-      displaySettings.glove = Boolean($('gloveToggle').checked);
+    $('compactToggle').addEventListener('change', () => {
+      displaySettings.compact = Boolean($('compactToggle').checked);
       applyDisplaySettings();
       saveDisplaySettings();
     });

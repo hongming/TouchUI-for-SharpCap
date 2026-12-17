@@ -100,7 +100,7 @@ Manual direction-pad movement requires a connected ASCOM or ASCOM Alpaca mount w
 
 ## Display, language and night modes
 
-- Night settings (theme, brightness, contrast buttons, glove mode) are stored in the current browser only. Clearing site data resets them.
+- Night and layout settings (theme, brightness, contrast buttons, compact mode) are stored in the current browser only. Clearing site data resets them; controls return to the default touch-first sizes.
 - Interface language can be changed from the login page or the console's language control; the preference is shared with the launcher on the same computer.
 - If a page looks stuck after a theme change, reload the page; no camera or mount state is changed by display settings.
 

@@ -65,7 +65,7 @@ SharpCap does not automatically select a camera or connect a mount. Choose your 
 - **Targets:** choose a catalog kind or search by name. Offline catalogs include Messier, OpenNGC deep-sky objects, Bright Star Catalog stars and SharpCap solar-system objects. Targets below 30° or unavailable without site data are disabled.
 - **Live preview:** optional and off by default. Open the card, click **Start preview**, and stop it manually or let it stop when the tab is hidden, the page is closed, or the network drops. Preview is read-only, low-rate and bounded; it does not save frames.
 - **Capture:** click **Capture** in the console header to call SharpCap's native **SaveAsViewed** path. The photo is saved on your computer in the folder SharpCap is configured to use.
-- **Night and touch:** click **Night** in the top-right corner for red night vision, overall brightness (45%–100%), high-contrast large buttons and glove mode. These preferences are stored only in the browser.
+- **Night and touch:** controls use finger-friendly large touch sizes by default. Click **Night** in the top-right corner for red night vision, overall brightness (45%–100%), high-contrast buttons and optional **Compact mode** (denser controls for mouse and high-density desktop use). These preferences are stored only in the browser.
 
 ## Connecting a phone
 

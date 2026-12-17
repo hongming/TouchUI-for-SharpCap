@@ -17,8 +17,7 @@ Nothing in TouchUI opens a LAN port, changes firewall rules, creates services or
 ## Enable LAN access in the launcher
 
 1. Open **TouchUI for SharpCap** on the Windows computer.
-2. Expand **Advanced options**.
-3. Check **Allow devices on the same LAN**.
+2. In the visible **Phone QR pairing** section, check **Allow devices on the same LAN**.
 
 What happens next depends on the local service:
 
@@ -57,7 +56,7 @@ See [SECURITY.md](SECURITY.md) for the complete local-first security model.
 
 ## Turn LAN access off
 
-1. In the launcher's **Advanced options**, uncheck **Allow devices on the same LAN**.
+1. In the launcher's **Phone QR pairing** section, uncheck **Allow devices on the same LAN**.
 2. If the launcher started the service, it restarts it on `127.0.0.1` only. External services must be restarted manually by the operator.
 3. Close the QR dialog and refresh the launcher status to confirm LAN access is off.
 

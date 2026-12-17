@@ -373,12 +373,12 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn('bindTouchGuards();', self.text[self.text.index('  function bindUi() {'):])
 
     def test_wider_theme_aware_scrollbars(self):
-        for needle in ('--scrollbar-size: 18px;',
+        for needle in ('--scrollbar-size: 22px;',
+                       ':root[data-compact="true"] { --scrollbar-size: 18px; }',
                        '--scrollbar-track: #0c1520;',
                        '--scrollbar-thumb-hover: #617b99;',
                        '--scrollbar-track: #dfe9f3;',
                        '--scrollbar-track: #120303;',
-                       ':root[data-glove="true"] { --scrollbar-size: 22px; }',
                        'html::-webkit-scrollbar,',
                        '.results.direct-list::-webkit-scrollbar,',
                        'details.diag pre::-webkit-scrollbar,',
@@ -720,29 +720,33 @@ class ControlPageContractTests(unittest.TestCase):
         for needle in (':root[data-theme="red"]',
                        'filter: brightness(var(--ui-brightness, 1))',
                        ':root[data-high-contrast="true"]',
-                       ':root[data-glove="true"]',
+                       ':root:not([data-compact="true"]) .btn',
+                       ':root[data-compact="true"] { --scrollbar-size: 18px; }',
                        'data-theme-choice="red"',
                        'id="displaySheet"',
                        'id="brightnessRange"',
                        'id="brightnessRead"',
                        'id="contrastToggle"',
-                       'id="gloveToggle"',
+                       'id="compactToggle"',
                        'id="displayClose"',
                        "const DISPLAY_KEY = 'sharpcap-control-display'",
                        "const BRIGHTNESS_KEY = 'sharpcap-control-brightness'",
-                       "getAttribute('data-glove') === 'true'",
+                       "getAttribute('data-compact') === 'true'",
                        'slack + 12'):
             self.assertIn(needle, self.text)
         self.assertIn('<div id="displaySheet" class="display-sheet" hidden>', self.text)
         self.assertNotIn('data-theme="red" data', self.text)
+        self.assertNotIn('data-glove', self.text)
+        self.assertNotIn('戴手套', self.text)
         self.assertIn('--ui-brightness', self.text)
         self.assertIn('data-high-contrast', self.text)
-        self.assertIn('data-glove', self.text)
+        self.assertIn('data-compact', self.text)
         sheet = self.text[self.text.index('<div id="displaySheet"'):]
         sheet = sheet[:sheet.index('</div>\n\n<script>')]
-        for label in ('显示与夜视', '红色夜视', '高对比度大按钮', '戴手套模式',
+        for label in ('显示与夜视', '红色夜视', '高对比度大按钮', '紧凑模式',
                       '整体亮度', '深色', '浅色'):
             self.assertIn(label, sheet)
+        self.assertNotIn('戴手套模式', sheet)
 
     def test_qr_pairing_reads_fragment_once_and_uses_temporary_session(self):
         self.assertIn("location.hash", self.text)

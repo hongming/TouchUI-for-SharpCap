@@ -904,8 +904,8 @@ def derive_launcher_view(snapshot, busy=False, busy_kind='probe', last_failure=N
 class LauncherApp(object):
     """Compact Tkinter launcher; slow work runs in worker threads only."""
 
-    SECTION_TITLES = {'status': '运行状态', 'advanced': '高级选项',
-                      'log': '运行日志'}
+    SECTION_TITLES = {'lan': '手机扫码配对', 'status': '运行状态',
+                      'advanced': '高级选项', 'log': '运行日志'}
 
     def __init__(self, root, backend):
         self.root = root
@@ -941,7 +941,8 @@ class LauncherApp(object):
         self._pair_expiry_label = None
         self._pair_qr_size = 0
         self._pump_after = None
-        self._section_expanded = {'status': False, 'advanced': False, 'log': False}
+        self._section_expanded = {'lan': True, 'status': False,
+                                  'advanced': False, 'log': False}
         self._wrap_labels = []
         self._scale = 1.0
         self._pad = 22
@@ -1116,7 +1117,28 @@ class LauncherApp(object):
             self.section_wraps[name] = wrap
             self.section_headers[name] = button
             self.section_contents[name] = content
+            if self._section_expanded.get(name):
+                content.pack(fill='x', pady=(0, int(round(4 * scale))))
             return content
+
+        lan_content = make_section('lan')
+        self.allow_lan_var = tk.BooleanVar(
+            value=bool(getattr(self.backend, 'allow_lan', False)))
+        self.allow_lan_toggle = ttk.Checkbutton(
+            lan_content, text='允许同一局域网设备连接',
+            variable=self.allow_lan_var, command=self._on_lan_toggled,
+            style='Panel.TCheckbutton')
+        self.allow_lan_toggle.pack(anchor='w')
+        self.pair_button = ttk.Button(lan_content, text='显示手机配对二维码',
+                                      command=self.show_pairing_qr,
+                                      style='Secondary.TButton')
+        self.pair_button.pack(anchor='w', pady=(int(round(6 * scale)), 0))
+        self.lan_hint = ttk.Label(
+            lan_content,
+            text='默认仅本机访问（127.0.0.1）。开启后，同一局域网内的手机可通过一次性二维码临时连接；Windows 防火墙需由用户另行允许，启动器不会自动修改防火墙。',
+            style='PanelMuted.TLabel', justify='left')
+        self.lan_hint.pack(fill='x', pady=(int(round(6 * scale)), 0))
+        self._wrap_labels.append((self.lan_hint, 2 * self._pad + int(round(48 * scale))))
 
         status_content = make_section('status')
         self.status_labels = {}
@@ -1145,23 +1167,6 @@ class LauncherApp(object):
                                                command=self.start_gateway,
                                                style='Secondary.TButton')
         self.start_gateway_button.pack(anchor='w')
-        self.allow_lan_var = tk.BooleanVar(
-            value=bool(getattr(self.backend, 'allow_lan', False)))
-        self.allow_lan_toggle = ttk.Checkbutton(
-            advanced_content, text='允许同一局域网设备连接',
-            variable=self.allow_lan_var, command=self._on_lan_toggled,
-            style='Panel.TCheckbutton')
-        self.allow_lan_toggle.pack(anchor='w', pady=(int(round(8 * scale)), 0))
-        self.lan_hint = ttk.Label(
-            advanced_content,
-            text='默认仅本机访问（127.0.0.1）。开启后，同一局域网内的手机可通过一次性二维码临时连接；Windows 防火墙需由用户另行允许，启动器不会自动修改防火墙。',
-            style='PanelMuted.TLabel', justify='left')
-        self.lan_hint.pack(fill='x', pady=(int(round(4 * scale)), 0))
-        self._wrap_labels.append((self.lan_hint, 2 * self._pad + int(round(48 * scale))))
-        self.pair_button = ttk.Button(advanced_content, text='显示手机配对二维码',
-                                      command=self.show_pairing_qr,
-                                      style='Secondary.TButton')
-        self.pair_button.pack(anchor='w', pady=(int(round(4 * scale)), 0))
         self.observing_button = None
         if launcher_features(self.backend).get('observing'):
             self.observing_button = ttk.Button(advanced_content, text='打开观测页',

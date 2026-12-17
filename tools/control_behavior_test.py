@@ -1212,12 +1212,13 @@ def attach_touch_layout_scenarios(scenarios):
             hasRule: hasRule
           };
         })()""")
-        assert result['size'] == '18px', result
+        assert result['size'] == '22px', result
         assert result['hasRule'] is True, result
         assert result['track'] and result['thumb'], result
-        h.evaluate("document.documentElement.setAttribute('data-glove','true')")
+        h.evaluate("document.documentElement.setAttribute('data-compact','true')")
+        assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--scrollbar-size').trim()") == '18px'
+        h.evaluate("document.documentElement.removeAttribute('data-compact')")
         assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--scrollbar-size').trim()") == '22px'
-        h.evaluate("document.documentElement.removeAttribute('data-glove')")
         h.evaluate("document.documentElement.setAttribute('data-theme','red')")
         red_track = h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--scrollbar-track').trim()")
         assert red_track != result['track'], red_track
@@ -1648,6 +1649,14 @@ def attach_keyboard_scenarios(scenarios):
             (json.dumps(selector), r['x'], r['y']))
         b.wait_command('mount.jog.start')
         h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        # Touch-first mode allows 20px of finger drift; 15px outside must not stop.
+        h.evaluate(
+            "(function(){var b=document.querySelector(%s);"
+            "b.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:51,"
+            "pointerType:'touch',isPrimary:true,clientX:%f,clientY:%f}));})()" %
+            (json.dumps(selector), r['right'] + 15, r['y']))
+        time.sleep(0.15)
+        assert b.count('mount.jog.stop') == 0, b.commands()
         h.evaluate(
             "(function(){var b=document.querySelector(%s);"
             "b.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:51,"
@@ -1696,6 +1705,33 @@ def attach_keyboard_scenarios(scenarios):
         time.sleep(0.9)
         assert b.count('mount.jog.heartbeat') == heartbeats
 
+
+
+    @scenarios.test('1B: compact mode keeps stricter slip-out boundary')
+    def compact_pointer():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.evaluate("document.documentElement.setAttribute('data-compact','true')")
+        selector = '.jog[data-axis="ra"][data-direction="1"]'
+        r = h.evaluate(
+            "(function(){var r=document.querySelector(%s).getBoundingClientRect();"
+            "return {right:r.right,x:r.left+r.width/2,y:r.top+r.height/2};})()" %
+            json.dumps(selector))
+        h.evaluate(
+            "(function(){var b=document.querySelector(%s);"
+            "b.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:61,"
+            "pointerType:'touch',isPrimary:true,button:0,clientX:%f,clientY:%f}));})()" %
+            (json.dumps(selector), r['x'], r['y']))
+        b.wait_command('mount.jog.start')
+        h.wait_js("document.getElementById('jogState').textContent.match(/RA|租约/)", timeout=3)
+        h.evaluate(
+            "(function(){var b=document.querySelector(%s);"
+            "b.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:61,"
+            "pointerType:'touch',isPrimary:true,clientX:%f,clientY:%f}));})()" %
+            (json.dumps(selector), r['right'] + 12, r['y']))
+        b.wait_command('mount.jog.stop', timeout=3)
+        h.evaluate("document.documentElement.removeAttribute('data-compact')")
 
 
 def attach_catalog_scenarios(scenarios):
@@ -1991,7 +2027,7 @@ def attach_catalog_scenarios(scenarios):
 
 
 
-    @scenarios.test('1C: target actions stay above results at phone, desktop and glove widths')
+    @scenarios.test('1C: target actions stay above results at phone, desktop, touch-first and compact widths')
     def target_actions_layout():
         h.fresh_login()
         h.evaluate(
@@ -2030,20 +2066,25 @@ def attach_catalog_scenarios(scenarios):
 
         try:
             for width, height, mobile, min_height in (
-                    (1280, 900, False, 48), (640, 900, True, 48), (390, 844, True, 48)):
+                    (1280, 900, False, 64), (640, 900, True, 64), (390, 844, True, 64)):
                 h.cdp.call('Emulation.setDeviceMetricsOverride', {
                     'width': width, 'height': height,
                     'deviceScaleFactor': 1, 'mobile': mobile})
                 time.sleep(0.15)
-                check('w%d' % width, min_height)
-            h.evaluate("document.documentElement.setAttribute('data-glove','true')")
+                check('w%d-touch' % width, min_height)
+            h.evaluate("document.documentElement.setAttribute('data-compact','true')")
             time.sleep(0.1)
-            check('w390-glove', 64)
+            for width, height, mobile in ((1280, 900, False), (390, 844, True)):
+                h.cdp.call('Emulation.setDeviceMetricsOverride', {
+                    'width': width, 'height': height,
+                    'deviceScaleFactor': 1, 'mobile': mobile})
+                time.sleep(0.15)
+                check('w%d-compact' % width, 48)
             h.click('#catalogResults .result')
             h.wait_js("document.getElementById('gotoSelected').disabled === false", timeout=2)
-            check('w390-glove-selected', 64)
+            check('w390-compact-selected', 48)
         finally:
-            h.evaluate("document.documentElement.removeAttribute('data-glove')")
+            h.evaluate("document.documentElement.removeAttribute('data-compact')")
             h.cdp.call('Emulation.clearDeviceMetricsOverride')
 
 
@@ -2380,7 +2421,7 @@ def attach_preview_scenarios(scenarios):
 
 
 def attach_night_scenarios(scenarios):
-    @scenarios.test('1H: red night mode, brightness, big-button contrast and glove settings persist')
+    @scenarios.test('1H: touch-first default, red night mode, contrast and compact settings persist')
     def night_modes():
         h = scenarios.h
         b = scenarios.backend
@@ -2390,7 +2431,10 @@ def attach_night_scenarios(scenarios):
         b.reset()
         h.login()
         assert h.evaluate("document.documentElement.getAttribute('data-high-contrast')") == 'false'
-        assert h.evaluate("document.documentElement.getAttribute('data-glove')") == 'false'
+        assert h.evaluate("document.documentElement.getAttribute('data-compact')") == 'false'
+        assert h.evaluate("getComputedStyle(document.getElementById('displayClose')).minHeight") == '64px'
+        assert h.evaluate("parseFloat(getComputedStyle(document.querySelector('.jog[data-axis]')).minHeight)") >= 90
+        assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--scrollbar-size').trim()") == '22px'
         assert h.evaluate("document.documentElement.style.getPropertyValue('--ui-brightness')") == '1'
         assert h.evaluate("document.getElementById('displaySheet').hidden") is True
         assert h.evaluate("getComputedStyle(document.documentElement).overscrollBehaviorY") == 'contain'
@@ -2402,8 +2446,9 @@ def attach_night_scenarios(scenarios):
         h.click('#themeBtn')
         h.wait_js("document.getElementById('displaySheet').hidden === false")
         display_text = h.evaluate("document.getElementById('displaySheet').innerText")
-        for label in ('显示与夜视', '红色夜视', '整体亮度', '高对比度大按钮', '戴手套模式'):
+        for label in ('显示与夜视', '红色夜视', '整体亮度', '高对比度大按钮', '紧凑模式'):
             assert label in display_text, (label, display_text)
+        assert '戴手套模式' not in display_text, display_text
 
         h.click('[data-theme-choice="red"]')
         h.wait_js("document.documentElement.getAttribute('data-theme') === 'red' && "
@@ -2430,13 +2475,17 @@ def attach_night_scenarios(scenarios):
         login_filter = h.evaluate("getComputedStyle(document.getElementById('login')).filter")
         assert 'brightness' in login_filter, login_filter
 
+        h.click('#compactToggle')
+        h.wait_js("document.documentElement.getAttribute('data-compact') === 'true'")
+        stored = h.evaluate("localStorage.getItem('sharpcap-control-display')")
+        assert '"compact":true' in stored, stored
+        assert h.evaluate("getComputedStyle(document.getElementById('displayClose')).minHeight") == '48px'
+        assert h.evaluate("parseFloat(getComputedStyle(document.querySelector('.jog[data-axis]')).minHeight)") <= 64
+        assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--scrollbar-size').trim()") == '18px'
         h.click('#contrastToggle')
         h.wait_js("document.documentElement.getAttribute('data-high-contrast') === 'true'")
-        h.click('#gloveToggle')
-        h.wait_js("document.documentElement.getAttribute('data-glove') === 'true'")
         stored = h.evaluate("localStorage.getItem('sharpcap-control-display')")
-        assert '"contrast":true' in stored and '"glove":true' in stored, stored
-        assert h.evaluate("parseFloat(getComputedStyle(document.querySelector('.jog[data-axis]')).minHeight)") >= 90
+        assert '"contrast":true' in stored and '"compact":true' in stored, stored
         assert h.evaluate("getComputedStyle(document.querySelector('.btn')).borderTopWidth") == '2px'
 
         h.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}))")
@@ -2448,13 +2497,22 @@ def attach_night_scenarios(scenarios):
                   "document.documentElement.getAttribute('data-theme') === 'red' && "
                   "document.getElementById('login').hidden === false")
         assert h.evaluate("document.documentElement.getAttribute('data-high-contrast')") == 'true'
-        assert h.evaluate("document.documentElement.getAttribute('data-glove')") == 'true'
+        assert h.evaluate("document.documentElement.getAttribute('data-compact')") == 'true'
         assert h.evaluate("document.documentElement.style.getPropertyValue('--ui-brightness')") == '0.65'
         assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#030000'
         saved = h.evaluate(
             "(function(){var out=[];try{for(var i=0;i<localStorage.length;i++){"
             "var k=localStorage.key(i);out.push(k+'='+localStorage.getItem(k));}}catch(e){}return out.join('|');})()")
         assert FAKE_TOKEN not in saved and 'fake-session' not in saved, saved
+        h.evaluate("try { localStorage.clear(); } catch (error) {}")
+
+        # Legacy glove:false storage is superseded by the touch-first default.
+        h.evaluate("try { localStorage.setItem('sharpcap-control-display', "
+                   "JSON.stringify({contrast:false, glove:false})); } catch (error) {}")
+        h.fresh_login()
+        assert h.evaluate("document.documentElement.getAttribute('data-compact')") == 'false'
+        assert h.evaluate("parseFloat(getComputedStyle(document.querySelector('.jog[data-axis]')).minHeight)") >= 90
+        assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--scrollbar-size').trim()") == '22px'
         h.evaluate("try { localStorage.clear(); } catch (error) {}")
 
 

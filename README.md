@@ -30,7 +30,7 @@ TouchUI for SharpCap is an independent, unofficial companion interface for Sharp
 | 🌌 **Targets** | Browse offline Messier, OpenNGC deep-sky, Bright Star Catalog and SharpCap solar-system targets, with a 30° altitude gate when site data is available |
 | 🖼️ **Preview** | Optional low-rate read-only preview, off by default and stopped automatically when hidden, closed or offline |
 | 💾 **Capture** | Save the current SharpCap view to your computer using SharpCap's own save path |
-| 🌙 **Night & touch** | Red night vision, adjustable brightness, high-contrast large buttons and glove mode |
+| 🌙 **Night & touch** | Touch-first large controls by default, red night vision, adjustable brightness, high-contrast buttons and optional compact mode |
 | 📱 **Phone** | Optional one-time QR pairing for a phone on the same Wi-Fi/LAN — no long-term credential in the QR code |
 | 🌐 **Languages** | English, 简体中文 and 繁體中文 |
 

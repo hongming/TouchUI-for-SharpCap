@@ -900,12 +900,14 @@ class LauncherUiTests(unittest.TestCase):
             time.sleep(0.01)
         return False
 
-    def test_default_window_shows_primary_pin_and_collapsed_sections(self):
+    def test_default_window_shows_primary_pin_and_pairing_section(self):
         app, _ = self.new_app()
         self.assertEqual(app.primary_button.cget('text'), '一键启动')
         self.assertEqual(str(app.primary_button.cget('state')), 'normal')
         self.assertIn('未启动', app.status_label.cget('text'))
         self.assertTrue(app.note.cget('text'))
+        self.assertTrue(app._section_expanded['lan'])
+        self.assertEqual(app.section_contents['lan'].winfo_manager(), 'pack')
         for name in ('status', 'advanced', 'log'):
             self.assertFalse(app._section_expanded[name])
             self.assertEqual(app.section_contents[name].winfo_manager(), '')
@@ -935,8 +937,8 @@ class LauncherUiTests(unittest.TestCase):
         self.root.update_idletasks()
         self.assertEqual(self.root.geometry(), geometry_before)
         self.assertEqual(app.folds_frame.pack_slaves(),
-                         [app.section_wraps[name] for name in ('status', 'advanced', 'log')])
-        for name in ('status', 'advanced', 'log'):
+                         [app.section_wraps[name] for name in ('lan', 'status', 'advanced', 'log')])
+        for name in ('lan', 'status', 'advanced', 'log'):
             self.assertEqual(app.section_wraps[name].pack_slaves(),
                              [app.section_headers[name], app.section_contents[name]])
 
@@ -1160,9 +1162,13 @@ class LauncherUiTests(unittest.TestCase):
         snapshot = make_snapshot(sharpcap=True, bridge=True, gateway=True)
         snapshot['gateway']['lan_enabled'] = False
         app, backend = self.new_app(snapshot=snapshot)
+        self.assertTrue(app._section_expanded['lan'])
+        self.assertEqual(app.allow_lan_toggle.master, app.section_contents['lan'])
+        self.assertEqual(app.pair_button.master, app.section_contents['lan'])
+        self.assertEqual(app.section_contents['lan'].winfo_manager(), 'pack')
+        self.assertIn('手机扫码配对', app.section_headers['lan'].cget('text'))
         self.assertFalse(bool(app.allow_lan_var.get()))
         self.assertEqual(str(app.pair_button.cget('state')), 'disabled')
-        app._toggle_section('advanced', force=True)
         app.allow_lan_var.set(True)
         app._on_lan_toggled()
         self.wait_idle(app)
