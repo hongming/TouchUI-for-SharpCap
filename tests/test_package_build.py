@@ -47,7 +47,7 @@ class UnifiedPackageBuildTests(unittest.TestCase):
             self.assertEqual(manifest['package'], 'TouchUI for SharpCap')
             self.assertEqual(manifest['edition'], 'control')
             self.assertEqual(manifest['default_entry'], 'control')
-            self.assertEqual(manifest['distribution_status'], 'internal-acceptance-only')
+            self.assertEqual(manifest['distribution_status'], 'public-preview')
             self.assertEqual(manifest['observing'], {
                 'included': True, 'enabled_by_default': False,
                 'experimental': True, 'supported': False,
@@ -58,7 +58,8 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 'observing_gateway': 'internal-observing-20261216e',
                 'observing_adapter': 'sharpcap-features-20261216f'})
             self.assertEqual(manifest['source_manifest'], 'packaging/package-files.txt')
-            self.assertTrue(any('Field validation pending' in item for item in manifest['blockers']))
+            self.assertTrue(any('Public preview known limitations' in item
+                                for item in manifest['known_limitations']))
             saved = json.loads((built / 'release-manifest.json').read_text(encoding='utf-8'))
             self.assertEqual(saved['files'], manifest['files'])
             scan = json.loads((built / 'release-scan.json').read_text(encoding='utf-8'))
@@ -80,7 +81,7 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                           (built / 'README.zh-TW.md').read_text(encoding='utf-8'))
             self.assertIn('Experimental · unfinished · unsupported · no stability guarantee · manual exploration only',
                           (built / 'docs' / 'OBSERVING_EXPERIMENTAL.md').read_text(encoding='utf-8'))
-            self.assertIn('internal-acceptance-only',
+            self.assertIn('public-preview',
                           (built / 'docs' / 'RELEASE_REVIEW.md').read_text(encoding='utf-8'))
             for name in ('README.md', 'README.zh-CN.md', 'README.zh-TW.md'):
                 localized = (built / name).read_text(encoding='utf-8')

@@ -112,4 +112,4 @@ The default Control entry point must not register Observing routes (`/observing`
 - [SECURITY.md](SECURITY.md) — threat model, credentials, LAN pairing.
 - [DEVELOPMENT.md](DEVELOPMENT.md) — tests, packaging and contribution workflow.
 - [LIVE_PREVIEW_EVALUATION.md](LIVE_PREVIEW_EVALUATION.md) — Phase 1 live preview design evaluation and measurements.
-- [RELEASE_REVIEW.md](RELEASE_REVIEW.md) — licensing/provenance review and field-validation blockers.
+- [RELEASE_REVIEW.md](RELEASE_REVIEW.md) — licensing/provenance review, public-preview status and field-validation limitations.

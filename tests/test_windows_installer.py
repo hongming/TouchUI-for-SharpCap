@@ -60,6 +60,9 @@ class WindowsInstallerScriptTests(unittest.TestCase):
                 'Type: filesandordirs; Name: "{app}"',
                 'windows_launcher.cmd',
                 'windows_one_click.cmd',
+                'AppPublisherURL=https://github.com/hongming/TouchUI-for-SharpCap',
+                'AppSupportURL=https://github.com/hongming/TouchUI-for-SharpCap/issues',
+                'AppUpdatesURL=https://github.com/hongming/TouchUI-for-SharpCap/releases',
                 'SetupIconFile={#SourceDir}\\assets\\pockethc.ico',
                 'IconFilename: "{app}\\assets\\pockethc.ico"'):
             self.assertIn(needle, text)
@@ -100,7 +103,7 @@ class WindowsInstallerScriptTests(unittest.TestCase):
             manifest = json.loads(
                 (staged['package_dir'] / 'release-manifest.json').read_text(encoding='utf-8'))
             self.assertEqual(manifest['edition'], 'control')
-            self.assertEqual(manifest['distribution_status'], 'internal-acceptance-only')
+            self.assertEqual(manifest['distribution_status'], 'public-preview')
             runtime_out = staged['package_dir'] / 'runtime' / 'python'
             for relative in (
                     'python.exe', 'pythonw.exe', 'python313.dll', 'vcruntime140.dll',

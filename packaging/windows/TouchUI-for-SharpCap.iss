@@ -3,7 +3,7 @@
 ; Internal compatibility identifiers (AppId, default install directory, icon asset path)
 ; intentionally retain their PocketHC names for existing installs and tokens.
 #ifndef AppVersion
-  #define AppVersion "0.1.0-preview-20261215"
+  #define AppVersion "0.1.0-preview-20261217"
 #endif
 #ifndef VersionInfoVersion
   #define VersionInfoVersion "0.1.0.0"
@@ -21,8 +21,9 @@ AppName=TouchUI for SharpCap
 AppVersion={#AppVersion}
 AppVerName=TouchUI for SharpCap {#AppVersion}
 AppPublisher=Chu Hongming
-AppPublisherURL=https://github.com/hongming/ScopeSidecar
-AppSupportURL=https://github.com/hongming/ScopeSidecar
+AppPublisherURL=https://github.com/hongming/TouchUI-for-SharpCap
+AppSupportURL=https://github.com/hongming/TouchUI-for-SharpCap/issues
+AppUpdatesURL=https://github.com/hongming/TouchUI-for-SharpCap/releases
 AppCopyright=Copyright (c) 2026 Chu Hongming (褚红明)
 VersionInfoVersion={#VersionInfoVersion}
 VersionInfoProductName=TouchUI for SharpCap

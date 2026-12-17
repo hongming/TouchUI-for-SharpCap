@@ -1,7 +1,7 @@
 # 实时预览方案评估（TouchUI for SharpCap / 统一产品包）
 
 日期：2026-12-15  
-状态：**Phase 1 已实现并进入默认 Control；Observing 作为同一产品包内的实验性、默认未启用的手动模块随包附带**（2026-12-16 架构统一）；真实相机长时间与实体 iPhone Safari 等现场验收仍待补。
+状态：**Phase 1 已实现并进入默认 Control；Observing 作为同一产品包内的实验性、默认未启用的手动模块随包附带**（2026-12-16 架构统一）；真实相机长时间与实体 iPhone Safari 后台/锁屏/预览恢复等边界仍待补。
 
 ## 1. 背景与现状
 
@@ -69,7 +69,7 @@
 1. **性能**：预览会占用 SharpCap CPU、内存和桥接带宽；历史室内 60 s 测试 5 fps 实测约 4.7 fps，不能承诺更高帧率或 4K 流畅预览。
 2. **安全边界变化**：默认 Control 从“无图”变为“有图”，必须重新评审预览路由、认证、图像缓存和 SharpCap 宿主交互；token 不得进入 URL/日志/浏览器存储。
 3. **浏览器兼容**：Safari/WebKit 对 MJPEG/流式响应有已知限制；轮询 JPEG 风险更低，仍需真机验证。
-4. **发布阻塞未全部解除**：许可与星名来源评审已由项目所有者于 2026-12-16 确认（见 `docs/RELEASE_REVIEW.md`）；2026-12-17 真机现场测试在 iOptron HAE 29C EC（AA 模式）+ ZWO ASI585MC + Surface Go 3 上通过底座连接、相机功能、GoTo、Tracking、解析、标注、星表与拍照，安装包也已在同一主机完成干净安装；其余真实相机长时间/异常路径、其他真实底座型号与模式、显式 Solve + Sync 与更多光学配置、实体 iPhone Safari 与安装包升级等现场验收仍未完成，整体包保持 `internal-acceptance-only`。
+4. **公开预览限制**：许可与星名来源评审已由项目所有者于 2026-12-16 确认（见 `docs/RELEASE_REVIEW.md`）；2026-12-17 真机现场测试在 iOptron HAE 29C EC（AA 模式）+ ZWO ASI585MC + Surface Go 3 上通过底座连接、相机功能、GoTo、Tracking、解析、标注、星表与拍照，实体 iPhone Safari 的局域网配对与方向控制也已确认，安装包已在同一主机完成干净安装；当前以 `public-preview`（GitHub Pre-release）发布，仍记录真实相机长时间/异常路径、其他真实底座型号与模式、显式 Solve + Sync 与更多光学配置、iPhone Safari 后台/锁屏/断网停止与预览恢复等部分边界、安装包代码签名与升级等限制。
 5. **命名与兼容**：软件对外名为 TouchUI for SharpCap，安装包与发布包文件名为 `TouchUI-for-SharpCap-*`；安装目录 `%LOCALAPPDATA%\Programs\PocketHC`、数据目录 `%LOCALAPPDATA%\PocketHC` 与 token 路径仍沿用 PocketHC 以兼容既有部署和凭证；彻底更改数据目录需单独做迁移方案。
 
 ## 6. Phase 1 已确定的实现决策

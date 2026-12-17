@@ -24,10 +24,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / 'packaging' / 'package-files.txt'
 PACKAGE_NAME = 'TouchUI-for-SharpCap'
 PACKAGE_DISPLAY_NAME = 'TouchUI for SharpCap'
-PACKAGE_VERSION = '0.1.0-preview-20261215'
+PACKAGE_VERSION = '0.1.0-preview-20261217'
 ZIP_TIMESTAMP = (2026, 12, 15, 0, 0, 0)
-BLOCKERS = [
-    'Field validation pending: broader mount models/modes/firmware and disconnect edge cases, long-running camera, explicit Solve + Sync on real sky, physical iPhone Safari, and installer upgrade validation.',
+DISTRIBUTION_STATUS = 'public-preview'
+KNOWN_LIMITATIONS = [
+    'Public preview known limitations: broader mount models/modes/firmware and disconnect edge cases, long-running camera, explicit Solve + Sync on real sky and broader optics, physical iPhone Safari background/lock-screen/offline-stop and preview recovery, and unsigned Windows installer (SmartScreen warning).',
 ]
 FORBIDDEN_SUFFIXES = ('.pyc', '.pyo', '.png', '.jpg', '.jpeg', '.gif', '.bmp',
                       '.webp', '.pdf', '.log', '.pem', '.key', '.pfx', '.p12',
@@ -206,7 +207,7 @@ def write_package(entries, root, out, version, manifest_path):
                 'supported': False,
                 'manual_entry': 'scripts/start_observing_gateway.ps1',
             },
-            'distribution_status': 'internal-acceptance-only',
+            'distribution_status': DISTRIBUTION_STATUS,
             'build_markers': {
                 'gateway': gateway_build,
                 'adapter': adapter_build,
@@ -215,7 +216,7 @@ def write_package(entries, root, out, version, manifest_path):
             },
             'source_manifest': 'packaging/package-files.txt',
             'rebuild': 'python tools/build_package.py --out <fresh-directory>',
-            'blockers': BLOCKERS,
+            'known_limitations': KNOWN_LIMITATIONS,
             'files': files,
         }
         (stage / 'release-manifest.json').write_text(
@@ -286,7 +287,7 @@ def main(argv=None):
     print('Built %s (%d files)' % (out, len(manifest['files'])))
     print('ZIP %s' % zip_path)
     print('Distribution status: %s' % manifest['distribution_status'])
-    print('Blockers: %s' % '; '.join(manifest['blockers']))
+    print('Known limitations: %s' % '; '.join(manifest['known_limitations']))
     return 0
 
 

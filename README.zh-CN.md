@@ -10,7 +10,7 @@
 
 在触控屏、平板或手机上，用大按钮和滑块调整相机、选择观测目标并拍摄当前画面。让 SharpCap 继续在你的 Windows 电脑上运行，把 TouchUI 当作顺手可靠的触控伙伴。
 
-**开源（MIT）· 本地优先 · 无需云账号**
+**开源 · 代码 MIT · 本地优先 · 无需云账号**
 
 [English](README.md) · 简体中文 · [繁體中文](README.zh-TW.md)
 
@@ -20,7 +20,7 @@
 
 TouchUI for SharpCap 是一个独立、非官方的 SharpCap 触控伴随界面。SharpCap 仍在你的 Windows 电脑上负责相机、实时画面和图像采集；TouchUI 提供大按钮的浏览器控制台和 Windows 启动器，让你在触控屏、平板或手机上都能顺手操作，并支持适合暗夜观测的红色夜视模式。
 
-> **预览状态。** TouchUI for SharpCap 目前是早期候选预览版。自动测试和初步 Windows 验证已通过，并已在 **2026-12-17 真机现场测试** 中通过：**iOptron HAE 29C EC 底座（AA 模式）**、**ZWO ASI585MC 摄像头** 与 **Surface Go 3**，完成底座与相机连接、GoTo、Tracking、解析、标注、离线星表与拍照。更多底座型号与模式、相机长时间运行、真实星空下的显式 Solve + Sync、实体 iPhone Safari 以及安装包升级验证仍在进行。详细状态见[发布评审记录](docs/RELEASE_REVIEW.md)。
+> **公开预览版。** TouchUI for SharpCap 目前是早期公开预览版（GitHub Pre-release）。自动测试和 Windows 验证已通过，并已在 **2026-12-17 真机现场测试** 中通过：**iOptron HAE 29C EC 底座（AA 模式）**、**ZWO ASI585MC 摄像头** 与 **Surface Go 3**，完成底座与相机连接、GoTo、Tracking、解析、标注、离线星表与拍照；实体 **iPhone Safari** 的局域网配对和页面方向控制也已验证。更多底座型号与模式、相机长时间运行、真实星空下的显式 Solve + Sync 与更多光学配置、部分 iPhone Safari 边界场景以及代码签名仍不在已验证范围内。详细状态见[发布评审记录](docs/RELEASE_REVIEW.md)。
 
 ## 我能做什么？
 
@@ -55,13 +55,13 @@ TouchUI for SharpCap 是一个独立、非官方的 SharpCap 触控伴随界面�
 - SharpCap 4.1（64 位），并已启用脚本功能
 - 现代浏览器：Edge、Chrome 或 Safari
 
-**目前已验证：** 自动测试和初步 Windows 检查、SharpCap Test Camera、**ZWO ASI585MC**、ASCOM OmniSim 模拟底座、**iOptron HAE 29C EC 底座（AA 模式）**（相机使用 **Sky Simulator** 模拟），以及 **2026-12-17 真机现场测试**：**iOptron HAE 29C EC 底座（AA 模式）** + **ZWO ASI585MC 摄像头** + **Surface Go 3**（底座连接、相机功能、GoTo、Tracking、解析、标注、星表与拍照）。**仍在现场验收：** 其他 iOptron 型号/连接模式/固件及长时间运行或断开等边界、相机长时间运行、真实星空下的显式 Solve + Sync 与更多光学配置、实体 iPhone Safari 以及 Windows 安装包升级验证。TouchUI 不会自动修改底座的 Tracking、GoTo、Sync 或移动状态。
+**目前已验证：** 自动测试和初步 Windows 检查、SharpCap Test Camera、**ZWO ASI585MC**、ASCOM OmniSim 模拟底座、**iOptron HAE 29C EC 底座（AA 模式）**（相机使用 **Sky Simulator** 模拟）、**2026-12-17 真机现场测试**（**iOptron HAE 29C EC 底座（AA 模式）** + **ZWO ASI585MC 摄像头** + **Surface Go 3**，底座连接、相机功能、GoTo、Tracking、解析、标注、星表与拍照），以及实体 **iPhone Safari** 局域网配对和方向按钮控制。**仍在现场验收：** 其他 iOptron 型号/连接模式/固件及长时间运行或断开等边界、相机长时间运行、真实星空下的显式 Solve + Sync 与更多光学配置、部分 iPhone Safari 边界场景（切后台/锁屏/断网停止、预览恢复）以及 Windows 安装包代码签名。TouchUI 不会自动修改底座的 Tracking、GoTo、Sync 或移动状态。
 
 完整列表与已知限制见[兼容性](docs/COMPATIBILITY.md)。
 
 ## 在哪里下载？
 
-面向当前用户账户的 Windows 安装包计划在最终验证后发布，但**目前尚未在 GitHub Releases 提供下载**。在此之前，可以先从源码包运行预览版。完整安装步骤与源码运行步骤见[快速开始](docs/QUICK_START.md)。
+从 [GitHub Releases](https://github.com/hongming/TouchUI-for-SharpCap/releases) 下载最新预览版：运行 `TouchUI-for-SharpCap-Setup-0.1.0-preview-20261217.exe` 安装每用户 Windows 版本，或下载源码 ZIP。每个发布页会列出 SHA-256 校验值。预览安装包尚未进行代码签名，Windows 可能显示未知发布者或 SmartScreen 提示。完整安装、升级、卸载与源码运行步骤见[快速开始](docs/QUICK_START.md)。
 
 ## 如何开始？
 

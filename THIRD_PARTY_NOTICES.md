@@ -1,10 +1,10 @@
-# TouchUI for SharpCap 第三方数据与许可说明（候选包）
+# TouchUI for SharpCap 第三方数据与许可说明（预览版）
 
 > **当前采用的许可声明**：本项目代码采用 MIT 许可证。本项目使用的 OpenNGC 数据采用 CC BY-SA 4.0 许可证，版权归 Mattia Verga 所有。如权利人或贡献者明确提出异议，再行调整。
 
-> **状态：候选验收包。** 许可与来源评审已由项目所有者于 2026-12-16 确认（见 `docs/RELEASE_REVIEW.md`）；整体包仍保持 `internal-acceptance-only`，直到真实星空、真实 iOptron、长时间运行、实体 iPhone Safari 与最终主机升级等现场验收完成。项目代码采用 MIT License；第三方数据与内置运行时继续适用各自的独立许可条件。
+> **状态：公开预览版（`public-preview`，GitHub Pre-release）。** 许可与来源评审已由项目所有者于 2026-12-16 确认（见 `docs/RELEASE_REVIEW.md`）；2026-12-17 真机现场测试已在 iOptron HAE 29C EC（AA 模式）+ ZWO ASI585MC + Surface Go 3 上通过，实体 iPhone Safari 的局域网配对与方向控制也已确认。预览版仍记录部分验证范围限制（其他底座型号/模式/固件、长时间运行、显式 Solve + Sync 与更多光学配置、iPhone Safari 后台/锁屏/预览恢复边界、安装包代码签名与升级验证等）。项目代码采用 MIT License；第三方数据与内置运行时继续适用各自的独立许可条件。
 
-本文件记录 TouchUI for SharpCap 统一候选包（安装目录与数据目录等兼容标识仍保留 PocketHC）的第三方数据来源、许可与审查状态；它是工程记录，不构成法律意见。
+本文件记录 TouchUI for SharpCap 统一预览包（安装目录与数据目录等兼容标识仍保留 PocketHC）的第三方数据来源、许可与审查状态；它是工程记录，不构成法律意见。
 
 ## 项目源代码
 
@@ -74,13 +74,13 @@
 - 太阳系目标位置由运行中的 SharpCap 通过其公开脚本接口实时提供，不随本包分发；
   本包不包含 SharpCap 的星表数据或实现。
 
-## 评审结论与剩余阻塞项
+## 评审结论与公开预览限制
 
 已于 2026-12-16 由项目所有者确认关闭许可与来源评审项：
 1. 恒星专名表逐项来源/依据已记录（`star_names_sources.md`）。
 2. 整包分许可证归属、OpenNGC 修改说明与上游致谢、Bright Star Catalog 上游 Public Domain 声明保留、内置运行时许可文件保留均按 `docs/RELEASE_REVIEW.md` 执行。
 
-剩余阻塞项为现场验收：真实星空、真实 iOptron、真实相机长时间/异常路径、实体 iPhone Safari 与最终生产主机升级验证；在此之前整体包保持 `internal-acceptance-only`，不得宣称已完成现场验收。
+公开预览版按 `public-preview`（GitHub Pre-release）发布；仍保留以下已知验证范围限制：其他真实底座型号/连接模式/固件与断连边界、真实相机长时间/异常路径、显式 Solve + Sync 与更多光学配置、iPhone Safari 后台/锁屏/断网停止与预览恢复等边界、安装包代码签名及首版公开版本的升级验证；不得宣称已完成全部现场验收。
 Observing 随包但为实验性/不受支持模块，默认不启用，不提供稳定性保证。
 
 注意：MIT 只覆盖项目源代码，不覆盖第三方数据；不能将整个包含 OpenNGC 或

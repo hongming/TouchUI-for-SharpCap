@@ -2,26 +2,29 @@
 
 This guide takes you from a clean Windows computer to a working TouchUI for SharpCap console. TouchUI is a companion to SharpCap: SharpCap keeps control of the camera and image capture, while TouchUI provides a touch-friendly browser console and a Windows launcher.
 
-> **Preview status.** A Windows installer is planned after final validation but is not yet published on GitHub Releases. Until then, use the **Run from source** section below. Automated checks and a **2026-12-17 real-hardware field test** pass with an **iOptron HAE 29C EC mount in AA mode**, **ZWO ASI585MC camera** and **Surface Go 3** (mount/camera connection, GoTo, Tracking, solving, annotation, catalog and capture); the per-user preview installer has been built and clean-installed on that host. Broader mount coverage, long camera runs, explicit Solve + Sync on real sky, physical iPhone Safari and installer upgrade validation are still in progress. See [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
+> **Preview release.** Download the per-user Windows installer and source package from [GitHub Releases](https://github.com/hongming/TouchUI-for-SharpCap/releases). This is an early public preview (pre-release): automated checks and a **2026-12-17 real-hardware field test** pass with an **iOptron HAE 29C EC mount in AA mode**, **ZWO ASI585MC camera** and **Surface Go 3**; physical **iPhone Safari** LAN pairing and direction controls are also confirmed. Broader mount coverage, long camera runs, explicit Solve + Sync and broader optics, some iPhone Safari edge cases and code signing remain outside the verified scope. The preview installer is unsigned. See [RELEASE_REVIEW.md](RELEASE_REVIEW.md).
 
 ## Requirements
 
 - Windows 10 or 11, 64-bit
 - SharpCap 4.1, 64-bit, with scripting enabled
 - A modern browser: Edge, Chrome or Safari
-- For the source preview only: Python 3.11 or newer with `tkinter` (the Windows installer will bundle its own runtime)
+- For the source package only: Python 3.11 or newer with `tkinter` (the Windows installer bundles its own runtime)
 
-## Option A — Windows installer (after release)
+## Option A — Windows installer (preview, recommended)
 
-1. Download and run `TouchUI-for-SharpCap-Setup-<version>.exe` from the GitHub Releases page once it is published. The installer is per-user, defaults to `%LOCALAPPDATA%\Programs\PocketHC`, needs no administrator rights, and creates the credential file under `%LOCALAPPDATA%\PocketHC` without displaying it.
-2. Launch **TouchUI for SharpCap** from the Start menu or the desktop shortcut.
-3. Click **Start** in the launcher. It starts SharpCap with the fixed control script if SharpCap is not already running, waits for the local bridge, starts the local control service, and then shows two large choices: **This PC** and **Phone or tablet**.
-4. Choose **This PC** to open `http://127.0.0.1:8080/control` in your browser. The local login screen shows the **6-digit connection code** masked as `••••••`; click **Show code** or **Copy connection code** if needed, enter it in the console and click **Connect SharpCap**.
-5. Use the console to adjust exposure and gain, control the mount, query the offline catalogs, optionally open the read-only live preview, or capture the current SharpCap view to your computer.
+1. Download `TouchUI-for-SharpCap-Setup-0.1.0-preview-20261217.exe` from [GitHub Releases](https://github.com/hongming/TouchUI-for-SharpCap/releases) and, if you want to verify it, compare its SHA-256 with the checksum published on the release page. The preview installer is not code-signed, so Windows may show an unknown-publisher or SmartScreen warning.
+2. Run the installer. It is per-user, defaults to `%LOCALAPPDATA%\Programs\PocketHC`, needs no administrator rights, installs its own Python runtime, and creates the credential file under `%LOCALAPPDATA%\PocketHC` without displaying it.
+3. Launch **TouchUI for SharpCap** from the Start menu or the desktop shortcut.
+4. Click **Start** in the launcher. It starts SharpCap with the fixed control script if SharpCap is not already running, waits for the local bridge, starts the local control service, and then shows two large choices: **This PC** and **Phone or tablet**.
+5. Choose **This PC** to open `http://127.0.0.1:8080/control` in your browser. The local login screen shows the **6-digit connection code** masked as `••••••`; click **Show code** or **Copy connection code** if needed, enter it in the console and click **Connect SharpCap**.
+6. Use the console to adjust exposure and gain, control the mount, query the offline catalogs, optionally open the read-only live preview, or capture the current SharpCap view to your computer.
+
+To update, run a newer installer over the existing per-user installation; your settings and connection credential under `%LOCALAPPDATA%\PocketHC` are preserved. When you uninstall, `%LOCALAPPDATA%\PocketHC` is intentionally kept; remove it manually only if you want to erase the credential and settings.
 
 If you need to type the full connection credential manually, expand **Advanced connection options** on the login page. Everyday use only needs the 6-digit connection code.
 
-## Option B — Run from source (current preview)
+## Option B — Run from source
 
 The source package does not include a bundled Python runtime.
 

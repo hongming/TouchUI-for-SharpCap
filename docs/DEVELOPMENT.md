@@ -81,7 +81,7 @@ python tools/build_package.py --out dist/TouchUI-for-SharpCap
 The installer is built on Windows with Inno Setup 7:
 
 ```powershell
-python tools\build_windows_installer.py --version 0.1.0-preview-20261215 --out-dir <output-dir> [--runtime-dir <python-install-dir>]
+python tools\build_windows_installer.py --version 0.1.0-preview-20261217 --out-dir <output-dir> [--runtime-dir <python-install-dir>]
 ```
 
 - `packaging/windows/TouchUI-for-SharpCap.iss` defines a per-user install (`PrivilegesRequired=lowest`), default directory `%LOCALAPPDATA%\Programs\PocketHC`, Start-menu and optional desktop shortcuts, and bundled runtime paths.
@@ -106,7 +106,7 @@ When adding a feature:
 2. Add new runtime files to `packaging/package-files.txt`; update `required` lists in `tools/build_windows_installer.py` / `tests/test_package_build.py` when public docs are added.
 3. If changing build markers, update expected markers in `tests/test_package_build.py` and embedded subprocess assertions.
 4. Update public docs under `docs/`, `CHANGELOG.md` and, when user-facing, the three READMEs. New launcher runtime modules must be listed in `packaging/package-files.txt` and the installer required-file check; keep development-only tools and prototypes out of the package.
-5. Run internal tests, browser behavior tests, rebuild the clean package and run clean-package tests. Report verified items and unverified items plainly (physical phone Safari, other mount models/modes/firmware, long-run camera, explicit Solve + Sync and broader optics, installer upgrade, deployment host) instead of assuming success.
+5. Run internal tests, browser behavior tests, rebuild the clean package and run clean-package tests. Report verified items and unverified items plainly (physical phone Safari edge cases, other mount models/modes/firmware, long-run camera, explicit Solve + Sync and broader optics, installer code signing/upgrade, deployment host) instead of assuming success.
 
 ## Public documentation set
 

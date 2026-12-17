@@ -8,7 +8,7 @@
 
 Control your camera, explore observing targets and capture images with large, touch-friendly controls. Keep SharpCap running on your Windows computer and use TouchUI as a convenient companion on a touchscreen, tablet or phone.
 
-**Open source (MIT) · Local-first · No cloud account required**
+**Open source · MIT code · Local-first · No cloud account required**
 
 English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
@@ -18,7 +18,7 @@ English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 TouchUI for SharpCap is an independent, unofficial companion interface for SharpCap. SharpCap still runs on your Windows computer and handles the camera, live view and image capture. TouchUI adds a large-button browser console and a Windows launcher so you can operate comfortably from a touchscreen, tablet or phone — including in the dark with a red night-vision mode.
 
-> **Preview status.** TouchUI for SharpCap is an early preview candidate. Automated tests and initial Windows checks are passing, including a **2026-12-17 real-hardware field test** with an **iOptron HAE 29C EC mount in AA mode**, a **ZWO ASI585MC camera** and a **Surface Go 3**: mount and camera connection, GoTo, Tracking, plate solving, annotation, offline catalog and capture. Broader mount coverage, long camera runs, explicit Solve + Sync on real sky, physical iPhone Safari and installer upgrade validation are still in progress. See the [Release review](docs/RELEASE_REVIEW.md) for current status.
+> **Preview release.** TouchUI for SharpCap is an early public preview (GitHub pre-release). Automated tests and Windows checks pass, including a **2026-12-17 real-hardware field test** on an **iOptron HAE 29C EC mount in AA mode**, a **ZWO ASI585MC camera** and a **Surface Go 3** (mount/camera connection, GoTo, Tracking, solving, annotation, catalog and capture), plus **physical iPhone Safari** LAN pairing and on-page direction controls. Broader mount coverage, long camera runs, explicit Solve + Sync and broader optics, some iPhone Safari edge cases and code signing remain outside the verified scope. See the [Release review](docs/RELEASE_REVIEW.md) for current status.
 
 ## What can I do?
 
@@ -53,13 +53,13 @@ The Control console on desktop (simulated camera and mount):
 - SharpCap 4.1, 64-bit, with scripting enabled
 - A modern browser: Edge, Chrome or Safari
 
-**Tested so far:** automated and initial Windows checks; SharpCap Test Camera; **ZWO ASI585MC**; an ASCOM OmniSim simulated mount; an **iOptron HAE 29C EC mount in AA mode** with a **Sky Simulator** simulated camera; and a **2026-12-17 real-hardware field test** on an **iOptron HAE 29C EC mount in AA mode** with a **ZWO ASI585MC camera** on a **Surface Go 3** (mount connection, camera controls, GoTo, Tracking, plate solving, annotation, offline catalog and capture). **Still being field-validated:** other iOptron models/connection modes/firmware and long-session or disconnect edge cases, long camera runs, explicit Solve + Sync and broader optics/fields, physical iPhone Safari and Windows installer upgrade validation. TouchUI never changes mount Tracking, GoTo, Sync or movement on its own.
+**Tested so far:** automated and initial Windows checks; SharpCap Test Camera; **ZWO ASI585MC**; an ASCOM OmniSim simulated mount; an **iOptron HAE 29C EC mount in AA mode** with a **Sky Simulator** simulated camera; a **2026-12-17 real-hardware field test** on an **iOptron HAE 29C EC mount in AA mode** with a **ZWO ASI585MC camera** on a **Surface Go 3** (mount connection, camera controls, GoTo, Tracking, plate solving, annotation, offline catalog and capture); and **physical iPhone Safari** LAN pairing plus arrow direction controls. **Still being field-validated:** other iOptron models/connection modes/firmware and long-session or disconnect edge cases, long camera runs, explicit Solve + Sync and broader optics/fields, some physical iPhone Safari edge cases (background/lock-screen/offline-stop and preview recovery) and Windows installer code signing. TouchUI never changes mount Tracking, GoTo, Sync or movement on its own.
 
 See [Compatibility](docs/COMPATIBILITY.md) for the full list and known limits.
 
 ## Where can I download it?
 
-A Windows installer for your user account is planned after final validation, but **it is not yet published on GitHub Releases**. Until then, the preview can be run from the source package. Complete installation and source-run steps are in [Quick Start](docs/QUICK_START.md).
+Download the latest preview from [GitHub Releases](https://github.com/hongming/TouchUI-for-SharpCap/releases). Run `TouchUI-for-SharpCap-Setup-0.1.0-preview-20261217.exe` for the per-user Windows installer, or download the source ZIP. Each release lists SHA-256 checksums. The preview installer is not code-signed, so Windows may show an unknown-publisher or SmartScreen warning. Complete installation, upgrade, uninstall and source-run steps are in [Quick Start](docs/QUICK_START.md).
 
 ## How do I get started?
 
