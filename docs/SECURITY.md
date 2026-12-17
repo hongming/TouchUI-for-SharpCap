@@ -12,7 +12,7 @@ Please report security issues privately to the project maintainer rather than po
 - **No cloud dependency.** No cloud account, remote service, telemetry or image upload is required.
 - **SharpCap stays in charge.** TouchUI does not automate mount motion or change Tracking on its own.
 - **Least privilege.** No Windows services, scheduled tasks, autostart entries or automatic firewall changes are created.
-- **Owned-process control.** The launcher stops only the local service process it started and verified; it never stops SharpCap, a camera or a mount.
+- **Owned-process control.** The launcher stops only the local service process it started and verified; it never stops SharpCap, a camera or a mount. Ownership checks use the child process handle plus PID/start-time/cmdline verification; read-only listener lookup uses optional `psutil` with an `lsof` fallback on macOS/Linux. The launcher never adopts, kills by port or stops an externally started service.
 
 ## Network exposure
 
@@ -30,7 +30,8 @@ Please report security issues privately to the project maintainer rather than po
 
 ## QR pairing for phones
 
-- The launcher requests a pairing code from the Gateway over loopback, authenticated with the full long-term credential (`POST /api/pair/create`). Non-loopback clients cannot create pairing codes.
+- The launcher requests a pairing code from the Gateway over loopback, authenticated with the full long-term credential (`POST /api/pair/create`). Non-loopback clients cannot create pairing codes. The response also carries an opaque, non-secret `flow_id` used only to confirm redemption.
+- The launcher confirms pairing through `GET /api/pair/status?flow_id=<flow_id>`, which requires a loopback client, same-origin request, the full long-term credential and LAN access enabled. It returns only `pending`, `redeemed` or `unknown` plus remaining flow lifetime; it never returns the pairing code, temporary session, long-term credential or URL. Flow records are bounded and expire, and Gateway restart invalidates them. A temporary session, short code, wrong credential or cross-origin caller is rejected. The launcher shows "Device paired" only on a `redeemed` response, never because a QR code was displayed, a timer elapsed, a browser opened or a log line appeared.
 - A pairing code has high entropy, is valid for 10 minutes, is one-time, and is kept only in Gateway memory. It is never logged.
 - The QR code contains `http://<lan-ip>:<port>/control#pair=<one-time-code>`. The long-term credential is never part of the QR code or URL.
 - The login page reads the `#pair=` fragment, removes it from the address bar immediately, and redeems it via a same-origin JSON `POST /api/pair/redeem`.
@@ -43,7 +44,7 @@ Please report security issues privately to the project maintainer rather than po
 - `/control` serves the self-contained control page; all command actions go through JSON `POST /api/command` with a whitelist of Control commands.
 - Observing commands, preview-session internals and annotation routes are not registered on the Control Gateway; excluded routes return 404.
 - The optional live preview endpoint `/api/live/frame` requires authentication and a preview session header; frames are bounded and never saved by the Control page.
-- `/api/pair/redeem` requires a valid one-time code and same-origin request. `/api/pair/create` requires a loopback client, same-origin request and the full long-term credential.
+- `/api/pair/redeem` requires a valid one-time code and same-origin request. `/api/pair/create` and `/api/pair/status` require a loopback client, same-origin request and the full long-term credential; status is available only while LAN access is enabled.
 - Health information (`/health`) exposes build, edition, capabilities, feature flags and `lan_enabled`; it does not expose credentials.
 - Static catalogs and documentation are bundled; no external network requests are required by the control page.
 

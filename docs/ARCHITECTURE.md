@@ -8,8 +8,8 @@ TouchUI for SharpCap is a single product package with one codebase, one credenti
 │  SharpCap 4.1 (64-bit)                         TouchUI launcher (Tk)     │
 │  ┌──────────────────────────┐                  ┌──────────────────────┐  │
 │  │ scripts/sharpcap_start.py│                  │ windows_launcher.py  │  │
-│  │  + Control script        │                  │ status / one-click   │  │
-│  │  + bridge/sharpcap_*     │                  │ LAN opt-in / QR Tk   │  │
+│  │  + Control script        │                  │ state-driven UI      │  │
+│  │  + bridge/sharpcap_*     │                  │ dual entry / QR Tk   │  │
 │  └────────────┬─────────────┘                  └─────────┬────────────┘  │
 │               │ loopback TCP 127.0.0.1:8765             │ starts/reuses  │
 │               │ newline JSON protocol                    │ owned process  │
@@ -34,8 +34,12 @@ TouchUI for SharpCap is a single product package with one codebase, one credenti
 
 ### Launcher
 
-- `scripts/windows_launcher.py` — Tkinter window and `LauncherBackend` model. Probes SharpCap, Bridge and Gateway status, maps state to one primary action, starts/reuses/stops only its own verified Gateway child, starts SharpCap through `/runscript`, opens `/control`, and provides the optional LAN toggle and QR pairing dialog.
-- `scripts/launcher_i18n.py` — English and Traditional Chinese launcher strings (Simplified Chinese is the source key set).
+- `scripts/windows_launcher.py` — Tkinter controller and `LauncherBackend` model. Probes SharpCap, Bridge and Gateway status, presents a state-driven flow (**IDLE → STARTING → READY** with **This PC** and **Phone or tablet** entries plus error/guidance pages), starts/reuses/stops only its own verified Gateway child, starts SharpCap through `/runscript`, handles explicit LAN opt-in with verified restarts, and polls the loopback pairing-status endpoint so "Device paired" is shown only after redemption. Worker calls run off the Tk main thread with generation/flow guards so stale results never replace newer UI state.
+- `scripts/launcher_ui.py` — Tkinter page renderer (`LauncherUI`): header, scrollable pages, custom dark scrollbar, Local/Phone permission/QR/expired/paired/help pages, missing-bridge guidance, error, Settings, diagnostics, logs, advanced, LAN confirmation and live QR countdown. QR cells are drawn in memory on a Canvas; the pairing URL is never written to disk or displayed as text.
+- `scripts/launcher_theme.py` — prototype palette, typography, DPI awareness and logical-to-pixel scaling.
+- `scripts/launcher_widgets.py` — custom Canvas widgets: `TouchButton` (primary/secondary/row/tile/link/icon/danger with keyboard focus and disabled state), `StarryArt`, `Spinner`, rounded shapes and icons/logo.
+- `scripts/launcher_i18n.py` — Simplified Chinese source strings plus English and Traditional Chinese tables (key and placeholder parity checked by tests). Language switching updates visible strings immediately without restarting the service or reissuing a QR code.
+- `tools/launcher_visual_review.py` — development-only synthetic screenshot matrix for three languages and DPI scales; not shipped in the product package.
 - `scripts/windows_prepare.py` — creates/initializes the local credential file without displaying it.
 - `scripts/windows_launcher.cmd`, `windows_one_click.cmd`, `windows_launcher_debug.cmd` — wrappers that prefer the bundled runtime Python.
 - `scripts/start_gateway.ps1` — starts `bridge.gateway_control` for the source preview; default loopback binding.
@@ -56,7 +60,7 @@ SharpCap runs the adapter inside its IronPython scripting host; Python packages 
 - `bridge/gateway_control.py` — CLI entry point (`python -u -m bridge.gateway_control`). Defaults: `--host 127.0.0.1 --port 8080 --bridge-port 8765`. Any non-loopback host requires `--allow-lan`; pairing is enabled only when `--allow-lan` is combined with a non-loopback bind.
 - `bridge/gateway_core.py` — shared HTTP handler factory. Serves `/health` and `/control`, accepts `/api/command`, `/api/ui-language`, live preview routes from the Control extension, and pairing endpoints; performs credential checks, Origin checks and response formatting.
 - `bridge/control_preview.py` — optional read-only live preview extension (`/api/live/*`, `/api/live/frame`) with bounded sessions and single-frame JPEG polling.
-- `bridge/pairing.py` — in-memory `PairingManager`: one-time pairing codes (10-minute TTL, bounded count), temporary sessions (2-hour TTL, memory-only).
+- `bridge/pairing.py` — in-memory `PairingManager`: one-time pairing codes (10-minute TTL, bounded count), temporary sessions (2-hour TTL, memory-only), and bounded opaque non-secret pairing flow records (`flow_id`, 10-minute TTL) that report only `pending` / `redeemed` / `unknown` for launcher confirmation.
 - `bridge/qr_code.py` — pure-Python byte-mode QR encoder (supported versions 1–10, ECC M) used by the launcher for the pairing QR dialog; no runtime dependency.
 
 ### Browser console
@@ -89,8 +93,8 @@ SharpCap runs the adapter inside its IronPython scripting host; Python packages 
 2. **Commands:** Gateway core validates JSON and credential, applies the Control allowlist, and forwards to the SharpCap-side bridge TCP server (`exchange_fn`) for device work. Catalog-only queries may be answered locally by the Gateway.
 3. **Live preview:** the extension validates authorization and preview session header, asks the bridge for one bounded frame at a time and returns JPEG bytes with metadata headers. No preview frame is saved by the Control page.
 4. **Capture:** the browser invokes `camera.save_viewed`; the SharpCap adapter calls SharpCap's `DisplayStretch.SaveAsViewed()` so the file uses SharpCap's own save settings.
-5. **Pairing:** launcher (loopback + full credential) calls `POST /api/pair/create`; Gateway returns a one-time code. Launcher builds `http://<lan-ip>:<port>/control#pair=<code>` and renders it as a QR. Phone loads `/control`, JS removes the fragment, then `POST /api/pair/redeem` exchanges it for a temporary session token held in memory.
-6. **Phone phone page session:** subsequent `/api/command` calls use the temporary session token while LAN pairing is enabled; the session expires in memory or on Gateway restart.
+5. **Pairing:** after explicit user approval in the launcher, LAN access is enabled (restarting only a launcher-owned Gateway if needed). The launcher (loopback + full credential) calls `POST /api/pair/create`; Gateway returns a one-time code and a non-secret `flow_id`. The launcher builds `http://<lan-ip>:<port>/control#pair=<code>`, renders it as an in-memory QR and starts a monotonic countdown. Phone loads `/control`, JS removes the fragment, then `POST /api/pair/redeem` exchanges it for a temporary session token held in memory. The launcher polls `GET /api/pair/status?flow_id=<flow_id>` (loopback, same-origin, full credential, LAN enabled) and shows "Device paired" only on `redeemed`; expiry, restart, LAN-off or a new generation discards the old QR and flow.
+6. **Phone page session:** subsequent `/api/command` calls use the temporary session token while LAN pairing is enabled; the session expires in memory or on Gateway restart.
 
 ## Identity, build markers and storage
 

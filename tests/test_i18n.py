@@ -84,10 +84,47 @@ class LauncherTranslationTests(unittest.TestCase):
 
     def test_launcher_exposes_language_selector_and_shared_settings(self):
         source = (ROOT / 'scripts' / 'windows_launcher.py').read_text(encoding='utf-8')
-        for needle in ('ttk.Combobox', '<<ComboboxSelected>>', 'save_ui_language',
-                       'load_ui_language', 'set_language', 'UI_LANGUAGE_NAMES',
-                       'log_key', '_redraw_log'):
+        ui_source = (ROOT / 'scripts' / 'launcher_ui.py').read_text(encoding='utf-8')
+        for needle in ('save_ui_language', 'load_ui_language', 'set_language',
+                       'UI_LANGUAGE_NAMES'):
             self.assertIn(needle, source)
+        for needle in ("('zh-CN', 'zh-TW', 'en')", 'settings_language_buttons',
+                       'set_language'):
+            self.assertIn(needle, ui_source)
+
+    def test_launcher_placeholders_match_and_core_copy_is_present(self):
+        from string import Formatter
+        formatter = Formatter()
+        for key, en in launcher_i18n.EN.items():
+            tw = launcher_i18n.TW[key]
+            for text in (key, en, tw):
+                fields = {name for _, name, _, _ in formatter.parse(text)
+                          if name is not None}
+                expected = {name for _, name, _, _ in formatter.parse(key)
+                            if name is not None}
+                self.assertEqual(fields, expected, (key, text))
+        core = {
+            '准备开始观测': ('Ready to observe?', '準備開始觀測'),
+            '一键启动': ('Start', '一鍵啟動'),
+            '正在准备观测': ('Getting ready', '正在準備觀測'),
+            'SharpCap 已连接': ('SharpCap connected', 'SharpCap 已連線'),
+            '本机控制': ('This PC', '本機控制'),
+            '打开控制台': ('Open control panel', '開啟控制台'),
+            '手机控制': ('Phone or tablet', '手機控制'),
+            '扫码连接': ('Scan to connect', '掃碼連線'),
+            '允许手机连接？': ('Allow mobile access?', '允許手機連線？'),
+            '手机配对成功': ('Device paired', '手機配對成功'),
+            '二维码已过期': ('QR code expired', 'QR Code 已過期'),
+            '无法连接？': ("Can't connect?", '無法連線？'),
+            '连接诊断': ('Connection details', '連線診斷'),
+            '高级选项': ('Advanced', '進階選項'),
+            '运行日志': ('Logs', '執行日誌'),
+            '设置': ('Settings', '設定'),
+        }
+        for key, (en, tw) in core.items():
+            self.assertEqual(launcher_i18n.translate('zh-CN', key), key)
+            self.assertEqual(launcher_i18n.translate('en', key), en)
+            self.assertEqual(launcher_i18n.translate('zh-TW', key), tw)
 
 
 class ControlPageTranslationTests(unittest.TestCase):

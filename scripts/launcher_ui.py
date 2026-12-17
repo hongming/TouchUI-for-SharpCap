@@ -1,0 +1,1195 @@
+# -*- coding: utf-8 -*-
+"""Page rendering and layout for the second-generation launcher.
+
+The UI layer only renders state owned by ``LauncherApp`` and forwards user
+intent through callbacks on that controller.  It never calls the network,
+spawns processes, reads credentials or decides Gateway ownership itself.
+"""
+from __future__ import annotations
+
+import math
+import os
+import time
+import tkinter as tk
+
+from scripts.launcher_widgets import (Spinner, StarryArt, TouchButton,
+                                      draw_icon, draw_logo, rounded_rect)
+from scripts.launcher_theme import (CORNER, HEADER_HEIGHT, PAGE_PAD_X,
+                                    PAGE_PAD_Y, PRIMARY_HEIGHT, ROW_HEIGHT,
+                                    TILE_HEIGHT, WINDOW_HEIGHT, WINDOW_WIDTH,
+                                    Theme)
+
+
+class ScrollArea(tk.Frame):
+    """Vertical-only scroll area used by settings, diagnostics and logs."""
+
+    def __init__(self, master, theme):
+        self.theme = theme
+        super(ScrollArea, self).__init__(master, bg=theme.color('window'))
+        self.canvas = tk.Canvas(self, bg=theme.color('window'),
+                                highlightthickness=0, bd=0)
+        self.scrollbar = tk.Canvas(self, width=theme.px(12),
+                                   bg=theme.color('window'),
+                                   highlightthickness=0, bd=0)
+        self.canvas.configure(yscrollcommand=self._on_scroll)
+        self.canvas.grid(row=0, column=0, sticky='nsew')
+        self.scrollbar.grid(row=0, column=1, sticky='ns')
+        self.grid_rowconfigure(0, weight=1)
+        self.grid_columnconfigure(0, weight=1)
+        self.inner = tk.Frame(self.canvas, bg=theme.color('window'))
+        self._window = self.canvas.create_window((0, 0), window=self.inner,
+                                                 anchor='nw')
+        self.inner.bind('<Configure>', self._on_inner)
+        self.canvas.bind('<Configure>', self._on_canvas)
+        self.scrollbar.bind('<Configure>', lambda e: self._draw_scrollbar())
+        self.scrollbar.bind('<Button-1>', self._on_scroll_click)
+        self.scrollbar.bind('<B1-Motion>', self._on_scroll_drag)
+        self._scroll_first = 0.0
+        self._scroll_last = 1.0
+        self._scroll_drag = False
+
+    def _on_inner(self, event=None):
+        try:
+            self.canvas.configure(scrollregion=self.canvas.bbox('all'))
+        except Exception:
+            pass
+
+    def _on_canvas(self, event=None):
+        try:
+            width = event.width if event is not None else self.canvas.winfo_width()
+            self.canvas.itemconfigure(self._window, width=max(1, width))
+        except Exception:
+            pass
+        self._draw_scrollbar()
+
+    def _on_scroll(self, first, last):
+        try:
+            self._scroll_first = float(first)
+            self._scroll_last = float(last)
+        except Exception:
+            self._scroll_first, self._scroll_last = 0.0, 1.0
+        self._draw_scrollbar()
+
+    def _draw_scrollbar(self):
+        try:
+            if not self.scrollbar.winfo_exists():
+                return
+        except Exception:
+            return
+        self.scrollbar.delete('all')
+        h = self.scrollbar.winfo_height()
+        w = self.scrollbar.winfo_width()
+        if h <= 1 or w <= 1 or self._scroll_last >= 0.999:
+            return
+        pad = self.theme.px(2)
+        thumb_w = max(self.theme.px(5), w - pad * 2)
+        x0 = (w - thumb_w) / 2.0
+        y0 = max(pad, int(h * self._scroll_first))
+        y1 = min(h - pad, max(y0 + self.theme.px(28), int(h * self._scroll_last)))
+        rounded_rect(self.scrollbar, x0, y0, x0 + thumb_w, y1,
+                     thumb_w / 2.0, fill=self.theme.color('line'), outline='')
+        if self._scroll_drag:
+            rounded_rect(self.scrollbar, x0, y0, x0 + thumb_w, y1,
+                         thumb_w / 2.0, fill=self.theme.color('blue'), outline='')
+
+    def _on_scroll_click(self, event=None):
+        self._scroll_drag = True
+        self._on_scroll_drag(event)
+
+    def _on_scroll_drag(self, event=None):
+        try:
+            h = max(1, self.scrollbar.winfo_height())
+            y = event.y if event is not None else 0
+            self.canvas.yview_moveto(max(0.0, min(1.0, y / float(h))))
+            self._draw_scrollbar()
+        except Exception:
+            pass
+        return 'break'
+
+    def yview_fraction(self):
+        try:
+            return self.canvas.yview()[0]
+        except Exception:
+            return 0.0
+
+    def set_yview(self, fraction):
+        try:
+            self.canvas.yview_moveto(fraction)
+        except Exception:
+            pass
+
+
+class LauncherUI(object):
+    def __init__(self, root, app):
+        self.root = root
+        self.app = app
+        self.theme = Theme(root)
+        self.header = None
+        self.host = None
+        self.page_frame = None
+        self.scroll = None
+        self.wrap_labels = []
+        self.cleanup = []
+        self.back_button = None
+        self.settings_button = None
+        self.primary_button = None
+        self.secondary_button = None
+        self.status_label = None
+        self.note = None
+        self.start_stage_label = None
+        self.start_spinner = None
+        self.pair_countdown_label = None
+        self.qr_canvas = None
+        self.log_box = None
+        self.pin_label = None
+        self.pin_toggle = None
+        self.pin_copy = None
+        self.pin_feedback = None
+        self.allow_lan_switch = None
+        self.settings_language_buttons = {}
+        self._setup_window()
+        self._build_shell()
+
+    # -- shell ------------------------------------------------------------
+    def _setup_window(self):
+        t = self.theme
+        root = self.root
+        root.configure(bg=t.color('window'))
+        scale = t.scale
+        screen_w = root.winfo_screenwidth()
+        screen_h = root.winfo_screenheight()
+        width = t.px(WINDOW_WIDTH)
+        height = t.px(WINDOW_HEIGHT)
+        avail_w = max(t.px(320), screen_w - t.px(40))
+        avail_h = max(t.px(360), screen_h - t.px(110))
+        width = min(width, avail_w)
+        height = min(height, avail_h)
+        root.geometry('%dx%d' % (width, height))
+        root.minsize(min(t.px(440), avail_w), min(t.px(430), avail_h))
+        root.resizable(True, True)
+        self._initial_width = width
+        self._initial_height = height
+
+    def _build_shell(self):
+        t = self.theme
+        self.header = tk.Frame(self.root, bg=t.color('header'),
+                               height=t.px(HEADER_HEIGHT))
+        self.header.pack(fill='x', side='top')
+        self.header.pack_propagate(False)
+        line = tk.Frame(self.root, bg=t.color('line_soft'),
+                        height=max(1, t.px(1)))
+        line.pack(fill='x', side='top')
+        self.host = tk.Frame(self.root, bg=t.color('window'))
+        self.host.pack(fill='both', expand=True, side='top')
+        self.host.bind('<Configure>', self._on_host_configure, add='+')
+        self.root.bind('<Escape>', self._on_escape, add='+')
+        try:
+            self.root.bind_all('<MouseWheel>', self._on_mousewheel, add='+')
+        except Exception:
+            pass
+
+    def destroy(self):
+        self._run_cleanup()
+        try:
+            self.root.unbind_all('<MouseWheel>')
+        except Exception:
+            pass
+
+    def _run_cleanup(self):
+        for fn in list(self.cleanup):
+            try:
+                fn()
+            except Exception:
+                pass
+        self.cleanup = []
+
+    def _on_host_configure(self, event=None):
+        try:
+            width = event.width if event is not None else self.host.winfo_width()
+            if width > 1:
+                self._update_wraps(width)
+        except Exception:
+            pass
+
+    def _update_wraps(self, width=None):
+        try:
+            root_w = width if width else max(self.root.winfo_width(),
+                                             self._initial_width)
+        except Exception:
+            root_w = self._initial_width
+        for label, margin in list(self.wrap_labels):
+            try:
+                if label.winfo_exists():
+                    label.configure(wraplength=max(self.theme.px(120),
+                                                   int(root_w - margin)))
+            except Exception:
+                pass
+
+    def _on_mousewheel(self, event):
+        if self.scroll is None:
+            return None
+        try:
+            widget = self.root.winfo_containing(event.x_root, event.y_root)
+        except Exception:
+            widget = None
+        if widget is None:
+            return None
+        # Let Text widgets scroll themselves.
+        if isinstance(widget, tk.Text):
+            return None
+        parent = widget
+        inside = False
+        while parent is not None:
+            if parent is self.scroll.canvas:
+                inside = True
+                break
+            try:
+                parent = parent.master
+            except Exception:
+                parent = None
+        if not inside:
+            return None
+        delta = getattr(event, 'delta', 0)
+        if abs(delta) >= 120:
+            units = -int(delta / 120) * 2
+        else:
+            units = -1 if delta > 0 else 1
+        try:
+            self.scroll.canvas.yview_scroll(units, 'units')
+        except Exception:
+            pass
+        return 'break'
+
+    def _on_escape(self, event=None):
+        if self.app.closed:
+            return None
+        self.app.handle_escape()
+        return 'break'
+
+    # -- small layout helpers --------------------------------------------
+    def s(self, logical):
+        return self.theme.px(logical)
+
+    def color(self, name):
+        return self.theme.color(name)
+
+    def make_label(self, parent, text, style='body', fg=None, anchor='center',
+                   justify=None, wrap=True, margin=0, bg=None):
+        if fg is None:
+            fg = self.color('text')
+        if bg is None:
+            bg = parent.cget('bg')
+        if justify is None:
+            justify = {'w': 'left', 'e': 'right'}.get(anchor, 'center')
+        lbl = tk.Label(parent, text=text, bg=bg, fg=fg,
+                       font=self.theme.fonts.get(style, self.theme.fonts['body']),
+                       anchor=anchor, justify=justify)
+        if wrap:
+            self.wrap_labels.append(
+                (lbl, 2 * self.s(PAGE_PAD_X) + self.s(margin)))
+        return lbl
+
+    def centered(self, parent, max_logical=350):
+        try:
+            root_w = max(self.root.winfo_width(), self._initial_width)
+            content_logical = max(220, root_w / self.theme.scale - 2 * PAGE_PAD_X)
+        except Exception:
+            content_logical = 400
+        pad = max(0, (content_logical - max_logical) / 2.0)
+        wrap = tk.Frame(parent, bg=self.color('window'))
+        wrap.pack(fill='x', padx=self.s(pad))
+        return wrap
+
+    def add_primary(self, parent, text, command, icon=None, max_logical=350,
+                    state='normal', text_color=None, wrapper=None):
+        host = wrapper if wrapper is not None else self.centered(parent, max_logical)
+        btn = TouchButton(host, self.theme, text=text, command=command,
+                          kind='primary', icon=icon, height=62,
+                          state=state, text_color=text_color)
+        btn.pack(fill='x')
+        self.primary_button = btn
+        return btn
+
+    def add_button(self, parent, text, command, icon=None, kind='secondary',
+                   height=52, state='normal', width=None, **kwargs):
+        btn = TouchButton(parent, self.theme, text=text, command=command,
+                          kind=kind, icon=icon, height=height, state=state,
+                          width=width, **kwargs)
+        return btn
+
+    def add_row(self, parent, text, command, icon=None, subtitle=None,
+                state='normal', height=58, **kwargs):
+        btn = TouchButton(parent, self.theme, text=text, command=command,
+                          kind='row', icon=icon, subtitle=subtitle,
+                          height=height, state=state, **kwargs)
+        btn.pack(fill='x', pady=(0, self.s(10)))
+        return btn
+
+    def add_link(self, parent, text, command, icon=None, state='normal',
+                 fg=None):
+        btn = TouchButton(parent, self.theme, text=text, command=command,
+                          kind='link', icon=icon, height=44, state=state,
+                          text_color=fg or self.color('blue'))
+        btn.pack(pady=(self.s(4), self.s(2)))
+        return btn
+
+    def add_card(self, parent, bg='card', padx=18, pady=14, border=True):
+        frame = tk.Frame(parent, bg=self.color(bg),
+                         highlightbackground=self.color('line'),
+                         highlightthickness=1 if border else 0,
+                         padx=self.s(padx), pady=self.s(pady), bd=0)
+        return frame
+
+    def spot(self, parent, icon, tone='gold'):
+        t = self.theme
+        size = t.px(84)
+        canvas = tk.Canvas(parent, width=size, height=size,
+                           bg=parent.cget('bg'), highlightthickness=0, bd=0)
+        fills = {'gold': '#2B2A24', 'ok': '#17362F', 'warn': '#3B2C1F',
+                 'blue': '#172D40'}
+        colors = {'gold': t.color('warn'), 'ok': t.color('success'),
+                  'warn': t.color('warn'), 'blue': t.color('blue')}
+        pad = t.px(3)
+        canvas.create_oval(pad, pad, size - pad, size - pad,
+                           fill=fills.get(tone, fills['gold']), outline='')
+        draw_icon(canvas, icon, size / 2.0, size / 2.0, t.px(42),
+                  colors.get(tone, t.color('warn')), width=1.6)
+        canvas.pack(pady=(0, self.s(8)))
+        return canvas
+
+    def page_title(self, parent, text, subtitle=None, style='title'):
+        lbl = self.make_label(parent, text, style=style)
+        lbl.pack(pady=(self.s(4), self.s(4)))
+        if subtitle:
+            sub = self.make_label(parent, subtitle, style='body',
+                                  fg=self.color('muted'), margin=8)
+            sub.pack(pady=(0, self.s(12)))
+        return lbl
+
+    def note_box(self, parent, text):
+        card = self.add_card(parent, bg='scrim', padx=18, pady=14, border=True)
+        card.pack(fill='x', pady=(self.s(6), self.s(14)))
+        lbl = self.make_label(card, text, style='body', anchor='w',
+                              justify='left', margin=40)
+        lbl.pack(fill='x')
+        return card
+
+    # -- rendering --------------------------------------------------------
+    def render(self, preserve_scroll=True):
+        if self.app.closed:
+            return
+        scroll_pos = self.scroll.yview_fraction() if self.scroll else 0.0
+        had_scroll = self.scroll is not None
+        self._run_cleanup()
+        self.wrap_labels = []
+        self.primary_button = None
+        self.secondary_button = None
+        self.status_label = None
+        self.note = None
+        self.start_stage_label = None
+        self.start_spinner = None
+        self.pair_countdown_label = None
+        self.qr_canvas = None
+        self.log_box = None
+        self.pin_label = None
+        self.pin_toggle = None
+        self.pin_copy = None
+        self.pin_feedback = None
+        self.allow_lan_switch = None
+        self.settings_language_buttons = {}
+        self._mirror_aliases()
+        if self.page_frame is not None:
+            try:
+                self.page_frame.destroy()
+            except Exception:
+                pass
+        self.page_frame = tk.Frame(self.host, bg=self.color('window'))
+        self.page_frame.pack(fill='both', expand=True)
+        self.scroll = None
+        self._render_header()
+        page = self.app.page
+        method = getattr(self, '_render_' + page, None)
+        if method is None:
+            method = self._render_error
+        method()
+        self._mirror_aliases()
+        self.root.update_idletasks()
+        self._update_wraps()
+        if preserve_scroll and had_scroll and self.scroll is not None:
+            try:
+                self.root.after_idle(lambda frac=scroll_pos: self._restore_scroll(frac))
+            except Exception:
+                self._restore_scroll(scroll_pos)
+
+    def _restore_scroll(self, frac):
+        if not self.app.closed and self.scroll is not None:
+            self.scroll.set_yview(frac)
+
+    def _mirror_aliases(self):
+        app = self.app
+        app.primary_button = self.primary_button
+        app.status_label = self.status_label
+        app.note = self.note
+        app.pin_label = self.pin_label
+        app.pin_feedback = self.pin_feedback
+        app.log_box = self.log_box
+        app.allow_lan_toggle = self.allow_lan_switch
+        app.start_stage_label = self.start_stage_label
+        app.qr_canvas = self.qr_canvas
+        app.pair_countdown_label = self.pair_countdown_label
+
+    def _render_header(self):
+        t = self.theme
+        for child in list(self.header.winfo_children()):
+            child.destroy()
+        self.back_button = None
+        self.settings_button = None
+        pad = t.px(14)
+        target = self.app.back_target()
+        show_back = target is not None and self.app.page not in (
+            'starting', 'phone_enabling')
+        if self.app.page == 'phone_enabling' and self.app.phone_error:
+            show_back = True
+        left = tk.Frame(self.header, bg=t.color('header'))
+        left.pack(side='left', fill='y', padx=(pad, 0))
+        if show_back:
+            self.back_button = TouchButton(
+                left, t, text='', command=self.app.go_back, kind='icon',
+                icon='back', width=44, height=44, bg=t.color('header'),
+                text_color=t.color('muted'), icon_color=t.color('text'))
+            self.back_button.pack(side='left')
+        else:
+            size = t.px(34)
+            logo = tk.Canvas(left, width=size, height=size,
+                             bg=t.color('header'), highlightthickness=0, bd=0)
+            logo.pack(pady=t.px(11))
+            draw_logo(logo, 0, 0, size)
+        title = tk.Label(self.header, text='TouchUI for SharpCap',
+                         bg=t.color('header'), fg=t.color('text'),
+                         font=t.fonts['body_bold'])
+        title.pack(side='left', padx=(t.px(10), 0))
+        if self.app.can_open_settings():
+            self.settings_button = TouchButton(
+                self.header, t, text='', command=self.app.open_settings,
+                kind='icon', icon='gear', width=44, height=44,
+                bg=t.color('header'), text_color=t.color('muted'),
+                icon_color=t.color('muted'))
+            self.settings_button.pack(side='right', padx=(0, t.px(12)))
+
+    def _prepare(self, scroll=False, pad_x=PAGE_PAD_X, pad_y=PAGE_PAD_Y):
+        if scroll:
+            self.scroll = ScrollArea(self.page_frame, self.theme)
+            self.scroll.pack(fill='both', expand=True)
+            parent = self.scroll.inner
+        else:
+            parent = tk.Frame(self.page_frame, bg=self.color('window'))
+            parent.pack(fill='both', expand=True)
+        body = tk.Frame(parent, bg=self.color('window'))
+        body.pack(fill='both', expand=True, padx=self.s(pad_x),
+                  pady=self.s(pad_y))
+        return body
+
+    def _center_body(self, pad_y=0):
+        outer = tk.Frame(self.page_frame, bg=self.color('window'))
+        outer.pack(fill='both', expand=True)
+        outer.grid_rowconfigure(0, weight=1)
+        outer.grid_rowconfigure(2, weight=1)
+        outer.grid_columnconfigure(0, weight=1)
+        body = tk.Frame(outer, bg=self.color('window'))
+        body.grid(row=1, column=0, sticky='ew', padx=self.s(PAGE_PAD_X),
+                  pady=self.s(pad_y))
+        return body
+
+    # -- pages ------------------------------------------------------------
+    def _render_checking(self):
+        body = self._center_body()
+        sp = Spinner(body, self.theme, size=64)
+        sp.pack(pady=(0, self.s(12)))
+        sp.start()
+        self.start_spinner = sp
+        self.cleanup.append(sp.stop)
+        self.page_title(body, self.app._t('正在检查…'),
+                        self.app._t('正在检查 SharpCap、Bridge 和 Gateway…'))
+
+    def _render_idle(self):
+        t = self.theme
+        try:
+            root_h = max(self.root.winfo_height(), self._initial_height)
+            art_logical = max(132, min(196, int(root_h / t.scale) - 348))
+        except Exception:
+            art_logical = 196
+        art = StarryArt(self.page_frame, t, height=art_logical)
+        art.pack(fill='x', pady=(0, self.s(2)))
+        body = tk.Frame(self.page_frame, bg=t.color('window'))
+        body.pack(fill='both', expand=True, padx=self.s(PAGE_PAD_X),
+                  pady=(self.s(6), self.s(16)))
+        self.page_title(body, self.app._t('准备开始观测'),
+                        self.app._t('启动后，可在这台电脑或手机上控制 SharpCap。'))
+        self.add_primary(body, self.app._t('一键启动'), self.app.start_all,
+                         icon='play')
+
+    def _render_starting(self):
+        body = self._center_body()
+        sp = Spinner(body, self.theme, size=64)
+        sp.pack(pady=(0, self.s(10)))
+        sp.start()
+        self.start_spinner = sp
+        self.cleanup.append(sp.stop)
+        self.page_title(body, self.app._t('正在准备观测'))
+        stage = self.start_stage_text()
+        lbl = self.make_label(body, stage, style='body',
+                              fg=self.color('muted'))
+        lbl.pack(pady=(self.s(4), 0))
+        self.start_stage_label = lbl
+
+    def start_stage_text(self):
+        mapping = {
+            'sharpcap': '正在启动 SharpCap',
+            'bridge': '正在建立连接',
+            'gateway': '正在启动控制服务',
+            'console': '正在准备控制台',
+        }
+        key = mapping.get(self.app.start_stage, '正在准备启动')
+        return self.app._t(key)
+
+    def update_start_stage(self):
+        if self.start_stage_label is not None:
+            try:
+                self.start_stage_label.configure(text=self.start_stage_text())
+            except Exception:
+                pass
+
+    def _render_ready(self):
+        body = self._prepare()
+        status = self.make_label(body, '●  ' + self.app._t('SharpCap 已连接'),
+                                 style='status', fg=self.color('success'))
+        status.pack(pady=(self.s(2), self.s(2)))
+        self.status_label = status
+        self.page_title(body, self.app._t('在哪里控制？'))
+        grid = tk.Frame(body, bg=self.color('window'))
+        grid.pack(fill='x', pady=(self.s(8), self.s(10)))
+        grid.grid_columnconfigure(0, weight=1, uniform='tiles')
+        grid.grid_columnconfigure(1, weight=1, uniform='tiles')
+        gap = self.s(12)
+        state = 'disabled' if self.app.busy else 'normal'
+        local_card = TouchButton(
+            grid, self.theme, text=self.app._t('本机控制'),
+            subtitle=self.app._t('打开控制台'), icon='pc', kind='tile',
+            height=min(TILE_HEIGHT, max(142, int(self._content_logical_h() * 0.32))),
+            command=self.app.on_card_local, state=state)
+        local_card.grid(row=0, column=0, sticky='nsew', padx=(0, gap // 2))
+        phone_sub = (self.app._t('配对另一台设备')
+                     if self.app.paired_confirmed else self.app._t('扫码连接'))
+        phone_card = TouchButton(
+            grid, self.theme, text=self.app._t('手机控制'),
+            subtitle=phone_sub, icon='phone', kind='tile',
+            height=min(TILE_HEIGHT, max(142, int(self._content_logical_h() * 0.32))),
+            icon_color=self.color('warn'),
+            command=self.app.on_card_phone, state=state)
+        phone_card.grid(row=0, column=1, sticky='nsew', padx=(gap // 2, 0))
+        self.local_card = local_card
+        self.phone_card = phone_card
+        gateway = (self.app.snapshot or {}).get('gateway') or {}
+        if gateway.get('lan_enabled'):
+            if self.app.paired_confirmed:
+                text = self.app._t('已完成手机配对　·　关闭访问')
+            else:
+                text = self.app._t('局域网访问已开启　·　关闭访问')
+            close_link = TouchButton(
+                body, self.theme, text=text, icon='wifi',
+                command=self.app.ask_disable_lan, kind='link', height=44,
+                text_color=self.color('muted'),
+                icon_color=self.color('success'),
+                state='disabled' if self.app.busy else 'normal')
+            close_link.pack(pady=(self.s(4), 0))
+            self.allow_lan_switch = close_link
+        else:
+            footer = self.make_label(body, self.app._t('当前仅允许本机访问'),
+                                     style='small', fg=self.color('muted'))
+            footer.pack(pady=(self.s(8), 0))
+            self.allow_lan_switch = None
+        self.note = footer if not gateway.get('lan_enabled') else None
+        self._mirror_aliases()
+
+    def _content_logical_h(self):
+        try:
+            return max(380, int(self.root.winfo_height() / self.theme.scale) - HEADER_HEIGHT)
+        except Exception:
+            return 480
+
+    def _render_gateway_stopped(self):
+        body = self._center_body()
+        self.spot(body, 'warn', 'warn')
+        self.page_title(body, self.app._t('控制服务尚未启动'),
+                        self.app._t('SharpCap 连接正常，但本机控制服务尚未运行。启动后即可在本机或手机上控制。'))
+        self.add_primary(body, self.app._t('启动控制服务'),
+                         self.app.start_gateway, icon='play')
+        self.add_link(body, self.app._t('连接诊断'), self.app.show_diagnostics)
+
+    def _render_local(self):
+        body = self._center_body()
+        self.spot(body, 'pc', 'blue')
+        self.page_title(body, self.app._t('本机登录'),
+                        self.app._t('在这台电脑的浏览器中输入六位连接码。'))
+        code_text = self.app.masked_code_text()
+        code = self.make_label(body, code_text, style='code')
+        code.pack(pady=(self.s(2), self.s(4)))
+        self.pin_label = code
+        row = tk.Frame(body, bg=self.color('window'))
+        row.pack(pady=(self.s(2), self.s(6)))
+        no_code = not self.app.short_code
+        toggle_text = (self.app._t('隐藏连接码') if self.app.pin_visible
+                       else self.app._t('显示连接码'))
+        self.pin_toggle = TouchButton(
+            row, self.theme, text=toggle_text, command=self.app.toggle_pin,
+            kind='link', height=44, state='disabled' if (no_code or self.app.busy)
+            else 'normal', text_color=self.color('blue'))
+        self.pin_toggle.pack(side='left', padx=(0, self.s(8)))
+        self.pin_copy = TouchButton(
+            row, self.theme, text=self.app._t('复制连接码'),
+            icon='copy', command=self.app.copy_short_code,
+            kind='secondary', height=46,
+            state='disabled' if (no_code or self.app.busy) else 'normal')
+        self.pin_copy.pack(side='left')
+        if self.app.pin_feedback_key:
+            feedback = self.make_label(
+                body, self.app._t(self.app.pin_feedback_key),
+                style='small_bold', fg=self.color('success'))
+        else:
+            feedback = self.make_label(body, '', style='small_bold',
+                                       fg=self.color('success'))
+        feedback.pack(pady=(0, self.s(4)))
+        self.pin_feedback = feedback
+        self.add_primary(
+            body, self.app._t('打开本机控制台'),
+            self.app.open_local_console,
+            state='disabled' if (self.app.busy or self.app.pin_opening) else 'normal')
+        note = self.make_label(body, self.app._t('此连接码仅用于本机，手机请扫码连接。'),
+                               style='small', fg=self.color('muted'))
+        note.pack(pady=(self.s(8), 0))
+        self._mirror_aliases()
+
+    def _render_desktop(self):
+        body = self._center_body()
+        self.spot(body, 'check', 'ok')
+        self.page_title(
+            body, self.app._t('已请求打开本机控制台'),
+            self.app._t('请在浏览器中输入连接码，完成登录。'))
+        self.add_primary(body, self.app._t('查看本机连接码'),
+                         self.app.open_local_from_desktop, icon=None,
+                         state='disabled' if self.app.busy else 'normal')
+        self.add_link(body, self.app._t('返回控制中心'), self.app.go_ready)
+
+    def _render_phone_permission(self):
+        body = self._center_body()
+        self.spot(body, 'wifi', 'gold')
+        self.page_title(body, self.app._t('允许手机连接？'),
+                        self.app._t('手机和电脑需连接同一个可信的私人网络。'))
+        self.note_box(body, self.app._t(
+            '开启后，同一局域网内的设备可以访问登录页面。\n控制服务可能需要重启，现有连接可能中断。\n请先确认底座已停止移动。'))
+        self.add_primary(body, self.app._t('允许连接并显示二维码'),
+                         self.app.confirm_enable_lan,
+                         state='disabled' if self.app.busy else 'normal')
+        self.add_link(body, self.app._t('取消'), self.app.go_ready,
+                      fg=self.color('muted'))
+
+    def _render_phone_enabling(self):
+        if self.app.phone_error:
+            body = self._center_body()
+            self.spot(body, 'warn', 'warn')
+            self.page_title(body, self.app.phone_error.get('title') or self.app._t('无法开启手机连接'),
+                            self.app.phone_error.get('message') or self.app._t('无法启用局域网访问，请查看运行日志。'))
+            self.add_primary(body, self.app._t('重新尝试'),
+                             self.app.confirm_enable_lan,
+                             state='disabled' if self.app.busy else 'normal')
+            row = tk.Frame(body, bg=self.color('window'))
+            row.pack(pady=(self.s(2), 0))
+            self.add_button(row, self.app._t('返回'), self.app.go_ready,
+                            kind='secondary', height=48).pack(side='left', padx=self.s(6))
+            self.add_button(row, self.app._t('连接诊断'),
+                            self.app.show_diagnostics,
+                            kind='secondary', height=48).pack(side='left', padx=self.s(6))
+            return
+        body = self._center_body()
+        sp = Spinner(body, self.theme, size=64)
+        sp.pack(pady=(0, self.s(10)))
+        sp.start()
+        self.start_spinner = sp
+        self.cleanup.append(sp.stop)
+        self.page_title(body, self.app._t('正在开启手机连接'),
+                        self.app._t('正在重新启动控制服务…'))
+
+    def _render_phone_qr(self):
+        body = self._center_body(pad_y=4)
+        if self.app.pair_error:
+            self.spot(body, 'warn', 'warn')
+            self.page_title(body, self.app._t('无法生成配对二维码'),
+                            self.app.pair_error.get('message') or
+                            self.app._t('无法生成配对二维码；请确认 Gateway 已允许局域网连接，并查看运行日志。'))
+            self.add_primary(body, self.app._t('重新尝试'),
+                             lambda: self.app.request_pairing(refresh=True),
+                             state='disabled' if self.app.busy else 'normal')
+            row = tk.Frame(body, bg=self.color('window'))
+            row.pack(pady=(self.s(2), 0))
+            self.add_button(row, self.app._t('返回'), self.app.go_ready,
+                            kind='secondary', height=48).pack(side='left', padx=self.s(6))
+            self.add_button(row, self.app._t('连接诊断'), self.app.show_diagnostics,
+                            kind='secondary', height=48).pack(side='left', padx=self.s(6))
+            return
+        pairing = self.app.pairing
+        has_url = bool(pairing and pairing.get('url') and self.app.pairing_valid())
+        heading = self.make_label(body, self.app._t('用手机相机扫码连接'),
+                                  style='heading')
+        heading.pack(pady=(0, self.s(1)))
+        sub = self.make_label(body, self.app._t('手机和电脑需在同一局域网'),
+                              style='small', fg=self.color('small'))
+        sub.pack(pady=(0, self.s(6)))
+        if has_url:
+            max_size = min(self.s(238), max(self.s(150),
+                           int(self._content_logical_h() * self.theme.scale) - self.s(250)))
+            qr_canvas, drawn = self._draw_qr(pairing.get('url'), max_size, body)
+            qr_canvas.pack(pady=(self.s(2), self.s(5)))
+            self.qr_canvas = qr_canvas
+            remain = self.app.pairing_remaining()
+            label_text = self.app._t('一次有效 · {remaining} 后过期',
+                                     remaining=self._format_remaining(remain))
+            remain_lbl = self.make_label(body, label_text, style='body_bold',
+                                         fg=self.color('text'))
+            remain_lbl.pack(pady=(0, self.s(2)))
+            self.pair_countdown_label = remain_lbl
+            if not pairing.get('flow_id'):
+                hint = self.make_label(
+                    body, self.app._t('扫码后，请在手机上确认已进入控制台。'),
+                    style='tiny', fg=self.color('muted'))
+                hint.pack(pady=(0, self.s(2)))
+        else:
+            sp = Spinner(body, self.theme, size=64)
+            sp.pack(pady=(self.s(22), self.s(8)))
+            sp.start()
+            self.start_spinner = sp
+            self.cleanup.append(sp.stop)
+            loading = self.make_label(
+                body, self.app._t('正在生成配对二维码…'),
+                style='body', fg=self.color('muted'))
+            loading.pack(pady=(0, self.s(8)))
+            self.pair_countdown_label = None
+        row = tk.Frame(body, bg=self.color('window'))
+        row.pack(pady=(self.s(3), 0))
+        self.add_button(row, self.app._t('无法连接？'),
+                        self.app.show_phone_help, kind='link', height=44,
+                        text_color=self.color('blue')).pack(
+                            side='left', padx=self.s(6))
+        self.add_button(row, self.app._t('刷新二维码'),
+                        lambda: self.app.request_pairing(refresh=True),
+                        icon='refresh', kind='secondary', height=48,
+                        state='disabled' if self.app.busy else 'normal').pack(
+                            side='left', padx=self.s(6))
+
+    def _format_remaining(self, seconds):
+        seconds = max(0, int(math.ceil(seconds)))
+        return '%02d:%02d' % (seconds // 60, seconds % 60)
+
+    def _draw_qr(self, url, max_size, parent):
+        from bridge.qr_code import qr_matrix
+        matrix = qr_matrix(url)
+        count = len(matrix)
+        quiet = 4
+        total = count + quiet * 2
+        cell = max(2, int(max_size) // total)
+        size = cell * total
+        canvas = tk.Canvas(parent, width=size, height=size,
+                           bg=self.color('qr_bg'), highlightthickness=0, bd=0)
+        for y, row in enumerate(matrix):
+            for x, value in enumerate(row):
+                if value:
+                    x0 = (quiet + x) * cell
+                    y0 = (quiet + y) * cell
+                    canvas.create_rectangle(x0, y0, x0 + cell, y0 + cell,
+                                            fill=self.color('qr_fg'),
+                                            outline='')
+        return canvas, size
+
+    def _render_phone_expired(self):
+        body = self._center_body()
+        self.spot(body, 'warn', 'warn')
+        self.page_title(body, self.app._t('二维码已过期'),
+                        self.app._t('重新生成后，请在 10 分钟内扫码。'))
+        self.add_primary(body, self.app._t('刷新二维码'),
+                         lambda: self.app.request_pairing(refresh=True),
+                         icon='refresh',
+                         state='disabled' if self.app.busy else 'normal')
+        self.add_link(body, self.app._t('返回连接中心'), self.app.go_ready,
+                      fg=self.color('muted'))
+
+    def _render_phone_paired(self):
+        body = self._center_body()
+        self.spot(body, 'check', 'ok')
+        self.page_title(body, self.app._t('手机配对成功'),
+                        self.app._t('请在手机上继续操作。\n电脑端可最小化，请保持启动器运行。'))
+        self.add_primary(body, self.app._t('完成'), self.app.finish_paired)
+        self.add_link(body, self.app._t('配对另一台设备'),
+                      lambda: self.app.request_pairing(refresh=True))
+
+    def _render_phone_help(self):
+        body = self._prepare()
+        self.page_title(body, self.app._t('手机打不开页面？'))
+        text = '\n'.join([
+            self.app._t('1. 确认手机和电脑连接同一个局域网（同一 Wi-Fi 或路由器）。'),
+            self.app._t('2. 避免使用访客 Wi-Fi，检查 VPN 是否隔离了设备。'),
+            self.app._t('3. 检查 Windows 防火墙是否允许 TouchUI 在专用网络中访问该端口。'),
+            self.app._t('4. 若仍无法连接，可在电脑上暂时使用本机控制。'),
+        ])
+        self.note_box(body, text)
+        self.add_primary(body, self.app._t('返回扫码'), self.app.return_to_qr)
+        row = tk.Frame(body, bg=self.color('window'))
+        row.pack(pady=(self.s(2), 0))
+        self.add_button(row, self.app._t('暂时使用本机'),
+                        self.app.use_local_instead, kind='secondary',
+                        height=48).pack(side='left', padx=self.s(6))
+        self.add_button(row, self.app._t('连接诊断'), self.app.show_diagnostics,
+                        kind='secondary', height=48).pack(side='left', padx=self.s(6))
+
+    def _render_missing_bridge(self):
+        body = self._center_body(pad_y=6)
+        self.spot(body, 'warn', 'warn')
+        self.page_title(body, self.app._t('SharpCap 已经在运行'),
+                        self.app._t('还需要加载 TouchUI 控制脚本。'))
+        text = self.app._t(
+            '1. 在 SharpCap 中打开 Scripting。\n'
+            '2. 选择 Run Script。\n'
+            '3. 选择 sharpcap_start.py。')
+        self.note_box(body, text)
+        self.add_button(body, self.app._t('打开脚本所在文件夹'),
+                        self.app.open_script_folder, icon='folder',
+                        kind='secondary', height=50).pack(fill='x', pady=(0, self.s(8)))
+        self.add_primary(body, self.app._t('已完成，重新连接'),
+                         self.app.reconnect_bridge, icon='refresh',
+                         state='disabled' if self.app.busy else 'normal')
+        row = tk.Frame(body, bg=self.color('window'))
+        row.pack(pady=(self.s(2), 0))
+        self.add_button(row, self.app._t('返回'), self.app.go_idle_or_home,
+                        kind='link', height=42, text_color=self.color('muted')).pack(
+                            side='left', padx=self.s(6))
+        self.add_button(row, self.app._t('查看技术详情'),
+                        self.app.show_diagnostics, kind='link', height=42).pack(
+                            side='left', padx=self.s(6))
+        small = self.make_label(
+            body, self.app._t('也可以正常关闭 SharpCap 后重新启动 TouchUI。'),
+            style='tiny', fg=self.color('muted'))
+        small.pack(pady=(self.s(6), 0))
+
+    def _render_error(self):
+        err = self.app.error_state or {}
+        body = self._center_body()
+        self.spot(body, 'warn', 'warn')
+        title = err.get('title') or self.app._t('启动失败')
+        message = err.get('message') or self.app._t('请查看运行日志或点“重试”。')
+        self.page_title(body, title, message)
+        retry_label = err.get('retry_label') or self.app._t('重新尝试')
+        retry_action = err.get('retry_action')
+        if retry_action:
+            self.add_primary(body, retry_label, self.app.retry_from_error,
+                             state='disabled' if self.app.busy else 'normal')
+        row = tk.Frame(body, bg=self.color('window'))
+        row.pack(pady=(self.s(4), 0))
+        self.add_button(row, self.app._t('连接诊断'),
+                        self.app.show_diagnostics, kind='secondary',
+                        height=48).pack(side='left', padx=self.s(6))
+        self.add_button(row, self.app._t('运行日志'), self.app.show_logs,
+                        kind='secondary', height=48).pack(side='left', padx=self.s(6))
+        if err.get('back_target'):
+            self.add_link(body, self.app._t('返回'), self.app.go_back,
+                          fg=self.color('muted'))
+
+    def _group_heading(self, parent, text):
+        lbl = self.make_label(parent, text, style='small_bold',
+                              fg=self.color('small'), anchor='w')
+        lbl.pack(fill='x', pady=(self.s(10), self.s(4)))
+        return lbl
+
+    def _render_settings(self):
+        body = self._prepare(scroll=True)
+        title = self.make_label(body, self.app._t('设置'), style='title',
+                                anchor='w')
+        title.pack(fill='x', pady=(0, self.s(4)))
+        self._group_heading(body, self.app._t('常规'))
+        lang_lbl = self.make_label(body, self.app._t('界面语言'), style='body',
+                                   anchor='w')
+        lang_lbl.pack(fill='x', pady=(0, self.s(4)))
+        lang_row = tk.Frame(body, bg=self.color('window'))
+        lang_row.pack(fill='x', pady=(0, self.s(4)))
+        for i, code in enumerate(('zh-CN', 'zh-TW', 'en')):
+            selected = (code == self.app.language)
+            btn = TouchButton(
+                lang_row, self.theme, text=self.app._language_name(code),
+                command=lambda c=code: self.app.set_language(c, persist=True),
+                kind='primary' if selected else 'secondary',
+                height=48, font=self.theme.fonts['button_small'])
+            btn.grid(row=0, column=i, sticky='ew', padx=(0 if i == 0 else self.s(6), 0))
+            lang_row.grid_columnconfigure(i, weight=1, uniform='lang')
+            self.settings_language_buttons[code] = btn
+
+        self._group_heading(body, self.app._t('连接'))
+        gateway = (self.app.snapshot or {}).get('gateway') or {}
+        ready = self.app.runtime_state == 'ready'
+        lan_on = bool(gateway.get('lan_enabled'))
+        if not ready and not lan_on:
+            lan_sub = self.app._t('启动后可开启手机访问')
+            lan_state = 'disabled'
+        else:
+            lan_sub = self.app._t('已开启') if lan_on else self.app._t('仅本机')
+            lan_state = 'disabled' if self.app.busy else 'normal'
+        lan_row = self.add_row(
+            body, self.app._t('局域网访问'),
+            self.app.settings_lan_action, icon='wifi', subtitle=lan_sub,
+            state=lan_state)
+        self.allow_lan_switch = lan_row
+        code_sub = self.app._t('显示、隐藏或复制六位连接码')
+        if not self.app.short_code:
+            code_sub = self.app._t('不可用')
+        self.add_row(body, self.app._t('本机连接码'),
+                     self.app.open_local_from_settings, icon='pc',
+                     subtitle=code_sub,
+                     state='disabled' if (not self.app.short_code or self.app.busy) else 'normal')
+
+        self._group_heading(body, self.app._t('帮助与诊断'))
+        self.add_row(body, self.app._t('连接诊断'),
+                     self.app.show_diagnostics, icon='info',
+                     subtitle=self.app._t('查看 SharpCap、Bridge 与 Gateway 的实际状态'))
+        self.add_row(body, self.app._t('故障排除'),
+                     self.app.show_troubleshooting, icon='warn',
+                     subtitle=self.app._t('无法启动、无法扫码或连接失败时的步骤'))
+        self.add_row(body, self.app._t('运行日志'), self.app.show_logs,
+                     icon='folder', subtitle=self.app._t('查看本次运行的记录'))
+        self.add_row(body, self.app._t('高级选项'), self.app.show_advanced,
+                     icon='gear', subtitle=self.app._t('刷新状态、启动或停止控制服务等'))
+
+        self._group_heading(body, self.app._t('关于'))
+        about = self.add_card(body, bg='card', padx=16, pady=12)
+        about.pack(fill='x', pady=(0, self.s(8)))
+        name = self.make_label(about, 'TouchUI for SharpCap', style='body_bold',
+                               anchor='w', wrap=False)
+        name.pack(fill='x')
+        build = (getattr(self.app.backend, 'expected_build', None) or '—')
+        ver = self.make_label(
+            about, self.app._t('构建：{build}', build=build),
+            style='small', fg=self.color('muted'), anchor='w')
+        ver.pack(fill='x', pady=(self.s(3), 0))
+        note = self.make_label(
+            about, self.app._t('独立、非官方的本地优先 SharpCap 触控伴随应用。'),
+            style='small', fg=self.color('muted'), anchor='w', margin=54)
+        note.pack(fill='x', pady=(self.s(3), 0))
+        back = self.add_button(body, self.app._t('返回启动器'),
+                               self.app.go_back, kind='link', height=48)
+        back.pack(pady=(self.s(8), self.s(8)))
+
+    def _render_diagnostics(self):
+        body = self._prepare(scroll=True, pad_y=14)
+        title = self.make_label(body, self.app._t('连接诊断'), style='title',
+                                anchor='w')
+        title.pack(fill='x', pady=(0, self.s(6)))
+        lines = self.app.diagnostics_lines()
+        card = self.add_card(body, bg='card', padx=16, pady=10)
+        card.pack(fill='x', pady=(0, self.s(8)))
+        for label_text, value_text, tone in lines:
+            row = tk.Frame(card, bg=self.color('card'))
+            row.pack(fill='x', pady=self.s(2))
+            name = self.make_label(row, label_text, style='small_bold',
+                                   fg=self.color('muted'), anchor='nw', wrap=False)
+            name.pack(side='left', anchor='n', padx=(0, self.s(12)))
+            color = {'ok': self.color('success'), 'warn': self.color('warn'),
+                     'error': self.color('danger')}.get(tone, self.color('text'))
+            value = self.make_label(row, value_text, style='small', fg=color,
+                                    anchor='w', justify='left', margin=160)
+            value.pack(side='left', fill='x', expand=True)
+        if self.app.busy:
+            status = self.make_label(body, self.app._t('正在刷新状态…'),
+                                     style='small', fg=self.color('muted'),
+                                     anchor='w')
+            status.pack(fill='x', pady=(0, self.s(4)))
+        self.add_button(body, self.app._t('刷新状态'),
+                        lambda: self.app.refresh(clear_failure=True),
+                        icon='refresh', kind='secondary', height=46,
+                        state='disabled' if self.app.busy else 'normal').pack(
+                            fill='x', pady=(0, self.s(7)))
+        row = tk.Frame(body, bg=self.color('window'))
+        row.pack(fill='x', pady=(0, self.s(4)))
+        self.add_button(row, self.app._t('查看运行日志'), self.app.show_logs,
+                        kind='secondary', height=46).pack(side='left', expand=True,
+                                                         fill='x', padx=(0, self.s(6)))
+        self.add_button(row, self.app._t('打开日志目录'), self.app.open_logs,
+                        kind='secondary', height=46).pack(side='left', expand=True,
+                                                         fill='x', padx=(self.s(6), 0))
+        back = self.add_button(body, self.app._t('返回'), self.app.go_back,
+                               kind='link', height=42)
+        back.pack(pady=(self.s(2), self.s(4)))
+
+    def _render_troubleshooting(self):
+        body = self._prepare(scroll=True)
+        title = self.make_label(body, self.app._t('故障排除'), style='title',
+                                anchor='w')
+        title.pack(fill='x', pady=(0, self.s(6)))
+        text = '\n'.join([
+            self.app._t('1. 确认手机和电脑连接同一个局域网，并避免访客 Wi-Fi 或 VPN 隔离。'),
+            self.app._t('2. 检查 Windows 防火墙是否允许 TouchUI 在专用网络中访问。'),
+            self.app._t('3. 确认 SharpCap 已在运行，并且在 SharpCap 中运行了 sharpcap_start.py。'),
+            self.app._t('4. 如果服务无法启动，请在“连接诊断”中查看实际状态和错误。'),
+        ])
+        self.note_box(body, text)
+        self.add_button(body, self.app._t('连接诊断'), self.app.show_diagnostics,
+                        icon='info', kind='secondary', height=50).pack(
+                            fill='x', pady=(0, self.s(8)))
+        self.add_button(body, self.app._t('运行日志'), self.app.show_logs,
+                        icon='folder', kind='secondary', height=50).pack(
+                            fill='x', pady=(0, self.s(8)))
+        back = self.add_button(body, self.app._t('返回设置'), self.app.go_back,
+                               kind='link', height=46)
+        back.pack(pady=(self.s(4), self.s(8)))
+
+    def _render_logs(self):
+        body = self._prepare(scroll=True)
+        title = self.make_label(body, self.app._t('运行日志'), style='title',
+                                anchor='w')
+        title.pack(fill='x', pady=(0, self.s(6)))
+        box = tk.Text(body, height=16, bg=self.color('log_bg'),
+                      fg=self.color('text'), insertbackground=self.color('text'),
+                      relief='flat', font=self.theme.fonts['log'], wrap='word',
+                      bd=0, padx=self.s(10), pady=self.s(8),
+                      highlightthickness=0, highlightbackground=self.color('log_bg'),
+                      highlightcolor=self.color('log_bg'))
+        box.pack(fill='both', expand=True)
+        try:
+            entries = self.app._log_entries
+            for entry in entries:
+                box.insert('end', '[%s] %s\n' % (
+                    entry.get('stamp', ''), self.app._log_text(entry)))
+            box.see('end')
+        except Exception:
+            pass
+        box.configure(state='disabled')
+        self.log_box = box
+        row = tk.Frame(body, bg=self.color('window'))
+        row.pack(fill='x', pady=(self.s(8), self.s(4)))
+        self.add_button(row, self.app._t('打开日志目录'), self.app.open_logs,
+                        icon='folder', kind='secondary', height=48).pack(
+                            side='left', expand=True, fill='x', padx=(0, self.s(6)))
+        self.add_button(row, self.app._t('返回'), self.app.go_back,
+                        kind='secondary', height=48).pack(
+                            side='left', expand=True, fill='x', padx=(self.s(6), 0))
+        self._mirror_aliases()
+
+    def _render_advanced(self):
+        body = self._prepare(scroll=True)
+        title = self.make_label(body, self.app._t('高级选项'), style='title',
+                                anchor='w')
+        title.pack(fill='x', pady=(0, self.s(4)))
+        snapshot = self.app.snapshot or {}
+        gateway = snapshot.get('gateway') or {}
+        bridge = snapshot.get('bridge') or {}
+        sharpcap = snapshot.get('sharpcap') or {}
+        summary = self.make_label(
+            body,
+            self.app._t('SharpCap：{sharpcap} · Bridge：{bridge} · Gateway：{gateway}',
+                        sharpcap=self.app._t('运行中') if sharpcap.get('running') else self.app._t('未运行'),
+                        bridge=self.app._t('在线') if bridge.get('ping_ok') else self.app._t('未连接'),
+                        gateway=self.app._t('运行中') if gateway.get('health_ok') else self.app._t('未运行')),
+            style='small', fg=self.color('muted'), anchor='w', justify='left')
+        summary.pack(fill='x', pady=(0, self.s(8)))
+        self.add_button(body, self.app._t('刷新状态'),
+                        lambda: self.app.refresh(clear_failure=True),
+                        icon='refresh', kind='secondary', height=50,
+                        state='disabled' if self.app.busy else 'normal').pack(
+                            fill='x', pady=(0, self.s(8)))
+        can_start = (not self.app.busy and
+                     bool(snapshot.get('token_available', True)) and
+                     not gateway.get('occupied_by_other') and
+                     not gateway.get('health_ok'))
+        self.start_gateway_button = self.add_button(
+            body, self.app._t('启动 Gateway'), self.app.start_gateway,
+            icon='play', kind='secondary', height=50,
+            state='normal' if can_start else 'disabled')
+        self.start_gateway_button.pack(fill='x', pady=(0, self.s(8)))
+        self.observing_button = None
+        if self.app.has_observing():
+            self.observing_button = self.add_button(
+                body, self.app._t('打开观测页'), self.app.open_observing_page,
+                kind='secondary', height=50,
+                state='normal' if (not self.app.busy and gateway.get('health_ok')) else 'disabled')
+            self.observing_button.pack(fill='x', pady=(0, self.s(8)))
+        self.add_button(body, self.app._t('打开日志目录'), self.app.open_logs,
+                        icon='folder', kind='secondary', height=50).pack(
+                            fill='x', pady=(0, self.s(8)))
+        separator = tk.Frame(body, bg=self.color('line_soft'),
+                             height=max(1, self.s(1)))
+        separator.pack(fill='x', pady=self.s(8))
+        self.stop_hint = self.make_label(
+            body, self.app._t('启动器关闭时会自动停止本启动器启动的 Gateway，也可手动停止；不会停止 SharpCap、相机或底座。底座停止请在控制页操作。'),
+            style='small', fg=self.color('muted'), anchor='w', justify='left')
+        self.stop_hint.pack(fill='x', pady=(0, self.s(8)))
+        self.stop_button = TouchButton(
+            body, self.theme, text=self.app._t('停止本启动器启动的 Gateway'),
+            command=self.app.stop_gateway, kind='danger', height=50,
+            state='normal' if (not self.app.busy and gateway.get('owned')) else 'disabled')
+        self.stop_button.pack(fill='x', pady=(0, self.s(8)))
+        back = self.add_button(body, self.app._t('返回设置'), self.app.go_back,
+                               kind='link', height=46)
+        back.pack(pady=(self.s(4), self.s(8)))
+
+    def _render_disable_lan(self):
+        body = self._center_body()
+        if self.app.busy and self.app.busy_kind == 'lan_disable':
+            sp = Spinner(body, self.theme, size=64)
+            sp.pack(pady=(0, self.s(10)))
+            sp.start()
+            self.start_spinner = sp
+            self.cleanup.append(sp.stop)
+            self.page_title(body, self.app._t('正在关闭手机访问…'))
+            return
+        self.spot(body, 'wifi', 'gold')
+        self.page_title(body, self.app._t('关闭手机访问？'),
+                        self.app._t('手机和平板将断开连接。\n控制服务可能需要重新启动。\n请先确认底座已停止移动。'))
+        self.add_primary(body, self.app._t('关闭并返回本机模式'),
+                         self.app.confirm_disable_lan, wrapper=None)
+        self.add_link(body, self.app._t('取消'), self.app.cancel_disable_lan,
+                      fg=self.color('muted'))
+
+    # -- live widget updates ---------------------------------------------
+    def update_countdown(self, seconds):
+        if self.pair_countdown_label is None:
+            return
+        try:
+            if self.pair_countdown_label.winfo_exists():
+                self.pair_countdown_label.configure(
+                    text=self.app._t('一次有效 · {remaining} 后过期',
+                                     remaining=self._format_remaining(seconds)))
+        except Exception:
+            pass
+
+    def append_log_line(self, stamp, text):
+        if self.log_box is None:
+            return
+        try:
+            if not self.log_box.winfo_exists():
+                return
+            self.log_box.configure(state='normal')
+            self.log_box.insert('end', '[%s] %s\n' % (stamp, text))
+            self.log_box.see('end')
+            self.log_box.configure(state='disabled')
+        except Exception:
+            pass
+
+    def redraw_log(self):
+        if self.log_box is None:
+            return
+        try:
+            if not self.log_box.winfo_exists():
+                return
+            self.log_box.configure(state='normal')
+            self.log_box.delete('1.0', 'end')
+            for entry in self.app._log_entries:
+                self.log_box.insert('end', '[%s] %s\n' % (
+                    entry.get('stamp', ''), self.app._log_text(entry)))
+            self.log_box.see('end')
+            self.log_box.configure(state='disabled')
+        except Exception:
+            pass

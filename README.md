@@ -65,11 +65,12 @@ A Windows installer for your user account is planned after final validation, but
 
 1. Install TouchUI for SharpCap on your Windows computer (or follow the source preview steps in [Quick Start](docs/QUICK_START.md)).
 2. Launch **TouchUI for SharpCap**.
-3. Click **One-click start** in the launcher if SharpCap is not already running. The launcher opens the console in your browser.
-4. Enter the **6-digit connection code** shown in the launcher and click **Connect SharpCap**.
+3. Click **Start** in the launcher if SharpCap is not already running. When SharpCap and the local service are ready, the launcher offers two large choices: **This PC** opens the console locally, and **Phone or tablet** starts pairing.
+4. Enter the **6-digit connection code** shown on the launcher's local login page and click **Connect SharpCap**.
 5. Start observing: adjust exposure or gain, choose a target, open the optional preview, or click **Capture**.
 
 - **Connecting from a phone** needs the phone and computer on the same Wi-Fi/LAN, an explicit opt-in in the launcher and a one-time QR scan. Step-by-step instructions, firewall guidance and how to turn it off are in [Mobile Connection](docs/MOBILE_CONNECTION.md).
+- **Launcher settings** group language, LAN access, the local connection code, connection details, logs, troubleshooting and advanced tools behind the gear button. The launcher follows the current state, so technical details stay out of the main flow unless needed.
 - **Night and touch modes** are available from the **Night** button in the console header; details are in [Quick Start — Night and touch modes](docs/QUICK_START.md#night-and-touch-modes).
 - Something not working? See [Troubleshooting](docs/TROUBLESHOOTING.md).
 

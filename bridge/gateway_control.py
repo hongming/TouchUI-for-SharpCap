@@ -17,12 +17,12 @@ from bridge.pairing import PairingManager
 from bridge.gateway_core import GatewayEventLog, exchange
 from bridge.gateway_core import handler_for as core_handler_for
 
-GATEWAY_BUILD = 'pockethc-control-20261216f'
+GATEWAY_BUILD = 'pockethc-control-20261217a'
 GATEWAY_EDITION = 'control'
 GATEWAY_CAPABILITIES = {'control': True, 'observing': False}
 GATEWAY_FEATURES = ['control-panel', 'static-catalog', 'solar-system-catalog', 'catalog-altitude', 'catalog-numbered-lists',
                     'short-login-code', 'i18n-ui', 'control-only', 'mount-jog-lease', 'live-preview',
-                    'lan-pairing']
+                    'lan-pairing', 'pairing-status']
 
 
 def _public_exchange(host, port, request, timeout=None):

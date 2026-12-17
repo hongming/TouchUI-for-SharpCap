@@ -9,6 +9,7 @@ from pathlib import Path
 from scripts import windows_launcher as launcher
 
 TOKEN = 'launcher-test-token-0123456789'
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def make_root(build='test-build'):
@@ -102,6 +103,27 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(snapshot['gateway']['health_ok'])
         self.assertTrue(snapshot['gateway']['build_matches'])
         self.assertEqual(snapshot['gateway']['pid'], 4321)
+
+    @unittest.skipIf(launcher.os.name == 'nt', 'lsof fallback is POSIX-only')
+    def test_listener_pid_falls_back_to_lsof_without_psutil(self):
+        with mock.patch.object(launcher, '_psutil_module', return_value=None), \
+                mock.patch.object(launcher.subprocess, 'check_output',
+                                  return_value=b'\n4321\n') as called:
+            self.assertEqual(launcher.listener_pid(18092), 4321)
+        args = called.call_args[0][0]
+        self.assertEqual(args[0], 'lsof')
+        self.assertIn('-iTCP:18092', args)
+
+    @unittest.skipIf(launcher.os.name == 'nt', 'lsof fallback is POSIX-only')
+    def test_listener_pid_fallback_handles_missing_lsof_and_junk(self):
+        with mock.patch.object(launcher, '_psutil_module', return_value=None), \
+                mock.patch.object(launcher.subprocess, 'check_output',
+                                  side_effect=OSError('missing')):
+            self.assertIsNone(launcher.listener_pid(18092))
+        with mock.patch.object(launcher, '_psutil_module', return_value=None), \
+                mock.patch.object(launcher.subprocess, 'check_output',
+                                  return_value=b'not-a-pid\n'):
+            self.assertIsNone(launcher.listener_pid(18092))
 
     def test_probe_build_mismatch_is_not_occupied(self):
         self.net['open'] = True
@@ -460,7 +482,8 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(backend.observing_page_url(), 'http://127.0.0.1:8080/observing')
 
     def test_ui_offers_control_and_observing_pages(self):
-        text = Path(launcher.__file__).read_text(encoding='utf-8')
+        launcher_text = Path(launcher.__file__).read_text(encoding='utf-8')
+        ui_text = (ROOT / 'scripts' / 'launcher_ui.py').read_text(encoding='utf-8')
         view = launcher.derive_launcher_view({
             'sharpcap': {'running': True, 'processes': []},
             'bridge': {'ping_ok': True, 'reachable': True},
@@ -468,15 +491,19 @@ class BackendTests(unittest.TestCase):
             'token_available': True})
         self.assertEqual(view['button_key'], '打开控制台')
         self.assertEqual(view['action'], 'open_page')
-        self.assertIn("'打开控制台'", text)
-        self.assertIn("text='打开观测页'", text)
+        self.assertIn('打开控制台', ui_text)
+        self.assertIn('打开观测页', ui_text)
+        self.assertIn('open_observing_page', launcher_text)
+        self.assertIn("launcher_features(self.backend).get('observing')", launcher_text)
 
     def test_ui_offers_hidden_short_code_controls(self):
         text = Path(launcher.__file__).read_text(encoding='utf-8')
-        self.assertIn("text='••••••'", text)
-        self.assertIn("text='显示'", text)
-        self.assertIn("text='复制短码'", text)
-        self.assertIn("text=self.short_code if self.pin_visible.get() else '••••••'", text)
+        ui_text = (ROOT / 'scripts' / 'launcher_ui.py').read_text(encoding='utf-8')
+        self.assertIn("'••• •••'", text)
+        self.assertIn("'显示连接码'", ui_text)
+        self.assertIn("'复制连接码'", ui_text)
+        self.assertIn('masked_code_text', text)
+        self.assertIn('def masked_code_text', text)
 
     def test_ui_offers_one_click_start(self):
         text = Path(launcher.__file__).read_text(encoding='utf-8')
@@ -487,7 +514,8 @@ class BackendTests(unittest.TestCase):
             'token_available': True})
         self.assertEqual(view['button_key'], '一键启动')
         self.assertEqual(view['action'], 'start_all')
-        self.assertIn("'一键启动'", text)
+        ui_text = (ROOT / 'scripts' / 'launcher_ui.py').read_text(encoding='utf-8')
+        self.assertIn('一键启动', ui_text)
         self.assertIn("--start-all", text)
         cmd = Path(launcher.__file__).with_name('windows_one_click.cmd').read_text(
             encoding='utf-8')
@@ -640,6 +668,89 @@ class BackendTests(unittest.TestCase):
 
 
 
+
+class PairingBackendTests(BackendTests):
+    def test_create_pairing_link_returns_opaque_flow_id_without_secrets(self):
+        self.net['open'] = True
+        self.health_override = {
+            'json': {'gateway': 'up', 'build': 'test-build', 'edition': 'control',
+                     'capabilities': {'control': True, 'observing': False},
+                     'features': ['control-panel', 'control-only', 'lan-pairing',
+                                  'pairing-status'],
+                     'lan_enabled': True},
+            'error': None, 'connected': True}
+        pair_code = 'PAIRCODE_0123456789abcdef'
+        flow_id = 'flow_0123456789abcdef'
+        backend = self.backend(
+            allow_lan=True, lan_address_finder=lambda: '192.168.1.50',
+            pair_request_fn=lambda *a: {'status': 200, 'connected': True,
+                                        'error': None,
+                                        'json': {'ok': True, 'pairing_token': pair_code,
+                                                 'expires_in': 600,
+                                                 'flow_id': flow_id}})
+        result = backend.create_pairing_link()
+        self.assertTrue(result['ok'])
+        self.assertEqual(result['flow_id'], flow_id)
+        self.assertNotIn(TOKEN, json.dumps(result))
+        self.assertNotIn(pair_code, json.dumps(result.get('flow_id')))
+
+    def test_pairing_status_uses_full_token_and_returns_only_state(self):
+        calls = []
+
+        def status_fn(host, port, token, flow_id, timeout):
+            calls.append((host, port, token, flow_id, timeout))
+            return {'status': 200, 'connected': True, 'error': None,
+                    'json': {'ok': True, 'state': 'redeemed',
+                             'flow_id': flow_id, 'expires_in': 120}}
+        backend = self.backend(pairing_status_fn=status_fn)
+        result = backend.pairing_status('flow_0123456789abcdef')
+        self.assertEqual(result, {'ok': True, 'state': 'redeemed',
+                                  'expires_in': 120})
+        self.assertEqual(calls, [('127.0.0.1', 8080, TOKEN,
+                                  'flow_0123456789abcdef', 2.0)])
+        blob = json.dumps(result)
+        self.assertNotIn(TOKEN, blob)
+        self.assertNotIn('session', blob)
+        self.assertEqual(backend.pairing_status('short')['error'],
+                         'invalid_flow_id')
+        unknown = self.backend(pairing_status_fn=lambda *a: {
+            'status': 404, 'connected': True, 'error': 'HTTP 404',
+            'json': {'ok': False, 'code': 'pairing_unknown'}})
+        self.assertEqual(unknown.pairing_status('flow_0123456789abcdef')['state'],
+                         'unknown')
+        self.assertEqual(unknown.pairing_status('flow_0123456789abcdef')['error'],
+                         'pairing_unknown')
+
+    def test_start_all_progress_reports_real_phases(self):
+        exe, script = self.make_sharpcap_files()
+        stages = []
+        state = {'bridge': False}
+
+        def spawn(*args, **kwargs):
+            command = args[0]
+            if '/runscript' in command:
+                state['bridge'] = True
+                return FakeProcess(pid=901)
+            self.net['open'] = True
+            return self.process
+
+        def probe(*args):
+            return {'reachable': True, 'ping_ok': state['bridge'],
+                    'protocol': '0.2' if state['bridge'] else None,
+                    'backend': None, 'error': None}
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            process_finder=lambda names: [],
+            bridge_probe_fn=probe, spawn_factory=spawn)
+        result = backend.start_all(timeout=1, progress=stages.append)
+        self.assertTrue(result['ok'], result)
+        self.assertIn('sharpcap', stages)
+        self.assertIn('bridge', stages)
+        self.assertIn('gateway', stages)
+        self.assertEqual(stages[-1], 'console')
+        self.assertNotIn(TOKEN, json.dumps(result))
+
+
 def make_snapshot(sharpcap=False, bridge=False, gateway=False, build_matches=True,
                   occupied=False, token=True, owned=False, build='test-build'):
     return {
@@ -768,6 +879,8 @@ class PrimaryViewTests(unittest.TestCase):
 
 class FakeLauncherBackend(object):
     def __init__(self, root, snapshot=None, capabilities=None, token=TOKEN):
+        import copy
+        self._copy = copy.deepcopy
         self.language = 'zh-CN'
         self.token = token
         self.root = Path(root)
@@ -776,31 +889,85 @@ class FakeLauncherBackend(object):
         self.expected_build = 'test-build'
         self.sharpcap_script = self.root / 'scripts' / 'sharpcap_start.py'
         self.capabilities = {'observing': True} if capabilities is None else dict(capabilities)
-        self.snapshot = snapshot or make_snapshot()
-        self.allow_lan = False
+        self.snapshot = copy.deepcopy(snapshot or make_snapshot())
+        self.allow_lan = bool((self.snapshot.get('gateway') or {}).get('lan_enabled'))
         self.calls = []
         self.start_all_result = {'ok': True, 'action': 'ready', 'message': 'started'}
+        self.start_all_snapshot = None
+        self.start_progress_stages = ('sharpcap', 'bridge', 'gateway', 'console')
         self.start_gateway_result = {'ok': True, 'action': 'started', 'message': 'gateway started'}
         self.stop_result = {'ok': True, 'action': 'stopped', 'message': 'stopped'}
+        self.set_allow_lan_result = None
+        self.pairing_create_result = None
+        self.pairing_status_result = None
+        self.pairing_status_fn = None
+        self.pair_expires_in = 600
+        self.pairing_flow_id = 'flow_0123456789abcdef'
+        self.pairing_url = 'http://192.168.1.50:8080/control#pair=PAIRCODE_0123456789abcdef'
+        self.pair_create_calls = 0
+        self.probe_gate = None
+        self.pair_create_gate = None
+        self.start_all_gate = None
+        self.probe_error = None
 
     def probe(self):
         self.calls.append('probe')
-        return json.loads(json.dumps(self.snapshot))
+        if self.probe_gate is not None:
+            self.probe_gate.wait(3.0)
+        if self.probe_error is not None:
+            raise RuntimeError(self.probe_error)
+        return self._copy(self.snapshot)
 
-    def start_all(self):
+    def start_all(self, progress=None):
         self.calls.append('start_all')
+        if progress is not None:
+            for stage in self.start_progress_stages:
+                progress(stage)
+        if self.start_all_gate is not None:
+            self.start_all_gate.wait(3.0)
+        if self.start_all_result.get('ok'):
+            if self.start_all_snapshot is not None:
+                self.snapshot = self._copy(self.start_all_snapshot)
+            else:
+                gateway = self.snapshot.setdefault('gateway', {})
+                gateway.update(health_ok=True, build_matches=True, build='test-build',
+                               expected_build='test-build', owned=True,
+                               occupied_by_other=False, port_occupied=True, pid=4321,
+                               capability_matches=True)
+                self.snapshot['sharpcap'] = {
+                    'running': True,
+                    'processes': [{'pid': 2222, 'name': 'sharpcap.exe'}]}
+                self.snapshot['bridge'] = {
+                    'ping_ok': True, 'reachable': True, 'protocol': '0.2',
+                    'error': None, 'capability_matches': True}
+                self.snapshot['token_available'] = bool(self.token)
         return dict(self.start_all_result)
 
     def start_gateway(self):
         self.calls.append('start_gateway')
+        if self.start_gateway_result.get('ok'):
+            gateway = self.snapshot.setdefault('gateway', {})
+            gateway.update(health_ok=True, build_matches=True, build='test-build',
+                           expected_build='test-build', owned=True,
+                           occupied_by_other=False, port_occupied=True, pid=4321,
+                           capability_matches=True)
         return dict(self.start_gateway_result)
 
     def stop_owned_gateway(self):
         self.calls.append('stop_owned_gateway')
+        if self.stop_result.get('ok'):
+            gateway = self.snapshot.get('gateway') or {}
+            gateway.update(health_ok=False, owned=False, pid=None,
+                           port_occupied=False)
         return dict(self.stop_result)
 
     def set_allow_lan(self, enabled):
         self.calls.append(('set_allow_lan', bool(enabled)))
+        override = self.set_allow_lan_result
+        if callable(override):
+            override = override(enabled)
+        if isinstance(override, dict):
+            return dict(override)
         self.allow_lan = bool(enabled)
         gateway = self.snapshot.setdefault('gateway', {})
         if gateway.get('health_ok'):
@@ -810,9 +977,24 @@ class FakeLauncherBackend(object):
 
     def create_pairing_link(self):
         self.calls.append('create_pairing_link')
+        self.pair_create_calls += 1
+        if self.pair_create_gate is not None:
+            self.pair_create_gate.wait(3.0)
+        if isinstance(self.pairing_create_result, dict):
+            return dict(self.pairing_create_result)
         return {'ok': True, 'action': 'created',
-                'url': 'http://192.168.1.50:8080/control#pair=PAIRCODE_0123456789abcdef',
-                'expires_in': 600, 'host': '192.168.1.50', 'port': 8080}
+                'url': self.pairing_url,
+                'expires_in': self.pair_expires_in,
+                'host': '192.168.1.50', 'port': 8080,
+                'flow_id': self.pairing_flow_id}
+
+    def pairing_status(self, flow_id):
+        self.calls.append(('pairing_status', flow_id))
+        if callable(self.pairing_status_fn):
+            return self.pairing_status_fn(flow_id)
+        if isinstance(self.pairing_status_result, dict):
+            return dict(self.pairing_status_result)
+        return {'ok': True, 'state': 'pending', 'expires_in': 500}
 
     def page_url(self):
         return 'http://127.0.0.1:8080/control'
@@ -822,6 +1004,13 @@ class FakeLauncherBackend(object):
 
     def shutdown_notice(self, snapshot=None):
         return 'notice'
+
+
+def make_ready_snapshot(lan=False, owned=True, pid=4321):
+    snapshot = make_snapshot(sharpcap=True, bridge=True, gateway=True, owned=owned)
+    snapshot['gateway']['lan_enabled'] = bool(lan)
+    snapshot['gateway']['pid'] = pid
+    return snapshot
 
 
 class LauncherUiTests(unittest.TestCase):
@@ -849,7 +1038,7 @@ class LauncherUiTests(unittest.TestCase):
         self.save_patch = mock.patch.object(
             launcher, 'save_ui_language')
         self.load_patch.start()
-        self.save_patch.start()
+        self.save_mock = self.save_patch.start()
         self.apps = []
 
     def tearDown(self):
@@ -870,13 +1059,14 @@ class LauncherUiTests(unittest.TestCase):
         self.save_patch.stop()
         self.temp.cleanup()
 
-
-    def new_app(self, snapshot=None, capabilities=None, token=TOKEN):
+    def new_app(self, snapshot=None, capabilities=None, token=TOKEN,
+                auto_pump=True):
         backend = FakeLauncherBackend(self.temp.name, snapshot, capabilities, token)
         app = launcher.LauncherApp(self.root, backend)
         app.smoke = True
         self.apps.append(app)
-        self.wait_idle(app)
+        if auto_pump:
+            self.wait_idle(app)
         return app, backend
 
     def wait_idle(self, app, timeout=3.0):
@@ -888,7 +1078,8 @@ class LauncherUiTests(unittest.TestCase):
                 self.root.update()
                 return
             time.sleep(0.01)
-        self.fail('launcher did not become idle')
+        self.fail('launcher did not become idle (page=%s busy_kind=%s)' % (
+            app.page, app.busy_kind))
 
     def wait_for(self, predicate, timeout=3.0):
         import time
@@ -900,292 +1091,792 @@ class LauncherUiTests(unittest.TestCase):
             time.sleep(0.01)
         return False
 
-    def test_default_window_shows_primary_pin_and_pairing_section(self):
-        app, _ = self.new_app()
+    def texts(self, widget=None):
+        widget = widget or self.root
+        result = []
+        try:
+            value = widget.cget('text')
+            if value:
+                result.append(str(value))
+        except Exception:
+            pass
+        try:
+            children = widget.winfo_children()
+        except Exception:
+            children = []
+        for child in children:
+            result.extend(self.texts(child))
+        return result
+
+    def make_ready_lan_app(self, lan=True):
+        app, backend = self.new_app(make_ready_snapshot(lan=lan))
+        return app, backend
+
+    # 1-4: idle / checking / missing script / SharpCap states
+    def test_idle_page_is_minimal_and_has_one_touch_primary(self):
+        app, backend = self.new_app(make_snapshot())
+        self.assertEqual(app.page, 'idle')
+        self.assertEqual(app.runtime_state, 'idle')
         self.assertEqual(app.primary_button.cget('text'), '一键启动')
         self.assertEqual(str(app.primary_button.cget('state')), 'normal')
-        self.assertIn('未启动', app.status_label.cget('text'))
-        self.assertTrue(app.note.cget('text'))
-        self.assertTrue(app._section_expanded['lan'])
-        self.assertEqual(app.section_contents['lan'].winfo_manager(), 'pack')
-        for name in ('status', 'advanced', 'log'):
-            self.assertFalse(app._section_expanded[name])
-            self.assertEqual(app.section_contents[name].winfo_manager(), '')
-        self.assertEqual(app.pin_label.cget('text'), '••••••')
-        self.assertNotEqual(str(app.stop_button.cget('state')), 'normal')
+        self.assertGreaterEqual(app.primary_button.winfo_reqheight(),
+                                int(60 * app.ui.theme.scale) - 1)
+        self.assertLessEqual(app.primary_button.winfo_reqheight(),
+                             int(72 * app.ui.theme.scale) + 2)
+        joined = '\n'.join(self.texts())
+        for forbidden in ('Bridge', 'Gateway', 'PID', '端口', '127.0.0.1',
+                          '连接码', 'token', '版本', '日志'):
+            self.assertNotIn(forbidden, joined)
+        self.assertIsNotNone(app.ui.settings_button)
+        self.assertIsNone(app.ui.back_button)
 
-    def test_sections_toggle_and_logs_stay_collapsed_on_refresh(self):
-        app, _ = self.new_app()
-        app.section_headers['log'].invoke()
-        self.root.update_idletasks()
-        self.assertTrue(app._section_expanded['log'])
-        self.assertEqual(app.section_contents['log'].winfo_manager(), 'pack')
-        app.section_headers['log'].invoke()
-        app.refresh(clear_failure=True)
-        self.wait_idle(app)
-        self.assertFalse(app._section_expanded['log'])
-        for text in [w.cget('text') for w in app.root.winfo_children()
-                     if hasattr(w, 'cget') and 'text' in w.keys()]:
-            self.assertNotIn('打开日志目录', text)
-
-    def test_accordion_content_stays_under_its_header_and_window_size_is_stable(self):
-        app, _ = self.new_app()
-        self.root.update_idletasks()
-        geometry_before = self.root.geometry()
-        for name in ('log', 'advanced', 'status'):
-            app.section_headers[name].invoke()
-        self.root.update_idletasks()
-        self.assertEqual(self.root.geometry(), geometry_before)
-        self.assertEqual(app.folds_frame.pack_slaves(),
-                         [app.section_wraps[name] for name in ('lan', 'status', 'advanced', 'log')])
-        for name in ('lan', 'status', 'advanced', 'log'):
-            self.assertEqual(app.section_wraps[name].pack_slaves(),
-                             [app.section_headers[name], app.section_contents[name]])
-
-    def test_ready_primary_action_opens_control_console(self):
-        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=True, gateway=True))
-        self.assertEqual(app.primary_button.cget('text'), '打开控制台')
-        self.assertIn('系统已就绪', app.status_label.cget('text'))
-        with mock.patch.object(launcher.webbrowser, 'open') as opened:
-            app.primary_button.invoke()
-        opened.assert_called_once_with('http://127.0.0.1:8080/control')
-        self.assertIn('probe', backend.calls)
-
-    def test_start_all_auto_opens_once_and_duplicate_callbacks_do_not_reopen(self):
-        app, backend = self.new_app(make_snapshot())
-        ready = make_snapshot(sharpcap=True, bridge=True, gateway=True)
-        backend.start_all = lambda: (backend.calls.append('start_all'), dict(backend.start_all_result))[1]
-        with mock.patch.object(launcher.webbrowser, 'open') as opened:
-            app.primary_button.invoke()
-            self.assertTrue(self.wait_for(lambda: not app.busy and 'start_all' in backend.calls))
-            app._on_start_all(dict(backend.start_all_result))
-            self.wait_idle(app)
-            app.set_language('en', persist=False)
-            app.refresh()
-            self.wait_idle(app)
-        self.assertEqual(opened.call_count, 1)
-        opened.assert_called_once_with('http://127.0.0.1:8080/control')
-        self.assertIn('probe', backend.calls)
-
-    def test_guidance_auto_expands_status_once_and_respects_manual_collapse(self):
-        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=False))
-        self.assertEqual(app.primary_button.cget('text'), '查看处理方法')
-        self.assertTrue(app._section_expanded['status'])
-        self.assertIn('Scripting → Run Script', app.note.cget('text'))
-        app.section_headers['status'].invoke()
-        self.assertFalse(app._section_expanded['status'])
-        backend.snapshot = make_snapshot(sharpcap=True, bridge=False)
-        app.refresh(clear_failure=True)
-        self.wait_idle(app)
-        self.assertFalse(app._section_expanded['status'])
-
-    def test_stop_gateway_requires_ownership_and_distinguishes_mount_stop(self):
-        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=True, gateway=True))
-        self.assertNotEqual(str(app.stop_button.cget('state')), 'normal')
-        app.stop_gateway()
-        self.assertNotIn('stop_owned_gateway', backend.calls)
-        self.assertIn('底座停止请在控制页操作', app.stop_hint.cget('text'))
-
-        backend.snapshot = make_snapshot(sharpcap=True, bridge=True, gateway=True, owned=True)
-        app.refresh(clear_failure=True)
-        self.wait_idle(app)
-        self.assertEqual(str(app.stop_button.cget('state')), 'normal')
-        app.stop_gateway()
-        self.assertTrue(self.wait_for(lambda: 'stop_owned_gateway' in backend.calls))
-        self.wait_idle(app)
-
-    def test_observing_entry_is_present_with_capability(self):
-        app, _ = self.new_app(capabilities={'observing': True})
-        self.assertIsNotNone(app.observing_button)
-        self.assertEqual(app.observing_button.cget('text'), '打开观测页')
-
-    def test_observing_entry_is_absent_without_capability(self):
-        app, _ = self.new_app(capabilities={'observing': False})
-        self.assertIsNone(app.observing_button)
-        def texts(widget):
-            result = []
-            try:
-                value = widget.cget('text')
-                if value:
-                    result.append(str(value))
-            except Exception:
-                pass
-            for child in widget.winfo_children():
-                result.extend(texts(child))
-            return result
-        self.assertFalse(any('打开观测页' in value or 'Observing' in value
-                             for value in texts(self.root)))
-
-    def test_language_switch_keeps_busy_snapshot_and_fold_state(self):
-        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=True, gateway=True))
-        app.section_headers['status'].invoke()
-        app.set_busy(True, kind='start_gateway')
-        snapshot_before = app.snapshot
-        app.set_language('en', persist=False)
-        self.assertTrue(app.busy)
-        self.assertIs(app.snapshot, snapshot_before)
-        self.assertTrue(app._section_expanded['status'])
-        self.assertEqual(app.primary_button.cget('text'), 'Starting…')
-        self.assertEqual(str(app.primary_button.cget('state')), 'disabled')
-        self.assertIn('Starting', app.status_label.cget('text'))
-        self.assertIn('Run status', app.section_headers['status'].cget('text'))
-        app.set_language('zh-TW', persist=False)
-        self.assertIn('啟動中', app.primary_button.cget('text'))
-        self.assertIn('執行狀態', app.section_headers['status'].cget('text'))
-        app.set_busy(False)
-        self.assertEqual(app.primary_button.cget('text'), '開啟控制台')
-
-    def test_short_code_masking_copy_feedback_and_no_secret_in_log(self):
-        app, _ = self.new_app()
-        from bridge.config import short_code
-        code = short_code(TOKEN)
-        self.assertEqual(app.pin_label.cget('text'), '••••••')
-        app.pin_visible.set(True)
-        app.render_pin()
-        self.assertEqual(app.pin_label.cget('text'), code)
-        app.copy_short_code()
-        self.assertEqual(app.pin_feedback.cget('text'), '已复制')
-        log_text = '\n'.join(app._log_text(entry) for entry in app._log_entries)
-        self.assertIn('已复制', log_text)
-        self.assertNotIn(TOKEN, log_text)
-        self.assertNotIn(code, log_text)
-        self.assertNotIn(code, app.pin_feedback.cget('text'))
-
-    def test_start_failure_shows_retry_and_keeps_detail_in_log(self):
-        app, backend = self.new_app(make_snapshot())
-        backend.start_all_result = {'ok': False, 'action': 'sharpcap_timeout',
-                                    'message': 'timeout detail for log'}
-        app.primary_button.invoke()
-        self.assertTrue(self.wait_for(lambda: app.last_failure is not None and not app.busy))
-        self.wait_idle(app)
-        self.assertEqual(app.primary_button.cget('text'), '重试')
-        self.assertEqual(str(app.primary_button.cget('state')), 'normal')
-        self.assertIn('启动超时', app.note.cget('text'))
-        self.assertTrue(any('timeout detail for log' in app._log_text(entry)
-                            for entry in app._log_entries))
-        count = backend.calls.count('start_all')
-        app.primary_button.invoke()
-        self.assertTrue(self.wait_for(lambda: backend.calls.count('start_all') > count))
-        self.wait_idle(app)
-
-    def test_duplicate_clicks_blocked_while_busy_and_slow_probe_keeps_ui_responsive(self):
+    def test_checking_page_has_no_start_button_and_keeps_ui_responsive(self):
         import threading
         import time
-        started = threading.Event()
-        release = threading.Event()
-        app_holder = {}
+        gate = threading.Event()
         class SlowBackend(FakeLauncherBackend):
             def probe(inner):
-                if not started.is_set():
-                    started.set()
-                    release.wait(2.0)
+                gate.wait(2.0)
                 return FakeLauncherBackend.probe(inner)
-        backend = SlowBackend(self.temp.name)
+        backend = SlowBackend(self.temp.name, make_snapshot())
         app = launcher.LauncherApp(self.root, backend)
         app.smoke = True
         self.apps.append(app)
-        self.assertTrue(started.wait(1.0))
+        self.assertTrue(self.wait_for(lambda: app.busy and app.page == 'checking'))
+        self.assertIsNone(app.primary_button)
+        self.assertIsNotNone(app.ui.start_spinner)
         ticked = []
-        self.root.after(50, lambda: ticked.append(True))
+        self.root.after(40, lambda: ticked.append(True))
         end = time.time() + 1.0
         while time.time() < end and not ticked:
             self.root.update()
             time.sleep(0.01)
-        self.assertTrue(ticked, 'Tk timer did not fire while probe was blocked')
-        app.start_all()
-        self.assertEqual(backend.calls.count('start_all'), 0)
-        release.set()
+        self.assertTrue(ticked)
+        gate.set()
         self.wait_idle(app)
-        backend.start_all_result = {'ok': True, 'action': 'ready', 'message': 'ok'}
-        app2, backend2 = self.new_app(make_snapshot())
-        with mock.patch.object(launcher.webbrowser, 'open'):
-            app2.start_all()
-            app2.start_all()
-        self.wait_idle(app2)
-        self.assertEqual(backend2.calls.count('start_all'), 1)
+        self.assertEqual(app.page, 'idle')
 
-    def test_closing_uses_shutdown_notice_without_touching_processes(self):
+    def test_missing_bridge_guidance_rechecks_real_state_without_killing(self):
+        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=False))
+        self.assertEqual(app.page, 'missing_bridge')
+        self.assertEqual(app.primary_button.cget('text'), '已完成，重新连接')
+        joined = '\n'.join(self.texts())
+        self.assertIn('Scripting', joined)
+        self.assertIn('sharpcap_start.py', joined)
+        app.primary_button.invoke()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'missing_bridge')
+        self.assertNotIn('stop_owned_gateway', backend.calls)
+        backend.snapshot = make_ready_snapshot(lan=False)
+        app.primary_button.invoke()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'ready')
+        with mock.patch.object(launcher.os, 'startfile', create=True) as started, \
+                mock.patch.object(launcher.webbrowser, 'open') as opened:
+            app.open_script_folder()
+        self.assertIn('打开脚本所在文件夹', '\n'.join(
+            app._log_text(e) for e in app._log_entries))
+
+    def test_gateway_stopped_starts_service_then_reaches_ready(self):
+        app, backend = self.new_app(make_snapshot(sharpcap=True, bridge=True))
+        self.assertEqual(app.page, 'gateway_stopped')
+        self.assertEqual(app.primary_button.cget('text'), '启动控制服务')
+        app.primary_button.invoke()
+        self.wait_idle(app)
+        self.assertIn('start_gateway', backend.calls)
+        self.assertEqual(app.page, 'ready')
+        self.assertIn('SharpCap 已连接', '\n'.join(self.texts()))
+
+    def test_ready_dual_entry_cards_are_full_touch_cards(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        self.assertEqual(app.page, 'ready')
+        self.assertGreaterEqual(app.ui.local_card.winfo_reqheight(),
+                                int(140 * app.ui.theme.scale))
+        self.assertGreaterEqual(app.ui.phone_card.winfo_reqheight(),
+                                int(140 * app.ui.theme.scale))
+        self.assertIn('当前仅允许本机访问', '\n'.join(self.texts()))
+        app.ui.local_card.invoke()
+        self.assertEqual(app.page, 'local')
+        self.assertIn('本机登录', '\n'.join(self.texts()))
+        app.go_back()
+        self.assertEqual(app.page, 'ready')
+        app.ui.phone_card.invoke()
+        self.assertEqual(app.page, 'phone_permission')
+
+    # 5-12: start flow
+    def test_duplicate_start_clicks_blocked_and_interactive_start_keeps_dual_entry(self):
+        import threading
+        gate = threading.Event()
         app, backend = self.new_app(make_snapshot())
-        with mock.patch.object(app.root, 'destroy') as destroyed:
-            app.on_close()
-        destroyed.assert_called_once()
-        self.assertTrue(app.closed)
-        self.assertNotIn('stop_owned_gateway', backend.calls)
-        self.assertTrue(any('notice' in app._log_text(entry)
-                            for entry in app._log_entries))
+        backend.start_all_gate = gate
+        with mock.patch.object(launcher.webbrowser, 'open') as opened:
+            app.start_all()
+            app.start_all()
+            self.root.update()
+            self.assertEqual(backend.calls.count('start_all'), 1)
+            self.assertTrue(app.busy)
+            gate.set()
+            self.wait_idle(app)
+        self.assertEqual(app.page, 'ready')
+        opened.assert_not_called()
 
-    def test_closing_stops_launcher_owned_gateway_before_destroy(self):
-        app, backend = self.new_app(
-            make_snapshot(sharpcap=True, bridge=True, gateway=True, owned=True))
-        with mock.patch.object(app.root, 'destroy') as destroyed:
-            app.on_close()
-        self.assertIn('stop_owned_gateway', backend.calls)
-        destroyed.assert_called_once()
-        self.assertTrue(app.closed)
-        log_text = '\n'.join(app._log_text(entry) for entry in app._log_entries)
-        self.assertIn('stopped', log_text)
-        self.assertNotIn('notice', log_text)
+    def test_start_all_progress_stages_are_driven_by_backend(self):
+        app, backend = self.new_app(make_snapshot())
+        seen = []
+        original = app._on_start_progress
+        def record(stage):
+            original(stage)
+            seen.append((stage, app.ui.start_stage_label.cget('text')
+                         if app.ui.start_stage_label else None))
+        app._on_start_progress = record
+        app.start_all()
+        self.wait_idle(app)
+        self.assertEqual([s[0] for s in seen],
+                         ['sharpcap', 'bridge', 'gateway', 'console'])
+        self.assertIn('正在启动控制服务', dict(seen)['gateway'])
+        self.assertEqual(app.page, 'ready')
 
-    def test_closing_does_not_stop_external_or_reused_gateway(self):
-        app, backend = self.new_app(
-            make_snapshot(sharpcap=True, bridge=True, gateway=True, owned=False))
-        with mock.patch.object(app.root, 'destroy') as destroyed:
-            app.on_close()
-        self.assertNotIn('stop_owned_gateway', backend.calls)
-        destroyed.assert_called_once()
+    def test_start_failure_timeout_and_retry_recovery(self):
+        app, backend = self.new_app(make_snapshot())
+        backend.start_all_result = {
+            'ok': False, 'action': 'sharpcap_timeout',
+            'message': 'timeout detail for log'}
+        app.start_all()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'error')
+        self.assertEqual(app.primary_button.cget('text'), '重新尝试')
+        joined = '\n'.join(self.texts())
+        self.assertIn('未能连接 SharpCap', joined)
+        self.assertIn('timeout detail for log', '\n'.join(
+            app._log_text(e) for e in app._log_entries))
+        backend.start_all_result = {'ok': True, 'action': 'ready', 'message': 'ok'}
+        app.primary_button.invoke()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'ready')
+        self.assertEqual(backend.calls.count('start_all'), 2)
 
-    def test_layout_metrics_target_primary_secondary_sections_and_scroll(self):
-        app, _ = self.new_app()
-        self.root.update_idletasks()
-        scale = app._scale
-        geometry = self.root.geometry().split('+')[0]
-        width, height = [int(part) for part in geometry.split('x')]
-        self.assertGreaterEqual(width, int(480 * scale) - 2)
-        self.assertLessEqual(width, int(560 * scale) + 2)
-        self.assertGreaterEqual(height, int(400 * scale) - 2)
-        self.assertLessEqual(height, int(500 * scale) + 2)
-        self.assertGreaterEqual(app.primary_button.winfo_reqheight(), int(60 * scale) - 1)
-        self.assertLessEqual(app.primary_button.winfo_reqheight(), int(72 * scale) + 2)
-        self.assertGreaterEqual(app.start_gateway_button.winfo_reqheight(), int(44 * scale) - 1)
-        self.assertLessEqual(app.start_gateway_button.winfo_reqheight(), int(52 * scale) + 2)
-        self.assertGreaterEqual(app.section_headers['status'].winfo_reqheight(), int(48 * scale) - 1)
-        for name in ('status', 'advanced', 'log'):
-            app.section_headers[name].invoke()
-        self.root.update_idletasks()
-        app._on_folds_configure()
-        bbox = app.canvas.bbox('all')
-        self.assertIsNotNone(bbox)
-        self.assertGreater(bbox[3], height)
+    def test_start_failure_spawn_and_not_found_guidance(self):
+        app, backend = self.new_app(make_snapshot())
+        backend.start_all_result = {'ok': False, 'action': 'sharpcap_spawn_failed',
+                                    'message': 'spawn detail'}
+        app.start_all()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'error')
+        self.assertIn('SharpCap 启动失败', '\n'.join(self.texts()))
+        app.go_back()
+        self.assertEqual(app.page, 'idle')
+        backend.start_all_result = {'ok': False,
+                                    'action': 'sharpcap_sharpcap_not_found',
+                                    'message': 'missing exe'}
+        app.start_all()
+        self.wait_idle(app)
+        self.assertIn('未找到 SharpCap', '\n'.join(self.texts()))
 
+    def test_cli_start_all_keeps_one_click_auto_open_behavior_once(self):
+        app, backend = self.new_app(make_snapshot())
+        app.auto_open_after_start_all = True
+        with mock.patch.object(launcher.webbrowser, 'open', return_value=True) as opened:
+            app.start_all()
+            self.wait_idle(app)
+            app._on_start_all(dict(backend.start_all_result), app._start_op)
+            self.root.update()
+        self.assertEqual(opened.call_count, 1)
+        opened.assert_called_once_with('http://127.0.0.1:8080/control')
+        self.assertEqual(app.page, 'ready')
 
-    def test_lan_opt_in_and_pairing_dialog_keep_secret_out_of_log(self):
-        snapshot = make_snapshot(sharpcap=True, bridge=True, gateway=True)
-        snapshot['gateway']['lan_enabled'] = False
-        app, backend = self.new_app(snapshot=snapshot)
-        self.assertTrue(app._section_expanded['lan'])
-        self.assertEqual(app.allow_lan_toggle.master, app.section_contents['lan'])
-        self.assertEqual(app.pair_button.master, app.section_contents['lan'])
-        self.assertEqual(app.section_contents['lan'].winfo_manager(), 'pack')
-        self.assertIn('手机扫码配对', app.section_headers['lan'].cget('text'))
-        self.assertFalse(bool(app.allow_lan_var.get()))
-        self.assertEqual(str(app.pair_button.cget('state')), 'disabled')
-        app.allow_lan_var.set(True)
-        app._on_lan_toggled()
+    # 13-20: local login and code
+    def test_local_code_masking_show_hide_copy_and_no_secret_log(self):
+        from bridge.config import short_code
+        code = short_code(TOKEN)
+        app, _ = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        self.assertEqual(app.ui.pin_label.cget('text'), '••• •••')
+        app.toggle_pin()
+        self.assertEqual(app.ui.pin_label.cget('text'),
+                         '%s %s' % (code[:3], code[3:]))
+        app.toggle_pin()
+        self.assertEqual(app.ui.pin_label.cget('text'), '••• •••')
+        app.copy_short_code()
+        self.assertEqual(app.ui.pin_feedback.cget('text'), '已复制')
+        log_text = '\n'.join(app._log_text(e) for e in app._log_entries)
+        self.assertNotIn(TOKEN, log_text)
+        self.assertNotIn(code, log_text)
+        with mock.patch.object(app.root, 'clipboard_clear',
+                               side_effect=RuntimeError('no clipboard')):
+            app.copy_short_code()
+        log_text = '\n'.join(app._log_text(e) for e in app._log_entries)
+        self.assertIn('复制页面短码失败', log_text)
+
+    def test_open_local_console_success_does_not_claim_login_and_failure_recovers(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        with mock.patch.object(launcher.webbrowser, 'open', return_value=False):
+            app.primary_button.invoke()
+        self.assertEqual(app.page, 'error')
+        self.assertIn('无法打开浏览器', '\n'.join(self.texts()))
+        with mock.patch.object(launcher.webbrowser, 'open', return_value=True) as opened:
+            app.primary_button.invoke()
+        opened.assert_called_once_with('http://127.0.0.1:8080/control')
+        self.assertEqual(app.page, 'desktop')
+        joined = '\n'.join(self.texts())
+        self.assertIn('已请求打开本机控制台', joined)
+        self.assertNotIn('成功登录', joined)
+        self.assertIn('请在浏览器中输入连接码', joined)
+        app.go_back()
+        self.assertEqual(app.page, 'ready')
+
+    # 21-30: LAN permission, QR, expiry, refresh, pairing confirmation
+    def test_lan_permission_is_explicit_and_cancel_makes_no_changes(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        backend.allow_lan = False
+        app.on_card_phone()
+        self.assertEqual(app.page, 'phone_permission')
+        self.assertIn('允许手机连接？', '\n'.join(self.texts()))
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == 'set_allow_lan'
+                             for c in backend.calls))
+        app.back_button_invoke = None
+        app.go_back()
+        self.assertEqual(app.page, 'ready')
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == 'set_allow_lan'
+                             for c in backend.calls))
+
+    def test_allow_lan_confirm_auto_generates_real_qr(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_phone()
+        app.confirm_enable_lan()
         self.wait_idle(app)
         self.assertIn(('set_allow_lan', True), backend.calls)
-        self.assertTrue(bool(app.allow_lan_var.get()))
-        self.assertEqual(str(app.pair_button.cget('state')), 'normal')
-
-        app.show_pairing_qr()
-        self.wait_idle(app)
-        self.assertTrue(self.wait_for(lambda: app.pairing_window is not None))
-        self.assertGreater(len(app._pair_canvas.find_all()), 10)
-        log_text = app.log_box.get('1.0', 'end')
+        self.assertEqual(backend.pair_create_calls, 1)
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertIsNotNone(app.pairing)
+        self.assertTrue(app.pairing.get('flow_id'))
+        self.assertIsNotNone(app.ui.qr_canvas)
+        self.assertGreater(len(app.ui.qr_canvas.find_all()), 20)
+        width = int(app.ui.qr_canvas.cget('width'))
+        self.assertGreaterEqual(width, int(190 * app.ui.theme.scale))
+        self.assertLessEqual(width, int(290 * app.ui.theme.scale))
+        self.assertIn('一次有效', app.ui.pair_countdown_label.cget('text'))
+        log_text = '\n'.join(app._log_text(e) for e in app._log_entries)
         self.assertNotIn(TOKEN, log_text)
         self.assertNotIn('PAIRCODE_0123456789abcdef', log_text)
         self.assertNotIn('pair=', log_text)
-        app._close_pairing_dialog()
-        self.assertIsNone(app.pairing_window)
+
+    def test_lan_enable_failure_stays_honest_without_qr_or_success(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        backend.set_allow_lan_result = {
+            'ok': False, 'action': 'external_gateway',
+            'message': '运行中的 Gateway 不是本启动器启动的；请由操作者重启它以应用局域网设置。启动器不会自动结束它。'}
+        app.on_card_phone()
+        app.confirm_enable_lan()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'phone_enabling')
+        self.assertTrue(app.phone_error)
+        joined = '\n'.join(self.texts())
+        self.assertIn('无法开启手机连接', joined)
+        self.assertIn('不是本启动器启动的', joined)
+        self.assertEqual(backend.pair_create_calls, 0)
+        self.assertFalse(app.paired_confirmed)
+        self.assertNotIn('stop_owned_gateway', backend.calls)
+
+    def test_lan_enable_requires_verified_gateway_health_before_qr(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        backend.set_allow_lan_result = {'ok': True, 'action': 'restarted',
+                                        'message': 'ok'}
+        # Simulate backend claim without actual LAN becoming effective.
+        backend.snapshot['gateway']['lan_enabled'] = False
+        app.on_card_phone()
+        app.confirm_enable_lan()
+        self.wait_idle(app)
+        self.assertTrue(app.phone_error)
+        self.assertEqual(backend.pair_create_calls, 0)
+
+    def test_lan_already_enabled_goes_directly_to_qr(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertEqual(backend.pair_create_calls, 1)
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == 'set_allow_lan'
+                             for c in backend.calls))
+
+    def test_pairing_create_failure_and_retry(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        backend.pairing_create_result = {
+            'ok': False, 'action': 'no_lan_address',
+            'message': '未找到本机局域网地址；请确认电脑已连接路由器 Wi-Fi 或网线。'}
+        app.on_card_phone()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertTrue(app.pair_error)
+        self.assertIsNone(app.ui.qr_canvas)
+        self.assertIn('无法生成配对二维码', '\n'.join(self.texts()))
+        backend.pairing_create_result = None
+        app.primary_button.invoke()
+        self.wait_idle(app)
+        self.assertIsNone(app.pair_error)
+        self.assertIsNotNone(app.ui.qr_canvas)
+        self.assertEqual(backend.pair_create_calls, 2)
+
+    def test_qr_refresh_replaces_old_pairing_and_old_result_cannot_win(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        first = dict(app.pairing)
+        backend.pairing_url = 'http://192.168.1.50:8080/control#pair=NEWCODE_0123456789abcdef'
+        backend.pairing_flow_id = 'flow_new_0123456789abcdef'
+        app.request_pairing(refresh=True)
+        self.wait_idle(app)
+        self.assertEqual(backend.pair_create_calls, 2)
+        self.assertNotEqual(app.pairing['generation'], first['generation'])
+        self.assertEqual(app.pairing['flow_id'], 'flow_new_0123456789abcdef')
+        # Late callbacks from the old generation must be ignored.
+        old_url = first['url']
+        old_gen = first['generation']
+        old_flow = first['flow_id']
+        app._on_pairing_link({'ok': True, 'url': old_url, 'expires_in': 600,
+                              'flow_id': old_flow}, old_gen)
+        self.assertEqual(app.pairing['flow_id'], 'flow_new_0123456789abcdef')
+        app._on_pair_status({'ok': True, 'state': 'redeemed'},
+                            old_flow, old_gen)
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertFalse(app.paired_confirmed)
+
+    def test_qr_expiry_hides_code_and_refresh_creates_new_pairing(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        app.pairing['deadline'] = 0
+        app._pair_tick()
+        self.assertEqual(app.page, 'phone_expired')
+        self.assertIsNone(app.pairing)
+        joined = '\n'.join(self.texts())
+        self.assertIn('二维码已过期', joined)
+        self.assertIsNone(app.ui.qr_canvas)
+        app.primary_button.invoke()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertEqual(backend.pair_create_calls, 2)
+
+    def test_qr_pages_reenter_without_reissuing_and_help_returns(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        pairing_before = dict(app.pairing)
+        count = backend.pair_create_calls
+        app.open_settings()
+        self.assertEqual(app.page, 'settings')
+        app.go_back()
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertEqual(backend.pair_create_calls, count)
+        self.assertEqual(app.pairing['flow_id'], pairing_before['flow_id'])
+        app.show_phone_help()
+        self.assertEqual(app.page, 'phone_help')
+        self.assertIn('手机打不开页面？', '\n'.join(self.texts()))
+        app.return_to_qr()
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertEqual(backend.pair_create_calls, count)
+        app.go_back()
+        self.assertEqual(app.page, 'ready')
+        self.assertIsNone(app.pairing)
+
+    def test_pairing_success_requires_redeemed_status_and_updates_footer(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        self.assertFalse(app.paired_confirmed)
+        backend.pairing_status_result = {'ok': True, 'state': 'pending',
+                                         'expires_in': 500}
+        app._cancel_pair_poll()
+        app._pair_poll_inflight = False
+        app._pair_poll_tick()
+        self.assertTrue(self.wait_for(lambda: any(
+            isinstance(c, tuple) and c[0] == 'pairing_status'
+            for c in backend.calls)))
+        self.root.update()
+        self.assertEqual(app.page, 'phone_qr')
+        backend.pairing_status_result = {'ok': True, 'state': 'redeemed',
+                                         'expires_in': 500}
+        app._cancel_pair_poll()
+        app._pair_poll_inflight = False
+        app._pair_poll_tick()
+        self.assertTrue(self.wait_for(lambda: app.page == 'phone_paired'))
+        self.assertEqual(app.page, 'phone_paired')
+        self.assertTrue(app.paired_confirmed)
+        self.assertIsNone(app.pairing)
+        self.assertIn('手机配对成功', '\n'.join(self.texts()))
+        app.finish_paired()
+        self.assertEqual(app.page, 'ready')
+        self.assertIn('已完成手机配对', '\n'.join(self.texts()))
+        # Pair another device creates a fresh code after success.
+        backend.pairing_status_result = {'ok': True, 'state': 'pending',
+                                         'expires_in': 500}
+        app.on_card_phone()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertEqual(backend.pair_create_calls, 2)
+
+    def test_pairing_status_unknown_after_gateway_restart_expires_qr(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        backend.pairing_status_result = {'ok': False, 'state': 'unknown',
+                                         'error': 'pairing_unknown'}
+        app._cancel_pair_poll()
+        app._pair_poll_inflight = False
+        app._pair_poll_tick()
+        self.assertTrue(self.wait_for(lambda: app.page == 'phone_expired'))
+        self.assertEqual(app.page, 'phone_expired')
+        self.assertIsNone(app.pairing)
+
+    def test_gateway_restart_snapshot_invalidates_unredeemed_pairing(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        changed = make_ready_snapshot(lan=True, pid=9999)
+        app._update_snapshot(changed)
+        self.assertIsNone(app.pairing)
+        self.assertEqual(app.page, 'phone_expired')
+
+    def test_close_during_qr_generation_is_safe_and_ignores_late_result(self):
+        import threading
+        app, backend = self.make_ready_lan_app(lan=True)
+        gate = threading.Event()
+        backend.pair_create_gate = gate
+        app.on_card_phone()
+        self.root.update()
+        self.assertTrue(app.busy)
+        with mock.patch.object(self.root, 'destroy') as destroyed:
+            app.on_close()
+        destroyed.assert_called_once()
+        self.assertTrue(app.closed)
+        gate.set()
+        self.root.update()
+        self.assertTrue(app.closed)
+
+    def test_pairing_cancel_while_generating_ignores_late_link(self):
+        import threading
+        app, backend = self.make_ready_lan_app(lan=True)
+        gate = threading.Event()
+        backend.pair_create_gate = gate
+        app.on_card_phone()
+        self.root.update()
+        app.go_back()
+        self.assertEqual(app.page, 'ready')
+        gate.set()
+        self.root.update()
+        self.assertIsNone(app.pairing)
+        self.assertEqual(app.page, 'ready')
+
+    # 31-38: disable LAN, settings, diagnostics, logs, advanced
+    def test_disable_lan_cancel_and_confirm_reprobe_actual_state(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.paired_confirmed = True
+        app.ask_disable_lan()
+        self.assertEqual(app.page, 'disable_lan')
+        self.assertIn('关闭手机访问？', '\n'.join(self.texts()))
+        app.cancel_disable_lan()
+        self.assertEqual(app.page, 'ready')
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == 'set_allow_lan'
+                             for c in backend.calls))
+        app.ask_disable_lan()
+        app.confirm_disable_lan()
+        self.wait_idle(app)
+        self.assertIn(('set_allow_lan', False), backend.calls)
+        self.assertEqual(app.page, 'ready')
+        self.assertFalse(app.paired_confirmed)
+        joined = '\n'.join(self.texts())
+        self.assertIn('当前仅允许本机访问', joined)
+        self.assertNotIn('局域网访问已开启', joined)
+
+    def test_disable_lan_failure_does_not_fake_local_state(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        backend.set_allow_lan_result = {
+            'ok': False, 'action': 'external_gateway',
+            'message': '运行中的 Gateway 不是本启动器启动的；请由操作者重启它以应用局域网设置。启动器不会自动结束它。'}
+        app.ask_disable_lan()
+        app.confirm_disable_lan()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'error')
+        self.assertIn('无法关闭手机访问', '\n'.join(self.texts()))
+        self.assertTrue(app.snapshot['gateway']['lan_enabled'])
+
+    def test_settings_returns_and_does_not_restart_or_regenerate(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        calls_before = len(backend.calls)
+        pair_before = dict(app.pairing)
+        app.open_settings()
+        self.assertEqual(app.page, 'settings')
+        self.assertEqual(set(app.ui.settings_language_buttons), {'zh-CN', 'zh-TW', 'en'})
+        joined = '\n'.join(self.texts())
+        for label in ('设置', '常规', '界面语言', '连接', '帮助与诊断', '关于'):
+            self.assertIn(label, joined)
+        self.assertEqual(len(backend.calls), calls_before)
+        app.go_back()
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertEqual(app.pairing['flow_id'], pair_before['flow_id'])
+        self.assertEqual(backend.pair_create_calls, 1)
+
+    def test_language_switch_updates_immediately_without_reset_or_reissue(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        snapshot = app.snapshot
+        pairing = dict(app.pairing)
+        calls_before = list(backend.calls)
+        app.set_language('en', persist=True)
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertIn('Scan with your phone camera', '\n'.join(self.texts()))
+        self.assertIn('One-time use', app.ui.pair_countdown_label.cget('text'))
+        self.assertEqual(app.pairing['flow_id'], pairing['flow_id'])
+        self.assertIs(app.snapshot, snapshot)
+        self.assertEqual(backend.calls, calls_before)
+        self.save_mock.assert_called_with('en')
+        app.set_language('zh-TW', persist=True)
+        self.assertIn('用手機相機掃碼連線', '\n'.join(self.texts()))
+        self.assertEqual(backend.pair_create_calls, 1)
+        self.assertEqual(app.pairing['flow_id'], pairing['flow_id'])
+        # Language switch while busy preserves busy and snapshot.
+        app.set_language('en', persist=False)
+        app.set_busy_for_test = None
+        app.busy = True
+        app.busy_kind = 'probe'
+        app.set_language('zh-CN', persist=False)
+        self.assertTrue(app.busy)
+        self.assertIs(app.snapshot, snapshot)
+        app.busy = False
+        app._render()
+
+    def test_diagnostics_show_technical_details_without_credentials(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.show_diagnostics()
+        self.assertEqual(app.page, 'diagnostics')
+        joined = '\n'.join(self.texts())
+        self.assertIn('PID 4321', joined)
+        self.assertIn('test-build', joined)
+        self.assertIn('SharpCap', joined)
+        self.assertIn('Bridge', joined)
+        self.assertIn('Gateway', joined)
+        self.assertNotIn(TOKEN, joined)
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'diagnostics')
+        app.go_back()
+        self.assertEqual(app.page, 'ready')
+
+    def test_logs_page_shows_entries_and_returns(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.log('unit log line')
+        app.show_logs()
+        self.assertEqual(app.page, 'logs')
+        self.assertIsNotNone(app.ui.log_box)
+        content = app.ui.log_box.get('1.0', 'end')
+        self.assertIn('unit log line', content)
+        self.assertNotIn(TOKEN, content)
+        app.log('second line')
+        self.assertIn('second line', app.ui.log_box.get('1.0', 'end'))
+        with mock.patch.object(launcher.os, 'startfile', create=True) as started, \
+                mock.patch.object(launcher.webbrowser, 'open') as opened:
+            app.open_logs()
+        app.go_back()
+        self.assertEqual(app.page, 'ready')
+
+    def test_advanced_keeps_all_features_and_ownership_guards(self):
+        app, backend = self.new_app(make_ready_snapshot(lan=False, owned=False), capabilities={'observing': True})
+        app.open_settings()
+        app.show_advanced()
+        self.assertEqual(app.page, 'advanced')
+        self.assertIsNotNone(app.ui.observing_button)
+        self.assertNotEqual(str(app.ui.stop_button.cget('state')), 'normal')
+        self.assertIn('底座停止请在控制页操作', app.ui.stop_hint.cget('text'))
+        # Stop button requires ownership.
+        app.stop_gateway()
+        self.assertNotIn('stop_owned_gateway', backend.calls)
+        # Owned Gateway shows stop enabled and asks before stopping.
+        backend.snapshot = make_ready_snapshot(lan=False, owned=True)
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'advanced')
+        self.assertEqual(str(app.ui.stop_button.cget('state')), 'normal')
+        with mock.patch.object(launcher.webbrowser, 'open', return_value=True) as opened:
+            app.open_observing_page()
+        opened.assert_called_once_with('http://127.0.0.1:8080/observing')
+        with mock.patch('tkinter.messagebox.askyesno', return_value=True):
+            app.stop_gateway()
+        self.wait_idle(app)
+        self.assertIn('stop_owned_gateway', backend.calls)
+
+    def test_observing_entry_absent_without_capability(self):
+        app, backend = self.new_app(make_ready_snapshot(lan=False),
+                                    capabilities={'observing': False})
+        app.open_settings()
+        app.show_advanced()
+        self.assertIsNone(app.ui.observing_button)
+        self.assertFalse(any('观测' in t for t in self.texts()))
+
+    def test_refresh_status_does_not_navigate_away_from_current_page(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        pairing_id = app.pairing['flow_id']
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'phone_qr')
+        self.assertEqual(app.pairing['flow_id'], pairing_id)
+        app.show_phone_help()
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'phone_help')
+        app.open_settings()
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'settings')
+        app.show_diagnostics()
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'diagnostics')
+
+    # close, minimized, resource cleanup, late callbacks
+    def test_close_owned_vs_external_and_phone_warning(self):
+        app, backend = self.new_app(make_snapshot())
+        with mock.patch.object(self.root, 'destroy') as destroyed:
+            app.on_close()
+        destroyed.assert_called_once()
+        self.assertNotIn('stop_owned_gateway', backend.calls)
+        self.assertTrue(any('notice' in app._log_text(e) for e in app._log_entries))
+        # Free shared root state for next app.
+        self.root.unbind_all('<MouseWheel>')
+        app2, backend2 = self.make_ready_lan_app(lan=False)
+        gateway = backend2.snapshot['gateway']
+        gateway['owned'] = True
+        with mock.patch.object(self.root, 'destroy') as destroyed:
+            app2.on_close()
+        self.assertIn('stop_owned_gateway', backend2.calls)
+        destroyed.assert_called_once()
+        self.root.unbind_all('<MouseWheel>')
+        app3, backend3 = self.make_ready_lan_app(lan=True)
+        app3.smoke = False
+        with mock.patch('tkinter.messagebox.askyesno', return_value=False) as asked, \
+                mock.patch('tkinter.messagebox.showinfo') as shown, \
+                mock.patch.object(self.root, 'destroy') as destroyed:
+            app3.on_close()
+        asked.assert_called_once()
+        destroyed.assert_not_called()
+        self.assertFalse(app3.closed)
+        self.assertNotIn('stop_owned_gateway', backend3.calls)
+        with mock.patch('tkinter.messagebox.askyesno', return_value=True), \
+                mock.patch('tkinter.messagebox.showinfo') as shown, \
+                mock.patch.object(self.root, 'destroy') as destroyed:
+            app3.on_close()
+        destroyed.assert_called_once()
+        self.assertTrue(app3.closed)
+
+    def test_minimized_background_start_completes(self):
+        app, backend = self.new_app(make_snapshot())
+        self.root.withdraw()
+        app.start_all()
+        self.wait_idle(app)
+        self.assertEqual(app.page, 'ready')
+        self.root.withdraw()
+
+    def test_repeated_page_switching_does_not_leak_widgets_or_timers(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        parent_children = len(self.root.winfo_children())
+        for _ in range(8):
+            app.open_settings()
+            app.go_back()
+            app.show_phone_help()
+            app.return_to_qr()
+        self.assertEqual(len(self.root.winfo_children()), parent_children)
+        self.assertEqual(backend.pair_create_calls, 1)
+        self.assertIsNotNone(app.pairing)
+        app.go_back()
+        self.assertIsNone(app.pairing)
+
+    def test_closed_window_ignores_late_worker_callbacks(self):
+        import threading
+        gate = threading.Event()
+        app, backend = self.new_app(make_snapshot())
+        backend.start_all_gate = gate
+        app.start_all()
+        self.root.update()
+        with mock.patch.object(self.root, 'destroy') as destroyed:
+            app.on_close()
+        destroyed.assert_called_once()
+        gate.set()
+        self.root.update()
+        self.assertTrue(app.closed)
+        self.assertEqual(app.page, 'starting')
+
+    def test_stale_probe_and_action_results_do_not_overwrite_new_state(self):
+        app, backend = self.new_app(make_snapshot())
+        old_op = app._probe_op
+        app._probe_op += 1
+        app._on_probe(make_ready_snapshot(lan=False), old_op)
+        self.assertEqual(app.page, 'idle')
+        app._start_op += 1
+        app._on_start_all({'ok': True, 'action': 'ready', 'message': 'late'},
+                          app._start_op - 1)
+        self.assertEqual(app.page, 'idle')
+
+    def test_stop_gateway_uses_ownership_and_probes_after(self):
+        app, backend = self.new_app(make_ready_snapshot(lan=False, owned=False))
+        app.open_settings()
+        app.show_advanced()
+        app.stop_gateway()
+        self.assertNotIn('stop_owned_gateway', backend.calls)
+        backend.snapshot = make_ready_snapshot(lan=False, owned=True)
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        with mock.patch('tkinter.messagebox.askyesno', return_value=True):
+            app.stop_gateway()
+        self.wait_idle(app)
+        self.assertIn('stop_owned_gateway', backend.calls)
+        self.assertEqual(app.page, 'advanced')
+        self.assertEqual(app.runtime_state, 'gateway_stopped')
+
+    def test_diagnostics_refresh_and_exception_error(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.show_diagnostics()
+        backend.probe_error = 'boom'
+        app.refresh(clear_failure=True)
+        self.wait_idle(app)
+        # Probe exceptions surface in the log without a crash.
+        self.assertEqual(app.page, 'diagnostics')
+        self.assertIn('操作失败', '\n'.join(
+            app._log_text(e) for e in app._log_entries))
+
+    def test_settings_lan_row_and_local_entry(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.open_settings()
+        app.settings_lan_action()
+        self.assertEqual(app.page, 'phone_permission')
+        app.go_back()
+        self.assertEqual(app.page, 'settings')
+        app.open_local_from_settings()
+        self.assertEqual(app.page, 'local')
+        app.go_back()
+        self.assertEqual(app.page, 'settings')
+        app.show_troubleshooting()
+        self.assertEqual(app.page, 'troubleshooting')
+        self.assertIn('故障排除', '\n'.join(self.texts()))
+        app.go_back()
+        self.assertEqual(app.page, 'settings')
+
+    def test_escape_returns_or_cancels_without_bypassing_busy(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.on_card_phone()
+        self.wait_idle(app)
+        app.handle_escape()
+        self.assertEqual(app.page, 'ready')
+        app.ask_disable_lan()
+        app.handle_escape()
+        self.assertEqual(app.page, 'ready')
+        self.assertFalse(any(isinstance(c, tuple) and c[0] == 'set_allow_lan'
+                             for c in backend.calls))
 
 
 if __name__ == '__main__':

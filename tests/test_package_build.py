@@ -53,7 +53,7 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 'experimental': True, 'supported': False,
                 'manual_entry': 'scripts/start_observing_gateway.ps1'})
             self.assertEqual(manifest['build_markers'], {
-                'gateway': 'pockethc-control-20261216f',
+                'gateway': 'pockethc-control-20261217a',
                 'adapter': 'pockethc-adapter-20261217b',
                 'observing_gateway': 'internal-observing-20261216e',
                 'observing_adapter': 'sharpcap-features-20261216f'})

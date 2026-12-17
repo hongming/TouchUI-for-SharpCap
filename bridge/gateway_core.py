@@ -14,7 +14,7 @@ import threading
 import time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from bridge.core import MAX_REQUEST, BridgeError
 from bridge.config import (canonical_ui_language, load_ui_language,
@@ -292,7 +292,39 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
             issued = pairing_manager.issue()
             events.log('pairing_code_issued', expires_in=issued['expires_in'])
             return self.reply(200, {'ok': True, 'pairing_token': issued['pairing_token'],
-                                    'expires_in': issued['expires_in']})
+                                    'expires_in': issued['expires_in'],
+                                    'flow_id': issued.get('flow_id')})
+
+        def handle_pair_status(self):
+            # Only the local launcher with the full long-term credential may
+            # read pairing flow state; temporary LAN sessions and the 6-digit
+            # local code are deliberately rejected.  The query carries only
+            # an opaque non-secret flow id, never the pairing code.
+            if not self.client_is_loopback():
+                return self.reply(403, {'ok': False, 'code': 'loopback_required',
+                                        'error': 'Pairing status is local only'})
+            if not self.same_origin_ok():
+                return self.reply(403, {'ok': False, 'code': 'cross_origin',
+                                        'error': 'Cross-origin pairing status refused'})
+            if not self.full_token_authorized():
+                return self.reply(401, {'ok': False, 'error': 'Unauthorized'})
+            if pairing_manager is None or not lan_enabled:
+                return self.reply(403, {'ok': False, 'code': 'lan_disabled',
+                                        'error': 'LAN pairing is not enabled'})
+            parsed = urlsplit(self.path)
+            query = parse_qs(parsed.query, keep_blank_values=True)
+            flow_values = query.get('flow_id') or []
+            if len(flow_values) != 1:
+                return self.reply(400, {'ok': False, 'code': 'invalid_flow_id',
+                                        'error': 'flow_id is required'})
+            status = pairing_manager.flow_status(flow_values[0])
+            if status.get('state') == 'unknown':
+                return self.reply(404, {'ok': False, 'code': 'pairing_unknown',
+                                        'state': 'unknown'})
+            events.log('pairing_status_checked', state=status.get('state'))
+            return self.reply(200, {'ok': True, 'state': status.get('state'),
+                                    'flow_id': status.get('flow_id'),
+                                    'expires_in': status.get('expires_in')})
 
         def handle_pair_redeem(self):
             if not lan_enabled or pairing_manager is None:
@@ -348,6 +380,8 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
             return self.serve_page('control_panel.html', 'Control panel is not installed')
 
         def do_GET(self):
+            if self.path.startswith('/api/pair/status'):
+                return self.handle_pair_status()
             if self.path == '/health':
                 body = {'gateway': 'up', 'build': build, 'features': feature_list}
                 if edition is not None:

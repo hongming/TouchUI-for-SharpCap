@@ -30,11 +30,13 @@ This file is for AI coding assistants and automated contributors working on **To
 | `bridge/control_api.py` | Control command allowlist (`CONTROL_ALLOWED_COMMANDS`) and adapter command set |
 | `bridge/config.py` | Token loading/path, short-code derivation, shared UI language setting |
 | `bridge/catalog_data/` | Offline Messier/OpenNGC/Bright Star Catalog/star-name data, provenance and licenses |
-| `scripts/windows_launcher.py`, `scripts/launcher_i18n.py` | Tkinter Windows launcher, state model, LAN toggle, QR pairing dialog, EN/TW translations |
+| `scripts/windows_launcher.py` | Tkinter Windows launcher controller/backend, runtime state model, owned Gateway lifecycle, explicit LAN opt-in, QR flow/status polling, three-language UI state |
+| `scripts/launcher_ui.py`, `scripts/launcher_widgets.py`, `scripts/launcher_theme.py` | V2 launcher pages (IDLE/STARTING/READY/LOCAL/PHONE_*/MISSING_BRIDGE/ERROR/SETTINGS/diagnostics/logs/advanced), custom Canvas widgets, palette/DPI/theme |
+| `scripts/launcher_i18n.py` | Launcher Simplified Chinese source strings plus English and Traditional Chinese tables (key/placeholder parity) |
 | `scripts/windows_prepare.py`, `scripts/windows_launcher*.cmd`, `scripts/windows_one_click.cmd`, `scripts/start_gateway.ps1` | Credential init, Windows wrappers, source-preview Control service launcher |
 | `scripts/sharpcap_start.py`, `scripts/sharpcap_observing_start.py`, `scripts/start_observing_gateway.ps1` | SharpCap Control adapter startup and manual-only experimental Observing entry scripts |
 | `tests/` | Internal tests plus package-shipped contract tests; `tests/test_control_package.py` is shipped to users |
-| `tools/` | Package builder, installer staging, static catalog builder, headless-Chrome behavior tests, screenshot tooling |
+| `tools/` | Package builder, installer staging, static catalog builder, headless-Chrome behavior tests, screenshot tooling and development-only `launcher_visual_review.py` (synthetic data, not packaged) |
 | `packaging/package-files.txt`, `packaging/windows/TouchUI-for-SharpCap.iss`, `tools/build_windows_installer.py` | Explicit package manifest and per-user Windows installer staging/build |
 | `docs/` | Public technical documentation (public list is un-ignored in `.gitignore`) |
 | `assets/` | Logo (`.svg`/`.ico`) and README screenshots under `assets/readme/` |
@@ -72,7 +74,9 @@ Launcher (Tk) ──starts/reuses/stops only owned verified Gateway──► loc
             └──creates one-time pairing code over loopback (full credential)──► QR dialog
 ```
 
-- HTTP routes: `/health`, `/control`, `/api/command` (Control allowlist), `/api/ui-language`, `/api/live/*` (preview extension), `/api/pair/create` (loopback + full credential + LAN enabled), `/api/pair/redeem` (one-time code exchange).
+- HTTP routes: `/health`, `/control`, `/api/command` (Control allowlist), `/api/ui-language`, `/api/live/*` (preview extension), `/api/pair/create` (loopback + full credential + LAN enabled, returns one-time code plus non-secret `flow_id`), `/api/pair/status` (loopback + same-origin + full credential + LAN enabled; returns only `pending`/`redeemed`/`unknown` + expiry, never secrets), `/api/pair/redeem` (one-time code exchange).
+- Launcher pairing confirmation is evidence-based only: show paired only when `/api/pair/status` reports `redeemed`, never from QR display, elapsed time, browser visit or log text. Preserve generation/flow guards so stale async results cannot replace newer UI state; language changes must not restart the service or reissue a QR code.
+- Launcher UI/flow work stays standard-library Tkinter (`scripts/`), never adds runtime dependencies, and keeps the prototype `prototypes/TouchUI.html` as reference only; do not package the prototype, task specs or development-only visual tooling.
 - Default binding is `127.0.0.1:8080`. LAN mode is opt-in via launcher toggle, passing `--host 0.0.0.0 --allow-lan`; pairing endpoints are only active when LAN mode is enabled.
 - QR flow: launcher requests pairing code → URL `http://<lan-ip>:<port>/control#pair=<one-time-code>` → page strips fragment immediately with `history.replaceState` → POST `/api/pair/redeem` → temporary in-memory session used by browser memory only.
 - Full details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -88,7 +92,8 @@ Launcher (Tk) ──starts/reuses/stops only owned verified Gateway──► loc
 - Safe simulated devices for development/tests (no hardware needed):
   - `bridge/mock.py` (`MockAdapter`) with `bridge.core.Router`/`Server` and `bridge.gateway_control.handler_for` as used in `tests/test_control_package.py`.
   - `tools/control_behavior_test.py` exposes `FakeBackend`, `FakeServer`, `Browser`, `PageHarness` and serves the real `bridge/control_panel.html` to headless Chrome, blocking all external requests.
-  - Launcher self-tests: `python scripts\windows_launcher.py --self-test --port 8080` and `--ui-smoke --port 18081` use spare ports/fake checks; never point them at a production service.
+  - Launcher self-tests: `python scripts\windows_launcher.py --self-test --port 18091` and `--ui-smoke --port 18092` use spare ports/fake checks; never point them at a production service. On development hosts without a configured token, set a fresh synthetic `POCKETHC_TOKEN` for that command only.
+  - Launcher visual review (development-only, synthetic data): `python tools/launcher_visual_review.py --out artifacts/launcher-v2-review --languages zh-CN,zh-TW,en --scales 1.0,1.25,1.5`.
   - For manual integration on Windows, use SharpCap Test Camera and ASCOM OmniSim simulator; only real hardware sessions when explicitly authorized.
 - Do not use real devices, real sky, or real mounts to "fix" a failing automated test.
 
@@ -108,6 +113,7 @@ python -m pytest -q tests/test_control_package.py
 python -m pytest -q tests/test_control_package.py -k pairing
 python -m pytest -q tests/test_i18n.py tests/test_control_page.py
 python -m pytest -q tests/test_windows_launcher.py
+python -m pytest -q tests/test_package_build.py
 
 # Headless-Chrome behavior scenarios (optional selector, e.g. 1H)
 python tools/control_behavior_test.py

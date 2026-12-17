@@ -220,6 +220,8 @@ def prepare_build_root(build_root, iss_path, version, source_dir=None, runtime_d
                 'LICENSE', 'THIRD_PARTY_NOTICES.md',
                 'bridge/gateway_control.py', 'bridge/gateway.py', 'bridge/observing.py',
                 'bridge/observing_panel.html', 'scripts/windows_launcher.py',
+                'scripts/launcher_i18n.py', 'scripts/launcher_theme.py',
+                'scripts/launcher_widgets.py', 'scripts/launcher_ui.py',
                 'scripts/windows_prepare.py', 'scripts/sharpcap_start.py',
                 'scripts/sharpcap_observing_start.py', 'scripts/start_gateway.ps1',
                 'scripts/start_observing_gateway.ps1',

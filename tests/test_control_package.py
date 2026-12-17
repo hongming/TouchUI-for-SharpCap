@@ -374,7 +374,7 @@ class PackageIsolationTests(unittest.TestCase):
         self.assertEqual(set(launcher_i18n.EN), set(launcher_i18n.TW))
         self.assertTrue(all(launcher_i18n.EN[key] for key in launcher_i18n.EN))
         self.assertTrue(all(launcher_i18n.TW[key] for key in launcher_i18n.TW))
-        self.assertEqual(launcher_i18n.translate('en', '打开控制台'), 'Open Console')
+        self.assertEqual(launcher_i18n.translate('en', '打开控制台'), 'Open control panel')
 
 
     def test_control_entry_does_not_import_observing_modules_in_clean_process(self):
@@ -914,6 +914,73 @@ class GatewayLanPairingTests(unittest.TestCase):
             other.close()
 
 
+    def _status(self, flow_id, bearer=TOKEN, origin=None):
+        path = '/api/pair/status?flow_id=' + flow_id
+        status, _, body = self.harness.request(
+            'GET', path, bearer=bearer, origin=origin)
+        try:
+            payload = json.loads(body.decode('utf-8'))
+        except ValueError:
+            payload = {}
+        return status, payload
+
+    def test_pairing_status_is_local_full_token_only_and_never_leaks_secrets(self):
+        status, issued = self._create()
+        self.assertEqual(status, 200)
+        code = issued['pairing_token']
+        flow_id = issued.get('flow_id')
+        self.assertIsInstance(flow_id, str)
+        self.assertGreaterEqual(len(flow_id), 8)
+        self.assertNotEqual(flow_id, code)
+        self.assertNotIn(TOKEN, flow_id)
+        self.assertEqual(self._status(flow_id, bearer=None)[0], 401)
+        self.assertEqual(self._status(flow_id, bearer=short_code(TOKEN))[0], 401)
+        self.assertEqual(self._status(flow_id, bearer='wrong-token-000000')[0], 401)
+        self.assertEqual(self._status(flow_id,
+                                      origin='https://evil.example')[0], 403)
+        status, pending = self._status(flow_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(pending.get('state'), 'pending')
+        self.assertEqual(pending.get('flow_id'), flow_id)
+        blob = json.dumps(pending)
+        for secret in (TOKEN, code, 'pairing_token', 'session_token'):
+            self.assertNotIn(secret, blob)
+        # A redeemed session cannot query pairing management state.
+        status, redeemed = self._redeem(code, origin=self.harness.base)
+        self.assertEqual(status, 200)
+        session = redeemed['session_token']
+        self.assertEqual(self._status(flow_id, bearer=session)[0], 401)
+        status, body = self._status(flow_id)
+        self.assertEqual(status, 200)
+        self.assertEqual(body.get('state'), 'redeemed')
+        blob = json.dumps(body)
+        for secret in (TOKEN, code, session, 'pairing_token', 'session_token'):
+            self.assertNotIn(secret, blob)
+        # The one-time code still cannot be redeemed twice.
+        self.assertEqual(self._redeem(code, origin=self.harness.base)[0], 401)
+        # Missing / malformed / unknown flow ids are rejected honestly.
+        status, _, _ = self.harness.request(
+            'GET', '/api/pair/status', bearer=TOKEN)
+        self.assertEqual(status, 400)
+        self.assertEqual(self._status('x')[0], 404)
+        # Gateway restart (new harness/manager) invalidates the old flow id.
+        other = GatewayHarness(MockControlAdapter(), allow_lan=True)
+        try:
+            status, _, _ = other.request(
+                'GET', '/api/pair/status?flow_id=' + flow_id, bearer=TOKEN)
+            self.assertEqual(status, 404)
+        finally:
+            other.close()
+        # LAN disabled refuses status queries as well.
+        disabled = GatewayHarness(MockControlAdapter())
+        try:
+            status, _, _ = disabled.request(
+                'GET', '/api/pair/status?flow_id=' + flow_id, bearer=TOKEN)
+            self.assertEqual(status, 403)
+        finally:
+            disabled.close()
+
+
 class PairingManagerTests(unittest.TestCase):
     def test_codes_are_one_time_and_expire(self):
         now = [1000.0]
@@ -947,6 +1014,33 @@ class PairingManagerTests(unittest.TestCase):
         self.assertFalse(manager.session_valid('short'))
         valid = [code for code in codes if manager.redeem(code)]
         self.assertGreaterEqual(len(valid), 1)
+
+
+    def test_flow_status_tracks_redeem_expiry_and_is_bounded(self):
+        now = [1000.0]
+        manager = PairingManager(clock=lambda: now[0], pairing_ttl=600.0,
+                                 session_ttl=7200.0)
+        issued = manager.issue()
+        code = issued['pairing_token']
+        flow_id = issued['flow_id']
+        self.assertNotEqual(flow_id, code)
+        self.assertEqual(manager.flow_status(flow_id)['state'], 'pending')
+        redeemed = manager.redeem(code)
+        self.assertIsNotNone(redeemed)
+        status = manager.flow_status(flow_id)
+        self.assertEqual(status['state'], 'redeemed')
+        blob = json.dumps(status)
+        self.assertNotIn(code, blob)
+        self.assertNotIn(redeemed['session_token'], blob)
+        self.assertEqual(manager.flow_status('bad')['state'], 'unknown')
+        now[0] += 601.0
+        self.assertEqual(manager.flow_status(flow_id)['state'], 'unknown')
+        flows = [manager.issue() for _ in range(90)]
+        self.assertLessEqual(manager.flow_count(), 64)
+        self.assertGreaterEqual(manager.flow_count(), 1)
+        # Pending code survives until its own TTL; flow lookup is bounded.
+        last_flow = flows[-1]['flow_id']
+        self.assertEqual(manager.flow_status(last_flow)['state'], 'pending')
 
 
 class QrCodeTests(unittest.TestCase):

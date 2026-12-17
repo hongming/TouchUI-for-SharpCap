@@ -5,7 +5,7 @@ This page lists common problems and safe recovery steps. TouchUI never force-clo
 ## Before asking for help
 
 - Do not share your long-term credential, the 6-digit connection code, a pairing QR code or a session URL. Logs and screenshots should contain no secrets.
-- Note the launcher status lines, the build marker shown in the launcher's status details, and the last relevant lines from the launcher log directory (`artifacts\launcher` under the TouchUI folder) or the local service event log.
+- Note the launcher state, the build marker shown under **Settings → Connection details**, and the last relevant lines from the launcher log directory (`artifacts\launcher` under the TouchUI folder) or the local service event log.
 - Describe whether the problem happens with the local browser, a paired phone, or the experimental Observing module.
 
 ## Launcher and startup
@@ -13,11 +13,11 @@ This page lists common problems and safe recovery steps. TouchUI never force-clo
 ### "SharpCap was not found"
 
 - Confirm SharpCap 4.1 64-bit is installed.
-- If SharpCap is installed in a non-standard location, start SharpCap manually, load the script with **Scripting → Run Script →** `scripts\sharpcap_start.py`, then use the launcher's **Start control service** / **Open console** action.
+- If SharpCap is installed in a non-standard location, start SharpCap manually, load the script with **Scripting → Run Script →** `scripts\sharpcap_start.py`, then reconnect the launcher (or use **Settings → Advanced → Start local control service**) and choose **This PC**.
 
 ### "SharpCap is running but the bridge is not loaded"
 
-SharpCap is already open without the control script. The launcher will not inject a script into a running SharpCap and will not start a second copy. Either run **Scripting → Run Script →** `scripts\sharpcap_start.py` inside SharpCap, or close SharpCap normally and click **One-click start** again.
+SharpCap is already open without the control script. The launcher shows a dedicated guidance page and will not inject a script into a running SharpCap or start a second copy. Either run **Scripting → Run Script →** `scripts\sharpcap_start.py` inside SharpCap and reconnect, or close SharpCap normally and click **Start** again.
 
 ### Port 8080 is occupied by another program
 
@@ -37,21 +37,21 @@ A local service from another build or the experimental Observing edition is runn
 ### Logs
 
 - Launcher logs and local service event logs are stored under `artifacts/` (launcher logs under `artifacts/launcher/` in the TouchUI folder).
-- Use **Open log folder** in the launcher's **Run log** section.
+- Open **Settings → Logs** and click **Open log folder**. The launcher log view never shows credentials, pairing codes or session tokens.
 
 ## Login and pairing
 
 ### The 6-digit code is rejected
 
 - The 6-digit connection code only works from the same computer (loopback client) and a local page origin. It is intentionally not accepted from a phone on the LAN.
-- Use **Show** / **Copy code** in the launcher to confirm the current code. If the code is still rejected, use **Advanced connection options** on the login page to enter the full connection credential from `%LOCALAPPDATA%\PocketHC\token`.
+- Use **Settings → Local connection code** (or the **Local login** page) to show or copy the current code. If the code is still rejected, use **Advanced connection options** on the login page to enter the full connection credential from `%LOCALAPPDATA%\PocketHC\token`.
 - After repeated failures the login page returns to the connection screen; re-enter the code.
 
 ### "QR pairing expired" or the QR code does not work twice
 
-- Pairing codes are one-time and valid for 10 minutes. Click **Refresh QR code** in the launcher and scan the new code.
+- Pairing codes are one-time and valid for 10 minutes. Click **Refresh QR code** on the launcher's QR page and scan the new code. The timer shows the remaining time.
 - Reloading or closing the phone page clears the temporary session. Scan a refreshed code to pair again.
-- Make sure the launcher still shows **Allow devices on the same LAN** enabled and the local service is running with LAN access.
+- Make sure LAN access is still enabled (the launcher shows **Local network: enabled** or **Settings → LAN access** is on) and the local service is running with LAN access. The phone must be paired with the current code; a phone merely opening the page does not count as paired.
 
 ### The phone cannot open the paired page
 
@@ -62,7 +62,7 @@ A local service from another build or the experimental Observing edition is runn
 
 ### How do I turn LAN access off?
 
-Uncheck **Allow devices on the same LAN** in the launcher. Owned services restart on `127.0.0.1`; external services must be restarted manually. Refreshing the launcher should show the LAN-off state.
+Open **Settings → LAN access** and turn it off. Confirm the dialog; owned services restart on `127.0.0.1`; external services must be restarted manually. Returning to the home screen should show the LAN-off state.
 
 ## Camera and mount
 
@@ -107,3 +107,10 @@ Manual direction-pad movement requires a connected ASCOM or ASCOM Alpaca mount w
 ## Observing (experimental)
 
 If you deliberately started the experimental Observing Gateway manually and the launcher shows a capability mismatch, that is expected: the Observing service reports an internal/experimental edition and the launcher will not reuse or stop it. Stop it yourself and reload the default Control script in SharpCap. See [OBSERVING_EXPERIMENTAL.md](OBSERVING_EXPERIMENTAL.md).
+
+## Launcher pages and recovery actions
+
+- **Could not connect to SharpCap:** retry **Start**; if a timeout persists, check that SharpCap opened and loaded `scripts\sharpcap_start.py`, then use **Connection details** or **Logs**.
+- **Local service not running:** use **Start local control service** (or **Settings → Advanced**); an externally started service on the same port is never stopped automatically.
+- **Phone pairing screen:** **Refresh QR code** requests a new one-time code through the local service and replaces the displayed QR code. **Can't connect?** lists firewall and network checks. **Done** returns to the home screen.
+- **Language switch:** changing language on any page applies immediately to visible text, keeps the current page, busy state and QR countdown, and never restarts the service or reissues the QR code.

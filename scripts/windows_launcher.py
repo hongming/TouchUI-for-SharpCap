@@ -159,15 +159,28 @@ def process_info(pid):
 
 def listener_pid(port):
     psutil = _psutil_module()
-    if psutil is None:
+    if psutil is not None:
+        try:
+            for conn in psutil.net_connections(kind='inet'):
+                if (conn.status == psutil.CONN_LISTEN and conn.laddr and
+                        conn.laddr.port == int(port) and conn.pid):
+                    return conn.pid
+        except Exception:
+            pass
+    if os.name == 'nt':
         return None
+    # Optional read-only fallback so ownership checks still work when psutil
+    # is not installed (for example on the macOS/Linux development hosts).
     try:
-        for conn in psutil.net_connections(kind='inet'):
-            if (conn.status == psutil.CONN_LISTEN and conn.laddr and
-                    conn.laddr.port == int(port) and conn.pid):
-                return conn.pid
-    except Exception:
-        return None
+        output = subprocess.check_output(
+            ['lsof', '-nP', '-iTCP:%d' % int(port), '-sTCP:LISTEN', '-t'],
+            stderr=subprocess.DEVNULL, timeout=3)
+        for line in output.decode('utf-8', 'replace').splitlines():
+            value = line.strip()
+            if value.isdigit():
+                return int(value)
+    except (OSError, subprocess.SubprocessError):
+        pass
     return None
 
 
@@ -287,6 +300,39 @@ def create_pair_request(host, port, token, timeout=4.0):
                           timeout=timeout)
 
 
+def pairing_status_request(host, port, token, flow_id, timeout=2.0):
+    """Query redemption state for an opaque pairing flow on loopback only."""
+    if not isinstance(flow_id, str) or not 8 <= len(flow_id) <= 64:
+        return {'connected': False, 'status': None, 'json': None,
+                'error': 'invalid_flow_id'}
+    url = 'http://%s:%d/api/pair/status?flow_id=%s' % (
+        host, int(port), quote(flow_id, safe=''))
+    headers = {'Accept': 'application/json'}
+    if token:
+        headers['Authorization'] = 'Bearer ' + str(token)
+    try:
+        request = Request(url, headers=headers)
+        with urlopen(request, timeout=timeout) as response:
+            body = response.read(64 * 1024)
+            return {'connected': True, 'status': response.status,
+                    'json': json.loads(body.decode('utf-8')), 'error': None}
+    except HTTPError as error:
+        payload = None
+        try:
+            payload = json.loads(error.read(64 * 1024).decode('utf-8'))
+        except Exception:
+            payload = None
+        return {'connected': True, 'status': error.code, 'json': payload,
+                'error': 'HTTP %s' % error.code}
+    except URLError as error:
+        reason = getattr(error, 'reason', error)
+        return {'connected': False, 'status': None, 'json': None,
+                'error': type(reason).__name__}
+    except (OSError, ValueError, UnicodeError) as error:
+        return {'connected': False, 'status': None, 'json': None,
+                'error': type(error).__name__}
+
+
 def detect_lan_address():
     """Best-effort local IPv4 address for sharing a LAN pairing link."""
     for target in (('10.255.255.255', 1), ('192.168.1.1', 80), ('8.8.8.8', 80)):
@@ -337,7 +383,8 @@ class LauncherBackend(object):
                  gateway_module=None, gateway_source=None, expected_edition=None,
                  include_preview_fps=None, allow_lan=False,
                  lan_address_finder=detect_lan_address,
-                 pair_request_fn=create_pair_request):
+                 pair_request_fn=create_pair_request,
+                 pairing_status_fn=pairing_status_request):
         self.root = Path(root)
         self.language = normalize_ui_language(
             language if language is not None else load_ui_language())
@@ -372,6 +419,7 @@ class LauncherBackend(object):
         self.allow_lan = bool(allow_lan)
         self.lan_address_finder = lan_address_finder
         self.pair_request_fn = pair_request_fn
+        self.pairing_status_fn = pairing_status_fn
         self._lock = threading.RLock()
         self._owned = None
 
@@ -582,11 +630,37 @@ class LauncherBackend(object):
                 expires_in = 600
             if expires_in <= 0:
                 expires_in = 600
+            flow_id = body.get('flow_id')
+            if not (isinstance(flow_id, str) and 8 <= len(flow_id) <= 64 and
+                    not any(ch.isspace() for ch in flow_id)):
+                flow_id = None
             url = 'http://%s:%d/control#pair=%s' % (address, self.port,
                                                     quote(pairing_token, safe=''))
             return {'ok': True, 'action': 'created', 'url': url,
                     'expires_in': expires_in, 'host': address,
-                    'port': self.port}
+                    'port': self.port, 'flow_id': flow_id}
+
+    def pairing_status(self, flow_id, timeout=2.0):
+        """Return only the redemption state of a launcher-issued pairing flow."""
+        if not isinstance(flow_id, str) or not 8 <= len(flow_id) <= 64:
+            return {'ok': False, 'state': 'unknown', 'error': 'invalid_flow_id'}
+        if not self.token:
+            return {'ok': False, 'state': 'unknown', 'error': 'token_unavailable'}
+        response = self.pairing_status_fn(self.host, self.port, self.token,
+                                          flow_id, timeout)
+        body = response.get('json') if isinstance(response, dict) else None
+        if (response.get('status') == 200 and isinstance(body, dict) and
+                body.get('ok') is True and
+                body.get('state') in ('pending', 'redeemed')):
+            try:
+                expires_in = max(0, int(body.get('expires_in') or 0))
+            except (TypeError, ValueError):
+                expires_in = 0
+            return {'ok': True, 'state': body.get('state'),
+                    'expires_in': expires_in}
+        error = (body or {}).get('code') if isinstance(body, dict) else None
+        return {'ok': False, 'state': 'unknown',
+                'error': error or response.get('error') or 'pairing_status_failed'}
 
     def _redact(self, text):
         text = str(text or '')
@@ -706,7 +780,7 @@ class LauncherBackend(object):
                   (self.sharpcap_exe or self.sharpcap_exe_finder()))
         return [str(target), '/runscript', str(self.sharpcap_script)]
 
-    def start_sharpcap(self, timeout=None):
+    def start_sharpcap(self, timeout=None, progress=None):
         """Start SharpCap with the fixed Bridge script, or reuse a loaded Bridge.
 
         An already-running SharpCap without the Bridge script is never killed
@@ -714,6 +788,13 @@ class LauncherBackend(object):
         script into an existing instance.
         """
         timeout = SHARPCAP_RUNSCRIPT_TIMEOUT if timeout is None else float(timeout)
+
+        def emit(stage):
+            if progress is not None:
+                try:
+                    progress(stage)
+                except Exception:
+                    pass
         target = self.sharpcap_exe or self.sharpcap_exe_finder()
         if not target or not Path(target).is_file():
             return {'ok': False, 'action': 'sharpcap_not_found',
@@ -723,6 +804,7 @@ class LauncherBackend(object):
                     'message': self._t('未找到 Bridge 启动脚本：{path}', path=self.sharpcap_script)}
         running = self.process_finder(['sharpcap.exe'])
         if running:
+            emit('bridge')
             bridge = self._probe_bridge()
             if bridge.get('ping_ok'):
                 return {'ok': True, 'action': 'reused', 'processes': running,
@@ -731,11 +813,13 @@ class LauncherBackend(object):
                     'processes': running,
                     'message': self._t('SharpCap 已在运行，但 Bridge 未加载。启动器不会向已运行的 SharpCap 注入脚本，也不会再启动第二个实例；请在 SharpCap 中运行 Scripting → Run Script → {path}，或关闭 SharpCap 后使用一键启动。', path=self.sharpcap_script)}
         command = self.sharpcap_command(target)
+        emit('sharpcap')
         try:
             process = self.spawn_factory(command, cwd=str(Path(target).parent))
         except Exception as error:
             return {'ok': False, 'action': 'spawn_failed',
                     'message': self._t('启动 SharpCap 失败：{type}', type=type(error).__name__)}
+        emit('bridge')
         deadline = self.clock() + timeout
         while self.clock() < deadline:
             if process.poll() is not None:
@@ -751,8 +835,14 @@ class LauncherBackend(object):
         return {'ok': False, 'action': 'timeout', 'pid': process.pid,
                 'message': self._t('SharpCap 已启动，但在 {timeout} 秒内未检测到 Bridge；SharpCap 可能仍在加载或弹出了提示。启动器不会自动重启或结束 SharpCap。', timeout=int(timeout))}
 
-    def start_all(self, timeout=None):
+    def start_all(self, timeout=None, progress=None):
         """One-step start: SharpCap + /runscript, then Gateway, then caller opens page."""
+        def emit(stage):
+            if progress is not None:
+                try:
+                    progress(stage)
+                except Exception:
+                    pass
         if not self.token:
             return {'ok': False, 'action': 'token_unavailable',
                     'message': self._t('无法读取现有 token，未启动 SharpCap 或 Gateway。')}
@@ -761,18 +851,21 @@ class LauncherBackend(object):
             return {'ok': False, 'action': 'gateway_refused',
                     'gateway': preflight,
                     'message': self._t('端口 {port} 被其它程序占用；未启动 SharpCap 或 Gateway。', port=self.port)}
-        sharpcap = self.start_sharpcap(timeout=timeout)
+        emit('sharpcap')
+        sharpcap = self.start_sharpcap(timeout=timeout, progress=emit)
         if not sharpcap.get('ok'):
             return {'ok': False,
                     'action': 'sharpcap_' + str(sharpcap.get('action') or 'failed'),
                     'sharpcap': sharpcap,
                     'message': sharpcap.get('message', self._t('SharpCap 启动失败。'))}
+        emit('gateway')
         gateway = self.start_gateway()
         if not gateway.get('ok'):
             return {'ok': False,
                     'action': 'gateway_' + str(gateway.get('action') or 'failed'),
                     'sharpcap': sharpcap, 'gateway': gateway,
                     'message': gateway.get('message', self._t('Gateway 启动失败。'))}
+        emit('console')
         message = '%s %s' % (sharpcap.get('message', ''), gateway.get('message', ''))
         return {'ok': True, 'action': 'ready', 'sharpcap': sharpcap,
                 'gateway': gateway, 'message': message.strip()}
@@ -901,11 +994,51 @@ def derive_launcher_view(snapshot, busy=False, busy_kind='probe', last_failure=N
                 '一键启动 SharpCap、加载 Bridge 并启动 Gateway。')
 
 
-class LauncherApp(object):
-    """Compact Tkinter launcher; slow work runs in worker threads only."""
+def classify_runtime_state(snapshot):
+    """Pure runtime classification for the state-driven launcher UI."""
+    if not snapshot:
+        return 'checking'
+    sharpcap = snapshot.get('sharpcap') or {}
+    bridge = snapshot.get('bridge') or {}
+    gateway = snapshot.get('gateway') or {}
+    running = bool(sharpcap.get('running'))
+    bridge_ok = bool(bridge.get('ping_ok'))
+    gateway_ok = bool(gateway.get('health_ok'))
+    build_matches = bool(gateway.get('build_matches'))
+    capability_matches = bool(gateway.get('capability_matches', True))
+    bridge_capability_matches = bool(bridge.get('capability_matches', True))
+    token_available = bool(snapshot.get('token_available', True))
+    if not token_available:
+        return 'credentials_unavailable'
+    if gateway.get('occupied_by_other'):
+        return 'port_occupied'
+    if ((gateway_ok and not capability_matches) or
+            (bridge_ok and not bridge_capability_matches)):
+        return 'capability_mismatch'
+    if gateway_ok and not build_matches:
+        return 'version_mismatch'
+    if running and not bridge_ok:
+        return 'sharpcap_no_bridge'
+    if running and bridge_ok and gateway_ok and build_matches:
+        return 'ready'
+    if running and bridge_ok and not gateway_ok:
+        return 'gateway_stopped'
+    return 'idle'
 
-    SECTION_TITLES = {'lan': '手机扫码配对', 'status': '运行状态',
-                      'advanced': '高级选项', 'log': '运行日志'}
+
+class LauncherApp(object):
+    """State-driven second-generation launcher controller.
+
+    Backend and process work stay in ``LauncherBackend``; all Tk rendering is
+    delegated to ``LauncherUI``.  Only worker results queued back to
+    ``_pump`` touch Tk, and every asynchronous callback is checked against its
+    operation / pairing generation so late results cannot overwrite newer
+    state.
+    """
+
+    ROOT_PAGES = ('checking', 'idle', 'ready', 'gateway_stopped',
+                  'missing_bridge')
+    PAIR_PAGES = ('phone_qr', 'phone_help')
 
     def __init__(self, root, backend):
         self.root = root
@@ -916,9 +1049,6 @@ class LauncherApp(object):
             backend.language = self.language
         except Exception:
             pass
-        self._static_originals = {}
-        self._language_poll_counter = 0
-        self._log_entries = []
         try:
             from bridge.config import short_code
             self.short_code = short_code(backend.token) if backend.token else None
@@ -926,454 +1056,1296 @@ class LauncherApp(object):
             self.short_code = None
         self.busy = False
         self.busy_kind = 'probe'
+        self.start_stage = 'sharpcap'
+        self.snapshot = None
+        self.runtime_state = 'checking'
         self.last_failure = None
+        self.error_state = None
+        self.phone_error = None
+        self.pair_error = None
+        self.paired_confirmed = False
+        self._paired_gateway_pid = None
+        self.pairing = None
+        self._pair_generation = 0
+        self._pair_tick_after = None
+        self._pair_poll_after = None
+        self._pair_poll_inflight = False
+        self._pair_poll_failures = 0
+        self._start_op = 0
+        self._gateway_op = 0
+        self._lan_op = 0
+        self._probe_op = 0
+        self._probe_from_root = True
+        self._action_origin_page = None
+        self._pending_auto_open = False
+        self.auto_open_after_start_all = False
+        self.pin_visible = False
+        self.pin_feedback_key = None
+        self._pin_feedback_after = None
+        self.pin_opening = False
         self.closed = False
         self.smoke = False
-        self.snapshot = None
-        self._view = derive_launcher_view(None)
-        self._pending_auto_open = False
-        self._auto_expanded_abnormal = False
-        self._pin_feedback_key = None
-        self._pin_feedback_after = None
-        self._pair_expiry_after = None
-        self.pairing_window = None
-        self._pair_canvas = None
-        self._pair_expiry_label = None
-        self._pair_qr_size = 0
+        self._log_entries = []
         self._pump_after = None
-        self._section_expanded = {'lan': True, 'status': False,
-                                  'advanced': False, 'log': False}
-        self._wrap_labels = []
-        self._scale = 1.0
-        self._pad = 22
+        self._language_poll_counter = 0
+        self.page = 'checking'
+        self._back_targets = {'checking': None, 'idle': None, 'ready': None,
+                              'starting': None, 'phone_paired': None,
+                              'error': None}
+        self._initial_probe_done = False
+        self.start_spinner = None
         self.queue = queue.Queue()
-        self._build()
+        from scripts.launcher_ui import LauncherUI
+        self.ui = LauncherUI(root, self)
         self.set_language(self.language, persist=False, refresh=False)
+        try:
+            self.root.protocol('WM_DELETE_WINDOW', self.on_close)
+        except Exception:
+            pass
         self._pump()
         self.refresh()
 
-    # -- layout -----------------------------------------------------------
-    def _build(self):
-        import tkinter as tk
-        from tkinter import ttk
-        import tkinter.font as tkfont
-        self.tk = tk
-        root = self.root
-        root.title(self._t('{product} 启动器', product=PRODUCT_NAME))
-        icon_path = PROJECT_ROOT.joinpath(*APP_ICON_PARTS)
-        if icon_path.is_file():
-            try:
-                root.iconbitmap(str(icon_path))
-            except Exception:
-                pass
-        try:
-            scaling = float(root.tk.call('tk', 'scaling'))
-        except Exception:
-            scaling = 1.333333
-        scale = max(1.0, scaling / 1.333333)
-        self._scale = scale
-        screen_w = root.winfo_screenwidth()
-        screen_h = root.winfo_screenheight()
-        width = max(int(round(480 * scale)), min(int(round(560 * scale)),
-                                                    int(round(520 * scale))))
-        height = max(int(round(400 * scale)), min(int(round(500 * scale)),
-                                                   int(round(450 * scale))))
-        width = min(width, max(int(round(360 * scale)), screen_w - int(round(40 * scale))))
-        height = min(height, max(int(round(320 * scale)), screen_h - int(round(80 * scale))))
-        root.geometry('%dx%d' % (width, height))
-        min_w = min(int(round(480 * scale)),
-                    max(int(round(360 * scale)), screen_w - int(round(40 * scale))))
-        min_h = min(int(round(400 * scale)),
-                    max(int(round(300 * scale)), screen_h - int(round(100 * scale))))
-        root.minsize(min_w, min_h)
-        root.resizable(True, True)
-        self._pad = max(16, int(round(22 * scale)))
-        self._initial_width = width
-
-        style = ttk.Style(root)
-        try:
-            style.theme_use('clam')
-        except Exception:
-            pass
-        background = '#11161d'
-        panel = '#18212b'
-        text = '#e7edf4'
-        muted = '#95a3b4'
-        root.configure(bg=background)
-        primary_font = tkfont.Font(root=root, family='Microsoft YaHei UI', size=14, weight='bold')
-        secondary_font = tkfont.Font(root=root, family='Microsoft YaHei UI', size=10)
-        section_font = tkfont.Font(root=root, family='Microsoft YaHei UI', size=10, weight='bold')
-        title_font = tkfont.Font(root=root, family='Microsoft YaHei UI', size=16, weight='bold')
-        status_font = tkfont.Font(root=root, family='Microsoft YaHei UI', size=12, weight='bold')
-        body_font = tkfont.Font(root=root, family='Microsoft YaHei UI', size=10)
-        muted_font = tkfont.Font(root=root, family='Microsoft YaHei UI', size=9)
-        primary_pad_y = max(8, int(round((64 * scale - primary_font.metrics('linespace') - 4) / 2)))
-        secondary_pad_y = max(7, int(round((48 * scale - secondary_font.metrics('linespace') - 4) / 2)))
-        section_pad_y = max(7, int(round((48 * scale - section_font.metrics('linespace') - 4) / 2)))
-        pad_x_primary = max(14, int(round(18 * scale)))
-        pad_x_secondary = max(10, int(round(14 * scale)))
-        pad_x_section = max(8, int(round(12 * scale)))
-
-        style.configure('TFrame', background=background)
-        style.configure('Panel.TFrame', background=panel)
-        style.configure('TLabel', background=background, foreground=text, font=body_font)
-        style.configure('Panel.TLabel', background=panel, foreground=text, font=body_font)
-        style.configure('Title.TLabel', background=background, foreground=text, font=title_font)
-        style.configure('Status.TLabel', background=background, foreground=text, font=status_font)
-        style.configure('Muted.TLabel', background=background, foreground=muted, font=muted_font)
-        style.configure('PanelMuted.TLabel', background=panel, foreground=muted, font=muted_font)
-        style.configure('Panel.TCheckbutton', background=panel, foreground=text, font=muted_font)
-        style.configure('Primary.TButton', font=primary_font,
-                        padding=(pad_x_primary, primary_pad_y),
-                        background='#2563eb', foreground='#ffffff', borderwidth=0)
-        style.map('Primary.TButton',
-                  background=[('disabled', '#334155'), ('active', '#1d4ed8')],
-                  foreground=[('disabled', '#94a3b8')])
-        style.configure('Secondary.TButton', font=secondary_font,
-                        padding=(pad_x_secondary, secondary_pad_y),
-                        background=panel, foreground=text)
-        style.map('Secondary.TButton',
-                  background=[('disabled', '#141b23'), ('active', '#243342')],
-                  foreground=[('disabled', '#64748b')])
-        style.configure('Section.TButton', font=section_font,
-                        padding=(pad_x_section, section_pad_y),
-                        anchor='w', background=panel, foreground=text)
-        style.map('Section.TButton',
-                  background=[('active', '#22303f')],
-                  foreground=[('disabled', '#64748b')])
-
-        root.grid_columnconfigure(0, weight=1)
-        root.grid_rowconfigure(5, weight=1)
-
-        header = ttk.Frame(root, padding=(self._pad, self._pad, self._pad, int(round(4 * scale))))
-        header.grid(row=0, column=0, sticky='ew')
-        ttk.Label(header, text=PRODUCT_NAME, style='Title.TLabel').pack(side='left')
-        self.language_var = tk.StringVar(value=UI_LANGUAGE_NAMES[self.language])
-        self.language_combo = ttk.Combobox(
-            header, textvariable=self.language_var,
-            values=tuple(UI_LANGUAGE_NAMES[code] for code in ('zh-CN', 'zh-TW', 'en')),
-            state='readonly', width=9)
-        self.language_combo.pack(side='right')
-        self.language_combo.bind('<<ComboboxSelected>>', self._on_language_selected)
-
-        self.status_label = ttk.Label(root, text='● 正在检查…', style='Status.TLabel')
-        self.status_label.grid(row=1, column=0, sticky='w', padx=self._pad,
-                               pady=(int(round(4 * scale)), int(round(8 * scale))))
-
-        self.primary_button = ttk.Button(root, text='', style='Primary.TButton',
-                                         command=self._on_primary)
-        self.primary_button.grid(row=2, column=0, sticky='ew', padx=self._pad)
-
-        self.note = ttk.Label(root, text='', style='Muted.TLabel', justify='left')
-        self.note.grid(row=3, column=0, sticky='ew', padx=self._pad,
-                       pady=(int(round(8 * scale)), int(round(8 * scale))))
-        self._wrap_labels.append((self.note, 2 * self._pad))
-
-        pin_frame = ttk.Frame(root, padding=(self._pad, 0, self._pad, int(round(8 * scale))))
-        pin_frame.grid(row=4, column=0, sticky='ew')
-        ttk.Label(pin_frame, text='连接短码', style='Muted.TLabel').grid(row=0, column=0, sticky='w')
-        self.pin_visible = tk.BooleanVar(value=False)
-        self.pin_label = ttk.Label(pin_frame, text='••••••', style='TLabel', width=8)
-        self.pin_label.grid(row=0, column=1, sticky='w', padx=(int(round(10 * scale)), int(round(6 * scale))))
-        self.pin_toggle = ttk.Checkbutton(
-            pin_frame, text='显示', variable=self.pin_visible,
-            command=self.render_pin, style='Panel.TCheckbutton')
-        self.pin_toggle.grid(row=0, column=2, sticky='w', padx=(0, int(round(6 * scale))))
-        self.pin_copy = ttk.Button(pin_frame, text='复制短码',
-                                   command=self.copy_short_code, style='Secondary.TButton')
-        self.pin_copy.grid(row=0, column=3, sticky='w')
-        self.pin_feedback = ttk.Label(pin_frame, text='', style='TLabel', foreground='#74d68b')
-        self.pin_feedback.grid(row=0, column=4, sticky='w', padx=(int(round(8 * scale)), 0))
-
-        scroll_wrap = ttk.Frame(root, padding=(0, 0, 0, self._pad))
-        scroll_wrap.grid(row=5, column=0, sticky='nsew')
-        scroll_wrap.grid_rowconfigure(0, weight=1)
-        scroll_wrap.grid_columnconfigure(0, weight=1)
-        self.canvas = tk.Canvas(scroll_wrap, bg=background, highlightthickness=0, bd=0)
-        self.scrollbar = ttk.Scrollbar(scroll_wrap, orient='vertical',
-                                       command=self.canvas.yview)
-        self.canvas.configure(yscrollcommand=self.scrollbar.set)
-        self.canvas.grid(row=0, column=0, sticky='nsew')
-        self.scrollbar.grid(row=0, column=1, sticky='ns')
-        self.folds_frame = ttk.Frame(self.canvas, style='TFrame')
-        self._folds_window = self.canvas.create_window((0, 0), window=self.folds_frame, anchor='nw')
-        self.folds_frame.bind('<Configure>', self._on_folds_configure)
-        self.canvas.bind('<Configure>', self._on_canvas_configure)
-
-        self.section_headers = {}
-        self.section_contents = {}
-
-        self.section_wraps = {}
-
-        def make_section(name):
-            wrap = ttk.Frame(self.folds_frame, style='TFrame')
-            wrap.pack(fill='x', padx=self._pad, pady=(int(round(4 * scale)), 0))
-            button = ttk.Button(wrap, text='', style='Section.TButton',
-                                command=lambda n=name: self._toggle_section(n))
-            button.pack(fill='x')
-            content = ttk.Frame(wrap, style='Panel.TFrame',
-                                padding=(int(round(12 * scale)), int(round(8 * scale)),
-                                         int(round(12 * scale)), int(round(10 * scale))))
-            self.section_wraps[name] = wrap
-            self.section_headers[name] = button
-            self.section_contents[name] = content
-            if self._section_expanded.get(name):
-                content.pack(fill='x', pady=(0, int(round(4 * scale))))
-            return content
-
-        lan_content = make_section('lan')
-        self.allow_lan_var = tk.BooleanVar(
-            value=bool(getattr(self.backend, 'allow_lan', False)))
-        self.allow_lan_toggle = ttk.Checkbutton(
-            lan_content, text='允许同一局域网设备连接',
-            variable=self.allow_lan_var, command=self._on_lan_toggled,
-            style='Panel.TCheckbutton')
-        self.allow_lan_toggle.pack(anchor='w')
-        self.pair_button = ttk.Button(lan_content, text='显示手机配对二维码',
-                                      command=self.show_pairing_qr,
-                                      style='Secondary.TButton')
-        self.pair_button.pack(anchor='w', pady=(int(round(6 * scale)), 0))
-        self.lan_hint = ttk.Label(
-            lan_content,
-            text='默认仅本机访问（127.0.0.1）。开启后，同一局域网内的手机可通过一次性二维码临时连接；Windows 防火墙需由用户另行允许，启动器不会自动修改防火墙。',
-            style='PanelMuted.TLabel', justify='left')
-        self.lan_hint.pack(fill='x', pady=(int(round(6 * scale)), 0))
-        self._wrap_labels.append((self.lan_hint, 2 * self._pad + int(round(48 * scale))))
-
-        status_content = make_section('status')
-        self.status_labels = {}
-        details_rows = (('sharpcap', 'SharpCap'), ('bridge', 'Bridge'), ('gateway', 'Gateway'))
-        status_content.grid_columnconfigure(1, weight=1)
-        for row, (key, label) in enumerate(details_rows):
-            ttk.Label(status_content, text=label + ':', style='Panel.TLabel',
-                      width=9).grid(row=row, column=0, sticky='nw', pady=2)
-            value = ttk.Label(status_content, text='正在检查…', style='Panel.TLabel',
-                              justify='left')
-            value.grid(row=row, column=1, sticky='w', pady=2)
-            self.status_labels[key] = value
-            self._wrap_labels.append((value, 2 * self._pad + int(round(150 * scale))))
-        self.details_label = ttk.Label(status_content, text='', style='PanelMuted.TLabel',
-                                       justify='left')
-        self.details_label.grid(row=len(details_rows), column=0, columnspan=2,
-                                sticky='w', pady=(int(round(6 * scale)), 0))
-        self._wrap_labels.append((self.details_label, 2 * self._pad + int(round(52 * scale))))
-        self.refresh_button = ttk.Button(status_content, text='刷新状态',
-                                         command=self._on_refresh_clicked, style='Secondary.TButton')
-        self.refresh_button.grid(row=len(details_rows) + 1, column=0, columnspan=2,
-                                 sticky='w', pady=(int(round(8 * scale)), 0))
-
-        advanced_content = make_section('advanced')
-        self.start_gateway_button = ttk.Button(advanced_content, text='启动 Gateway',
-                                               command=self.start_gateway,
-                                               style='Secondary.TButton')
-        self.start_gateway_button.pack(anchor='w')
-        self.observing_button = None
-        if launcher_features(self.backend).get('observing'):
-            self.observing_button = ttk.Button(advanced_content, text='打开观测页',
-                                               command=self.open_observing_page,
-                                               style='Secondary.TButton')
-            self.observing_button.pack(anchor='w', pady=(int(round(8 * scale)), 0))
-        ttk.Separator(advanced_content, orient='horizontal').pack(
-            fill='x', pady=(int(round(12 * scale)), int(round(8 * scale))))
-        self.stop_hint = ttk.Label(
-            advanced_content,
-            text='启动器关闭时会自动停止本启动器启动的 Gateway，也可手动停止；不会停止 SharpCap、相机或底座。底座停止请在控制页操作。',
-            style='PanelMuted.TLabel', justify='left')
-        self.stop_hint.pack(fill='x')
-        self._wrap_labels.append((self.stop_hint, 2 * self._pad + int(round(48 * scale))))
-        self.stop_button = ttk.Button(advanced_content,
-                                      text='停止本启动器启动的 Gateway',
-                                      command=self.stop_gateway, style='Secondary.TButton')
-        self.stop_button.pack(anchor='w', pady=(int(round(6 * scale)), 0))
-
-        log_content = make_section('log')
-        self.log_box = tk.Text(log_content, height=8, bg='#0f141a', fg=text,
-                               insertbackground=text, relief='flat',
-                               font=('Consolas', 9), wrap='word')
-        self.log_box.pack(fill='both', expand=True)
-        self.log_box.configure(state='disabled')
-        log_tools = ttk.Frame(log_content, style='Panel.TFrame')
-        log_tools.pack(fill='x', pady=(int(round(8 * scale)), 0))
-        self.logs_button = ttk.Button(log_tools, text='打开日志目录',
-                                      command=self.open_logs, style='Secondary.TButton')
-        self.logs_button.pack(side='left')
-
-        root.bind('<Configure>', self._on_root_configure, add='+')
-        root.bind_all('<MouseWheel>', self._on_mousewheel, add='+')
-        root.protocol('WM_DELETE_WINDOW', self.on_close)
-
-    def _on_canvas_configure(self, event=None):
-        width = event.width if event is not None else self.canvas.winfo_width()
-        try:
-            self.canvas.itemconfigure(self._folds_window, width=max(1, width))
-        except Exception:
-            pass
-
-    def _on_folds_configure(self, event=None):
-        try:
-            self.canvas.configure(scrollregion=self.canvas.bbox('all'))
-        except Exception:
-            pass
-
-    def _on_mousewheel(self, event):
-        try:
-            delta = event.delta
-            if abs(delta) >= 120:
-                units = -int(delta / 120)
-            else:
-                units = -1 if delta > 0 else 1
-            self.canvas.yview_scroll(units, 'units')
-        except Exception:
-            pass
-
-    def _on_root_configure(self, event=None):
-        if event is not None and event.widget is not self.root:
-            return
-        width = event.width if event is not None else self.root.winfo_width()
-        if width <= 1:
-            width = self._initial_width
-        for label, margin in self._wrap_labels:
-            try:
-                label.configure(wraplength=max(160, int(width - margin)))
-            except Exception:
-                pass
-
-    def _toggle_section(self, name, force=None):
-        content = self.section_contents.get(name)
-        if content is None:
-            return
-        expanded = (not self._section_expanded[name]) if force is None else bool(force)
-        if expanded == self._section_expanded[name]:
-            self._update_section_headers()
-            return
-        try:
-            current_size = (self.root.winfo_width(), self.root.winfo_height())
-        except Exception:
-            current_size = (0, 0)
-        self._section_expanded[name] = expanded
-        if expanded:
-            content.pack(fill='x', pady=(0, int(round(4 * self._scale))))
-        else:
-            content.pack_forget()
-        self._update_section_headers()
-        try:
-            self.root.update_idletasks()
-            if current_size[0] > 100 and current_size[1] > 100:
-                self.root.geometry('%dx%d' % current_size)
-        except Exception:
-            pass
-        self._on_folds_configure()
-
-    def _update_section_headers(self):
-        for name, key in self.SECTION_TITLES.items():
-            button = self.section_headers.get(name)
-            if button is None:
-                continue
-            arrow = '▾' if self._section_expanded.get(name) else '▸'
-            button.configure(text='%s %s' % (arrow, self._t(key)))
-
-    # -- language and pin -------------------------------------------------
+    # -- basic helpers ----------------------------------------------------
     def _t(self, key, **variables):
         return translate(self.language, key, **variables)
 
-    def _on_language_selected(self, event=None):
-        selected = self.language_var.get()
-        for code, name in UI_LANGUAGE_NAMES.items():
-            if name == selected:
-                self.set_language(code, persist=True)
-                return
+    def _language_name(self, code):
+        return UI_LANGUAGE_NAMES.get(code, code)
 
-    def _translate_static(self):
-        def visit(widget):
-            try:
-                current = widget.cget('text')
-            except Exception:
-                current = None
-            if widget not in self._static_originals:
-                if current and has_ui_key(current):
-                    self._static_originals[widget] = current
-            if widget in self._static_originals:
-                try:
-                    widget.configure(text=self._t(self._static_originals[widget]))
-                except Exception:
-                    pass
-            try:
-                children = widget.winfo_children()
-            except Exception:
-                children = []
-            for child in children:
-                visit(child)
-        visit(self.root)
-        try:
-            self.root.title(self._t('{product} 启动器', product=PRODUCT_NAME))
-        except Exception:
-            pass
+    def _mirror_ui_aliases(self):
+        self.primary_button = self.ui.primary_button
+        self.status_label = self.ui.status_label
+        self.note = self.ui.note
+        self.pin_label = self.ui.pin_label
+        self.pin_feedback = self.ui.pin_feedback
+        self.log_box = self.ui.log_box
+        self.allow_lan_toggle = self.ui.allow_lan_switch
+        self.start_stage_label = self.ui.start_stage_label
+        self.qr_canvas = self.ui.qr_canvas
+        self.pair_countdown_label = self.ui.pair_countdown_label
 
+    def _render(self, preserve_scroll=True):
+        if self.closed:
+            return
+        self.ui.render(preserve_scroll=preserve_scroll)
+        self._mirror_ui_aliases()
+
+    def has_observing(self):
+        return bool(launcher_features(self.backend).get('observing'))
+
+    def back_target(self):
+        if self.closed:
+            return None
+        if self.page in ('starting', 'checking'):
+            return None
+        if self.page == 'phone_enabling':
+            return (self._back_targets.get('phone_enabling')
+                    if self.phone_error else None)
+        return self._back_targets.get(self.page)
+
+    def can_open_settings(self):
+        if self.closed:
+            return False
+        if self.page in ('settings', 'checking', 'starting', 'phone_enabling'):
+            return False
+        if self.busy and self.busy_kind in ('start_all', 'lan_enable',
+                                            'lan_disable', 'pair', 'stop'):
+            return False
+        return True
+
+    def masked_code_text(self):
+        if not self.short_code:
+            return self._t('不可用')
+        if self.pin_visible:
+            code = self.short_code
+            return ('%s %s' % (code[:3], code[3:])) if len(code) == 6 else code
+        return '••• •••'
+
+    # -- logging ----------------------------------------------------------
+    def _log_text(self, entry):
+        if entry.get('key') is not None:
+            return self._t(entry['key'], **entry.get('variables', {}))
+        return entry.get('message', '')
+
+    def log(self, message):
+        stamp = time.strftime('%H:%M:%S')
+        self._log_entries.append({'stamp': stamp, 'message': str(message)})
+        if not self.closed:
+            self.ui.append_log_line(stamp, str(message))
+
+    def log_key(self, key, **variables):
+        stamp = time.strftime('%H:%M:%S')
+        entry = {'stamp': stamp, 'key': key, 'variables': variables}
+        self._log_entries.append(entry)
+        if not self.closed:
+            self.ui.append_log_line(stamp, self._log_text(entry))
+
+    # -- language ---------------------------------------------------------
     def set_language(self, code, persist=True, refresh=True):
         code = normalize_ui_language(code)
+        changed = (code != getattr(self, 'language', None))
         self.language = code
         try:
             self.backend.language = code
         except Exception:
             pass
-        if persist:
+        if persist and changed:
             try:
                 save_ui_language(code)
             except Exception as error:
                 self.log_key('保存界面语言失败：{error}', error=type(error).__name__)
         try:
-            self.language_var.set(UI_LANGUAGE_NAMES[code])
+            self.root.title(self._t('{product} 启动器', product=PRODUCT_NAME))
         except Exception:
             pass
-        self._translate_static()
-        self._update_section_headers()
-        if self._pin_feedback_key:
-            try:
-                self.pin_feedback.configure(text=self._t(self._pin_feedback_key))
-            except Exception:
-                pass
-        self.render_pin()
-        self._redraw_log()
-        if refresh and self.snapshot is not None:
-            self._render_probe(self.snapshot, log=False, settle=False)
-            self._apply_view()
-        else:
-            self._apply_view()
+        if refresh and not self.closed:
+            self._render(preserve_scroll=True)
 
-    def render_pin(self):
-        if not getattr(self, 'pin_label', None):
+    def _poll_shared_language(self):
+        self._language_poll_counter += 1
+        if self._language_poll_counter < 15:
             return
-        if not self.short_code:
-            self.pin_label.configure(text=self._t('不可用'))
-        else:
-            self.pin_label.configure(text=self.short_code if self.pin_visible.get() else '••••••')
-        self._update_pin_states()
-
-    def _update_pin_states(self):
-        state = 'normal' if self.short_code else 'disabled'
-        for widget in (getattr(self, 'pin_toggle', None), getattr(self, 'pin_copy', None)):
-            if widget is None:
-                continue
-            try:
-                widget.configure(state=state)
-            except Exception:
-                pass
-
-    def _clear_pin_feedback(self):
-        self._pin_feedback_after = None
-        self._pin_feedback_key = None
-        if not self.closed and getattr(self, 'pin_feedback', None):
-            try:
-                self.pin_feedback.configure(text='')
-            except Exception:
-                pass
-
-    def _show_pin_feedback(self, key):
-        self._pin_feedback_key = key
+        self._language_poll_counter = 0
         try:
-            self.pin_feedback.configure(text=self._t(key))
+            shared = load_ui_language()
         except Exception:
-            pass
+            shared = self.language
+        if shared != self.language:
+            self.set_language(shared, persist=False, refresh=True)
+
+    # -- worker queue -----------------------------------------------------
+    def _run(self, function, callback):
+        def worker():
+            try:
+                result = function()
+            except Exception as error:
+                result = {'ok': False, 'action': 'exception',
+                          'message': self._t('操作失败：{type}',
+                                             type=type(error).__name__)}
+            if not self.closed:
+                self.queue.put((callback, result))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _queue_progress(self, stage):
+        if not self.closed:
+            self.queue.put((self._on_start_progress, stage))
+
+    def _on_start_progress(self, stage):
+        if self.closed or stage not in ('sharpcap', 'bridge', 'gateway',
+                                        'console'):
+            return
+        self.start_stage = stage
+        if self.page == 'starting':
+            self.ui.update_start_stage()
+
+    def _pump(self):
+        while True:
+            try:
+                callback, result = self.queue.get_nowait()
+            except queue.Empty:
+                break
+            if not self.closed:
+                try:
+                    callback(result)
+                except Exception as error:
+                    self.log_key('操作失败：{type}', type=type(error).__name__)
+        if not self.closed:
+            self._poll_shared_language()
+            self._pump_after = self.root.after(100, self._pump)
+
+    # -- snapshot / runtime state ----------------------------------------
+    def _update_snapshot(self, snapshot):
+        previous_pid = ((self.snapshot or {}).get('gateway') or {}).get('pid')
+        self.snapshot = snapshot
+        self.runtime_state = classify_runtime_state(snapshot)
+        gateway = (snapshot or {}).get('gateway') or {}
+        if not gateway.get('health_ok') or not gateway.get('lan_enabled'):
+            if self.paired_confirmed:
+                self.paired_confirmed = False
+                self._paired_gateway_pid = None
+        elif (self.paired_confirmed and self._paired_gateway_pid is not None and
+              gateway.get('pid') != self._paired_gateway_pid):
+            self.paired_confirmed = False
+            self._paired_gateway_pid = None
+        if self.pairing:
+            pair_pid = self.pairing.get('gateway_pid')
+            if (not gateway.get('health_ok') or
+                    not gateway.get('lan_enabled') or
+                    (pair_pid is not None and gateway.get('pid') != pair_pid)):
+                if self.busy_kind not in ('lan_enable',):
+                    self._expire_pairing()
+        if previous_pid is not None and previous_pid != gateway.get('pid'):
+            # A different Gateway invalidates owned state assumptions in UI.
+            self._mirror_ui_aliases()
+
+    def _log_probe_snapshot(self, snapshot):
+        sharpcap = snapshot.get('sharpcap') or {}
+        bridge = snapshot.get('bridge') or {}
+        gateway = snapshot.get('gateway') or {}
+        self.log_key('状态刷新：SharpCap={sharpcap} Bridge={bridge} Gateway={gateway}',
+                     sharpcap='up' if sharpcap.get('running') else 'down',
+                     bridge='ok' if bridge.get('ping_ok') else 'down',
+                     gateway=((gateway.get('build') or 'down')
+                              if gateway.get('health_ok') else 'down'))
+
+    def _enter_root(self, page):
+        self.page = page
+        self._back_targets[page] = None
+        self.error_state = None
+        self.phone_error = None
+        self.pair_error = None
+        self._render()
+
+    def _set_runtime_error(self, state):
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if state == 'credentials_unavailable':
+            err = {'title': self._t('凭证不可用'),
+                   'message': self._t('无法读取现有 token，请检查凭证文件后重新检查。'),
+                   'retry_label': self._t('重新检查'),
+                   'retry_action': 'refresh', 'origin': 'runtime'}
+        elif state == 'port_occupied':
+            err = {'title': self._t('端口被占用'),
+                   'message': self._t('端口 {port} 被其它程序占用；请关闭该程序或改用其它端口。启动器不会结束外部服务。',
+                                      port=getattr(self.backend, 'port', '?')),
+                   'retry_label': self._t('重新检查'),
+                   'retry_action': 'refresh', 'origin': 'runtime'}
+        elif state == 'version_mismatch':
+            err = {'title': self._t('版本不匹配'),
+                   'message': self._t('Gateway build {build} 与本地 {expected} 不一致；请按需更新或由操作者重启旧实例，启动器不会自动结束它。',
+                                      build=gateway.get('build') or '?',
+                                      expected=gateway.get('expected_build') or
+                                      getattr(self.backend, 'expected_build', '?')),
+                   'retry_label': self._t('重新检查'),
+                   'retry_action': 'refresh', 'origin': 'runtime'}
+        else:
+            err = {'title': self._t('服务能力不匹配'),
+                   'message': self._t('运行中的服务能力与当前版本不一致；请由操作者停止不匹配的服务，启动器不会自动结束它。'),
+                   'retry_label': self._t('重新检查'),
+                   'retry_action': 'refresh', 'origin': 'runtime'}
+        err['back_target'] = None
+        self.error_state = err
+        self.page = 'error'
+        self._back_targets['error'] = None
+        self._render()
+
+    def _show_runtime_root(self):
+        state = self.runtime_state
+        if state == 'checking':
+            self._enter_root('checking')
+        elif state == 'ready':
+            self._enter_root('ready')
+        elif state == 'sharpcap_no_bridge':
+            self._enter_root('missing_bridge')
+        elif state == 'gateway_stopped':
+            self._enter_root('gateway_stopped')
+        elif state in ('credentials_unavailable', 'port_occupied',
+                       'version_mismatch', 'capability_mismatch'):
+            self._set_runtime_error(state)
+        else:
+            self._enter_root('idle')
+
+    # -- probe / refresh --------------------------------------------------
+    def refresh(self, clear_failure=False):
+        if self.busy or self.closed:
+            return
+        if clear_failure:
+            self.last_failure = None
+            if self.page == 'error' and (self.error_state or {}).get('origin') == 'runtime':
+                self._probe_from_root = True
+        self._probe_op += 1
+        op = self._probe_op
+        initial = not self._initial_probe_done
+        self._probe_from_root = bool(initial or self.page in self.ROOT_PAGES or
+                                     (self.page == 'error' and
+                                      (self.error_state or {}).get('origin') == 'runtime'))
+        self.busy = True
+        self.busy_kind = 'probe'
+        if initial:
+            self.page = 'checking'
+            self._back_targets['checking'] = None
+            self._render()
+        elif self.page in ('settings', 'diagnostics', 'advanced', 'troubleshooting',
+                           'logs'):
+            self._render(preserve_scroll=True)
+        elif self.page == 'ready':
+            self._render()
+        self._run(self.backend.probe, lambda snap: self._on_probe(snap, op))
+
+    def _on_probe(self, snapshot, op):
+        if self.closed or op != self._probe_op:
+            return
+        if snapshot.get('action') == 'exception':
+            message = snapshot.get('message') or self._t('检查失败')
+            self.log(message)
+            self.busy = False
+            self._initial_probe_done = True
+            if self.page == 'checking':
+                self.show_error(self._t('检查失败'), message,
+                                retry_label=self._t('重新检查'),
+                                retry_action='refresh', back_target='idle',
+                                origin='runtime')
+            else:
+                self._render(preserve_scroll=True)
+            return
+        self._update_snapshot(snapshot)
+        self.busy = False
+        self._initial_probe_done = True
+        self._log_probe_snapshot(snapshot)
+        if self._probe_from_root or self.page in self.ROOT_PAGES:
+            self._probe_from_root = False
+            self._show_runtime_root()
+        else:
+            self._render(preserve_scroll=True)
+
+    # -- navigation -------------------------------------------------------
+    def go_back(self):
+        if self.closed:
+            return
+        target = self.back_target()
+        if target is None:
+            return
+        if target == 'phone_qr':
+            if self.pairing_valid():
+                self.page = 'phone_qr'
+                self._back_targets['phone_qr'] = 'ready'
+                self._render()
+                self._start_pair_countdown()
+                self._schedule_pair_poll()
+            else:
+                self.page = 'phone_expired'
+                self._back_targets['phone_expired'] = 'ready'
+                self._render()
+            return
+        if target in self.ROOT_PAGES:
+            self._cancel_pair_work(clear_paired=False)
+            self.error_state = None
+            self.phone_error = None
+            self.pair_error = None
+        if self.page == 'error':
+            self.error_state = None
+        self.page = target
+        self._render()
+        if target in self.PAIR_PAGES and self.pairing_valid():
+            self._start_pair_countdown()
+            self._schedule_pair_poll()
+        elif target == 'phone_qr' and not self.pairing_valid():
+            self.page = 'phone_expired'
+            self._render()
+
+    def handle_escape(self):
+        if self.closed or self.busy:
+            return
+        if self.page == 'disable_lan':
+            self.cancel_disable_lan()
+        elif self.page == 'phone_permission':
+            self.go_back()
+        elif self.back_target() is not None:
+            self.go_back()
+
+    def go_ready(self):
+        self._cancel_pair_work(clear_paired=False)
+        self.error_state = None
+        self.phone_error = None
+        self.pair_error = None
+        if self.runtime_state == 'ready':
+            self.page = 'ready'
+            self._back_targets['ready'] = None
+        else:
+            self._show_runtime_root()
+            return
+        self._render()
+
+    def finish_paired(self):
+        self.go_ready()
+
+    def go_idle_or_home(self):
+        self._cancel_pair_work(clear_paired=False)
+        self.error_state = None
+        self.phone_error = None
+        self.pair_error = None
+        self.page = 'idle'
+        self._back_targets['idle'] = None
+        self._render()
+
+    def go_ready_from_any(self):
+        self.go_ready()
+
+    def open_settings(self):
+        if not self.can_open_settings():
+            return
+        self._back_targets['settings'] = self.page
+        self.page = 'settings'
+        self._render()
+
+    def show_diagnostics(self):
+        if self.closed or self.busy:
+            return
+        if self.page != 'diagnostics':
+            self._back_targets['diagnostics'] = self.page
+        self.page = 'diagnostics'
+        self._render()
+
+    def show_logs(self):
+        if self.closed:
+            return
+        if self.page != 'logs':
+            self._back_targets['logs'] = self.page
+        self.page = 'logs'
+        self._render()
+
+    def show_advanced(self):
+        if self.closed:
+            return
+        self._back_targets['advanced'] = 'settings'
+        self.page = 'advanced'
+        self._render()
+
+    def show_troubleshooting(self):
+        if self.closed:
+            return
+        self._back_targets['troubleshooting'] = 'settings'
+        self.page = 'troubleshooting'
+        self._render()
+
+    def show_error(self, title, message, retry_label=None, retry_action=None,
+                   back_target=None, origin='action', detail=None):
+        err = {'title': title, 'message': message,
+               'retry_label': retry_label or self._t('重新尝试'),
+               'retry_action': retry_action, 'back_target': back_target,
+               'origin': origin}
+        if detail:
+            err['detail'] = detail
+        self.error_state = err
+        self.page = 'error'
+        self._back_targets['error'] = back_target
+        self._render()
+
+    def retry_from_error(self):
+        if self.busy:
+            return
+        action = (self.error_state or {}).get('retry_action')
+        if action == 'start_all':
+            self.start_all()
+        elif action == 'start_gateway':
+            self.start_gateway()
+        elif action == 'refresh':
+            self.refresh(clear_failure=True)
+        elif action == 'disable_lan':
+            self.confirm_disable_lan()
+        elif action == 'enable_lan':
+            self.confirm_enable_lan()
+        elif action == 'pairing':
+            self.request_pairing(refresh=True)
+        elif action == 'reconnect':
+            self.reconnect_bridge()
+        elif action == 'open_local_console':
+            self.open_local_console()
+        elif action == 'open_observing':
+            self.open_observing_page()
+
+    # -- start / gateway actions -----------------------------------------
+    def _call_start_all(self):
+        try:
+            return self.backend.start_all(progress=self._queue_progress)
+        except TypeError:
+            # Test / third-party backends may expose the older signature.
+            return self.backend.start_all()
+
+    def start_all(self):
+        if self.busy or self.closed:
+            return
+        self._start_op += 1
+        op = self._start_op
+        self.last_failure = None
+        self.error_state = None
+        self.phone_error = None
+        self.pair_error = None
+        self._pending_auto_open = bool(self.auto_open_after_start_all)
+        self.start_stage = 'sharpcap'
+        self.page = 'starting'
+        self._back_targets['starting'] = None
+        self.busy = True
+        self.busy_kind = 'start_all'
+        self.log_key('请求一键启动：SharpCap（/runscript）→ Bridge → Gateway。')
+        self._render()
+        self._run(self._call_start_all,
+                  lambda result: self._on_start_all(result, op))
+
+    def _on_start_all(self, result, op):
+        if self.closed or op != self._start_op:
+            return
+        message = result.get('message') or result.get('action')
+        if message:
+            self.log(message)
+        else:
+            self.log_key('一键启动完成')
+        if result.get('ok'):
+            self.last_failure = None
+            self.start_stage = 'console'
+            if self.page == 'starting':
+                self.ui.update_start_stage()
+            self.busy = True
+            self.busy_kind = 'probe'
+            self._run(self.backend.probe,
+                      lambda snap: self._on_start_probe(snap, op))
+            return
+        self.busy = False
+        self._pending_auto_open = False
+        if failure_is_retryable(result):
+            self.last_failure = {'action': result.get('action') or '',
+                                 'retry_action': 'start_all'}
+        self._handle_action_failure(result, retry_action='start_all',
+                                    origin='startup')
+
+    def _on_start_probe(self, snapshot, op):
+        if self.closed or op != self._start_op:
+            return
+        if snapshot.get('action') == 'exception':
+            self.busy = False
+            self._pending_auto_open = False
+            self.show_error(self._t('检查失败'),
+                            snapshot.get('message') or self._t('检查失败'),
+                            retry_label=self._t('重新尝试'),
+                            retry_action='start_all', back_target='idle',
+                            origin='startup')
+            return
+        self._update_snapshot(snapshot)
+        self.busy = False
+        self._log_probe_snapshot(snapshot)
+        pending_open = self._pending_auto_open
+        self._pending_auto_open = False
+        if self.runtime_state == 'ready':
+            self._enter_root('ready')
+            if pending_open:
+                self._auto_open_console()
+        else:
+            self._show_runtime_root()
+
+    def _auto_open_console(self):
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if not gateway.get('health_ok'):
+            return
+        url = self.backend.page_url()
+        self.log_key('打开控制页：{url}（短码/token 仍在页面内手动输入）',
+                     url=url)
+        try:
+            ok = webbrowser.open(url)
+        except Exception:
+            ok = False
+        if not ok:
+            self.show_error(self._t('无法打开浏览器'),
+                            self._t('无法自动打开浏览器。请手动打开浏览器并访问本机控制台。'),
+                            retry_label=self._t('重试打开'),
+                            retry_action='open_local_console',
+                            back_target='ready', origin='action')
+
+    def _handle_action_failure(self, result, retry_action='start_all',
+                               origin='action'):
+        action = str(result.get('action') or '')
+        message = result.get('message') or ''
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        back = ('idle' if origin == 'startup' and self.runtime_state == 'idle'
+                else (self._action_origin_page or 'ready'))
+        if 'already_running_no_bridge' in action:
+            self.page = 'missing_bridge'
+            self._back_targets['missing_bridge'] = 'idle'
+            self.error_state = None
+            self._render()
+            return
+        if action in ('sharpcap_sharpcap_not_found', 'sharpcap_not_found'):
+            title = self._t('未找到 SharpCap')
+            msg = self._t('请确认 SharpCap 已安装并可以正常打开。')
+            retry = 'start_all'
+            label = self._t('重新尝试')
+        elif 'script_not_found' in action:
+            title = self._t('无法加载控制脚本')
+            msg = message or self._t('未找到 Bridge 启动脚本：{path}',
+                                     path=getattr(self.backend, 'sharpcap_script', ''))
+            retry = 'start_all'
+            label = self._t('重新尝试')
+        elif action.startswith('sharpcap_') and 'spawn_failed' in action:
+            title = self._t('SharpCap 启动失败')
+            msg = self._t('无法启动 SharpCap；请确认程序可正常运行。')
+            retry = 'start_all'
+            label = self._t('重新尝试')
+        elif action.startswith('sharpcap_') and 'exited' in action:
+            title = self._t('SharpCap 已退出')
+            msg = self._t('SharpCap 启动后提前退出；请检查安装或手动打开后再试。')
+            retry = 'start_all'
+            label = self._t('重新尝试')
+        elif action.startswith('sharpcap_') and 'timeout' in action:
+            title = self._t('未能连接 SharpCap')
+            msg = self._t('SharpCap 启动后未在限定时间内建立连接；请检查 SharpCap 窗口是否有提示，然后重试。')
+            retry = 'start_all'
+            label = self._t('重新尝试')
+        elif action == 'gateway_refused' or 'port_occupied' in action:
+            title = self._t('端口被占用')
+            msg = message or self._t('端口 {port} 被其它程序占用；请关闭该程序或改用其它端口。启动器不会结束外部服务。',
+                                     port=getattr(self.backend, 'port', '?'))
+            retry = 'start_all' if origin == 'startup' else 'start_gateway'
+            label = self._t('重新尝试')
+        elif 'version_conflict' in action or 'version_mismatch' in action:
+            title = self._t('版本不匹配')
+            msg = message or self._t('Gateway build {build} 与本地 {expected} 不一致；请按需更新或由操作者重启旧实例，启动器不会自动结束它。',
+                                     build=gateway.get('build') or '?',
+                                     expected=gateway.get('expected_build') or
+                                     getattr(self.backend, 'expected_build', '?'))
+            retry = 'refresh'
+            label = self._t('重新检查')
+        elif 'capability_conflict' in action or 'capability_mismatch' in action:
+            title = self._t('服务能力不匹配')
+            msg = message or self._t('运行中的服务能力与当前版本不一致；请由操作者停止不匹配的服务，启动器不会自动结束它。')
+            retry = 'refresh'
+            label = self._t('重新检查')
+        elif 'token_unavailable' in action:
+            title = self._t('凭证不可用')
+            msg = message or self._t('无法读取现有 token，请检查凭证文件后重新检查。')
+            retry = 'refresh'
+            label = self._t('重新检查')
+        elif 'gateway_' in action:
+            title = self._t('控制服务启动失败')
+            msg = message or self._t('启动 Gateway 失败；请查看运行日志后重试。')
+            retry = retry_action
+            label = self._t('重新尝试')
+        else:
+            title = self._t('启动失败')
+            msg = message or self._t('启动失败，请查看运行日志或点“重试”。')
+            retry = retry_action
+            label = self._t('重新尝试')
+        self.show_error(title, msg, retry_label=label, retry_action=retry,
+                        back_target=back, origin=origin,
+                        detail=message if message else None)
+
+    def start_gateway(self):
+        if self.busy or self.closed:
+            return
+        self._gateway_op += 1
+        op = self._gateway_op
+        self._action_origin_page = self.page
+        self.last_failure = None
+        self.error_state = None
+        self.phone_error = None
+        self.pair_error = None
+        self.busy = True
+        self.busy_kind = 'start_gateway'
+        self.start_stage = 'gateway'
+        if self.page == 'gateway_stopped':
+            self.page = 'starting'
+            self._back_targets['starting'] = None
+            self._render()
+        else:
+            self._render(preserve_scroll=True)
+        self.log_key('请求启动或复用 Gateway。')
+        self._run(self.backend.start_gateway,
+                  lambda result: self._on_gateway_action(result, op))
+
+    def _on_gateway_action(self, result, op):
+        if self.closed or op != self._gateway_op:
+            return
+        message = result.get('message') or result.get('action')
+        if message:
+            self.log(message)
+        if result.get('ok'):
+            self.last_failure = None
+            self.busy = True
+            self.busy_kind = 'probe'
+            origin = self._action_origin_page
+            self._run(self.backend.probe,
+                      lambda snap: self._on_action_probe(snap, origin))
+            return
+        self.busy = False
+        origin = self._action_origin_page
+        self._handle_action_failure(result, retry_action='start_gateway',
+                                    origin='action')
+        if origin not in self.ROOT_PAGES and self.back_target() is None:
+            self._back_targets['error'] = origin
+
+    def _on_action_probe(self, snapshot, origin_page):
+        if self.closed:
+            return
+        if snapshot.get('action') == 'exception':
+            self.busy = False
+            self._render(preserve_scroll=True)
+            return
+        self._update_snapshot(snapshot)
+        self.busy = False
+        self._log_probe_snapshot(snapshot)
+        if origin_page in ('starting', 'gateway_stopped') or self.page == 'starting':
+            self._show_runtime_root()
+        elif self.page in self.ROOT_PAGES:
+            self._show_runtime_root()
+        else:
+            self._render(preserve_scroll=True)
+
+    def reconnect_bridge(self):
+        if self.busy or self.closed:
+            return
+        self._probe_op += 1
+        op = self._probe_op
+        self.busy = True
+        self.busy_kind = 'probe'
+        self.log_key('重新检查连接…')
+        self._render()
+        self._run(self.backend.probe,
+                  lambda snap: self._on_reconnect_probe(snap, op))
+
+    def _on_reconnect_probe(self, snapshot, op):
+        if self.closed or op != self._probe_op:
+            return
+        if snapshot.get('action') == 'exception':
+            self.busy = False
+            self._render()
+            return
+        self._update_snapshot(snapshot)
+        self.busy = False
+        self._log_probe_snapshot(snapshot)
+        if self.runtime_state == 'sharpcap_no_bridge':
+            self.page = 'missing_bridge'
+            self._back_targets['missing_bridge'] = 'idle'
+            self.error_state = None
+            self._render()
+        else:
+            self._show_runtime_root()
+
+    def stop_gateway(self):
+        if self.busy or self.closed:
+            return
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if not gateway.get('owned'):
+            self.log_key('未停止：当前 Gateway 不是本启动器启动的。')
+            return
+        if not self.smoke:
+            try:
+                from tkinter import messagebox
+                if not messagebox.askyesno(
+                        self._t('停止 Gateway'),
+                        self._t('停止本启动器启动的 Gateway (PID {pid})？\n不会结束 SharpCap，也不会改变相机或底座。',
+                                pid=gateway.get('pid') or '?')):
+                    return
+            except Exception:
+                pass
+        self._action_origin_page = self.page
+        self.busy = True
+        self.busy_kind = 'stop'
+        self.log_key('正在停止本启动器启动的 Gateway…')
+        self._render(preserve_scroll=True)
+        self._run(self.backend.stop_owned_gateway,
+                  self._on_stop_result)
+
+    def _on_stop_result(self, result):
+        if self.closed:
+            return
+        message = result.get('message') or result.get('action')
+        if message:
+            self.log(message)
+        if result.get('action') == 'exited' and result.get('log_tail'):
+            self.log_key('Gateway 日志末尾：\n{tail}', tail=result['log_tail'])
+        self.busy = False
+        origin = self._action_origin_page
+        if not result.get('ok'):
+            self.show_error(self._t('Gateway 操作失败'),
+                            message or self._t('操作失败'),
+                            retry_label=self._t('返回'), retry_action=None,
+                            back_target=origin if origin else 'advanced')
+            return
+        self._probe_op += 1
+        op = self._probe_op
+        self.busy = True
+        self.busy_kind = 'probe'
+        self._run(self.backend.probe,
+                  lambda snap: self._on_action_probe(snap, origin))
+
+    def _probe_and_stay(self, op, origin):
+        def callback(snapshot):
+            if self.closed or op != self._probe_op:
+                return
+            if not isinstance(snapshot, dict) or snapshot.get('action') == 'exception':
+                self.busy = False
+                self._render(preserve_scroll=True)
+                return
+            self._update_snapshot(snapshot)
+            self.busy = False
+            self._log_probe_snapshot(snapshot)
+            if origin in ('starting', 'gateway_stopped') or self.page in self.ROOT_PAGES:
+                self._show_runtime_root()
+            else:
+                self._render(preserve_scroll=True)
+        return callback
+
+    # -- LAN enable / disable --------------------------------------------
+    def _gateway_lan_ready(self):
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        return bool(gateway.get('health_ok') and gateway.get('lan_enabled'))
+
+    def on_card_local(self):
+        if self.busy or self.closed:
+            return
+        self.open_local_page('ready')
+
+    def open_local_page(self, back='ready'):
+        self.page = 'local'
+        self._back_targets['local'] = back
+        self.pin_feedback_key = None
+        self._render()
+
+    def open_local_from_settings(self):
+        if self.busy or self.closed:
+            return
+        self.open_local_page('settings')
+
+    def open_local_from_desktop(self):
+        if self.busy or self.closed:
+            return
+        self.open_local_page('desktop')
+
+    def on_card_phone(self):
+        if self.busy or self.closed:
+            return
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if gateway.get('health_ok') and gateway.get('lan_enabled'):
+            self._enter_phone_qr()
+        else:
+            self.page = 'phone_permission'
+            self._back_targets['phone_permission'] = 'ready'
+            self._render()
+
+    def _enter_phone_qr(self):
+        if self.pairing_valid():
+            self.pair_error = None
+            self.page = 'phone_qr'
+            self._back_targets['phone_qr'] = 'ready'
+            self._render()
+            self._start_pair_countdown()
+            self._schedule_pair_poll()
+        else:
+            self.request_pairing(refresh=True)
+
+    def settings_lan_action(self):
+        if self.busy or self.closed:
+            return
+        if self.runtime_state != 'ready':
+            return
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if gateway.get('lan_enabled'):
+            self.ask_disable_lan()
+        else:
+            self.page = 'phone_permission'
+            self._back_targets['phone_permission'] = 'settings'
+            self._render()
+
+    def confirm_enable_lan(self):
+        if self.busy or self.closed:
+            return
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if not gateway.get('health_ok'):
+            self.phone_error = {
+                'title': self._t('无法开启手机连接'),
+                'message': self._t('控制服务未运行，无法启用局域网访问。请先重新检查连接。')}
+            self.page = 'phone_enabling'
+            self._back_targets['phone_enabling'] = self._back_targets.get(
+                'phone_permission') or 'ready'
+            self._render()
+            return
+        self._lan_op += 1
+        op = self._lan_op
+        self.phone_error = None
+        self.error_state = None
+        self._back_targets['phone_enabling'] = self._back_targets.get(
+            'phone_permission') or 'ready'
+        self.page = 'phone_enabling'
+        self.busy = True
+        self.busy_kind = 'lan_enable'
+        self.log_key('正在应用局域网访问设置…')
+        self._render()
+        self._run(self._enable_lan_task,
+                  lambda result: self._on_enable_lan_result(result, op))
+
+    def _enable_lan_task(self):
+        result = self.backend.set_allow_lan(True)
+        if not result or not result.get('ok'):
+            return result or {'ok': False, 'action': 'lan_enable_failed',
+                              'message': self._t('无法启用局域网访问，请查看运行日志。')}
+        probe = self.backend.probe()
+        gateway = (probe or {}).get('gateway') or {}
+        if not (gateway.get('health_ok') and gateway.get('lan_enabled')):
+            return {'ok': False, 'action': 'lan_not_effective',
+                    'message': self._t('无法启用局域网访问，请查看运行日志后重试。'),
+                    'probe': probe}
+        return {'ok': True, 'action': result.get('action') or 'updated',
+                'message': result.get('message') or self._t('已开启手机访问。'),
+                'probe': probe}
+
+    def _on_enable_lan_result(self, result, op):
+        if self.closed or op != self._lan_op:
+            return
+        message = result.get('message') or result.get('action')
+        if message:
+            self.log(message)
+        probe = result.get('probe')
+        if probe:
+            self._update_snapshot(probe)
+        self.busy = False
+        if not result.get('ok'):
+            self.phone_error = {
+                'title': self._t('无法开启手机连接'),
+                'message': message or self._t('无法启用局域网访问，请查看运行日志。')}
+            self.page = 'phone_enabling'
+            self._render()
+            return
+        self.phone_error = None
+        self.paired_confirmed = False
+        self._paired_gateway_pid = None
+        self.request_pairing(refresh=True)
+
+    def ask_disable_lan(self):
+        if self.busy or self.closed:
+            return
+        self.page = 'disable_lan'
+        self._back_targets['disable_lan'] = 'ready'
+        self._render()
+
+    def cancel_disable_lan(self):
+        if self.busy or self.closed:
+            return
+        self.page = 'ready' if self.runtime_state == 'ready' else 'idle'
+        self._back_targets[self.page] = None
+        self._render()
+
+    def confirm_disable_lan(self):
+        if self.busy or self.closed:
+            return
+        self._lan_op += 1
+        op = self._lan_op
+        self.error_state = None
+        self.page = 'disable_lan'
+        self._back_targets['disable_lan'] = 'ready'
+        self.busy = True
+        self.busy_kind = 'lan_disable'
+        self.log_key('正在关闭手机访问…')
+        self._render()
+        self._run(self._disable_lan_task,
+                  lambda result: self._on_disable_lan_result(result, op))
+
+    def _disable_lan_task(self):
+        result = self.backend.set_allow_lan(False)
+        probe = self.backend.probe()
+        if not result or not result.get('ok'):
+            return {'ok': False, 'action': (result or {}).get('action') or 'lan_disable_failed',
+                    'message': (result or {}).get('message') or self._t('无法关闭手机访问，请查看运行日志后重试。'),
+                    'probe': probe}
+        gateway = (probe or {}).get('gateway') or {}
+        if not (gateway.get('health_ok') and not gateway.get('lan_enabled')):
+            return {'ok': False, 'action': 'lan_disable_not_effective',
+                    'message': self._t('无法关闭手机访问，请查看运行日志后重试。'),
+                    'probe': probe}
+        return {'ok': True, 'action': result.get('action') or 'updated',
+                'message': result.get('message') or self._t('已关闭手机访问。'),
+                'probe': probe}
+
+    def _on_disable_lan_result(self, result, op):
+        if self.closed or op != self._lan_op:
+            return
+        message = result.get('message') or result.get('action')
+        if message:
+            self.log(message)
+        probe = result.get('probe')
+        if probe:
+            self._update_snapshot(probe)
+        self.busy = False
+        if result.get('ok'):
+            self._cancel_pair_work(clear_paired=True)
+            self.error_state = None
+            self.phone_error = None
+            if self.runtime_state == 'ready':
+                self.page = 'ready'
+                self._back_targets['ready'] = None
+            else:
+                self._show_runtime_root()
+                return
+            self._render()
+            return
+        self.show_error(self._t('无法关闭手机访问'),
+                        message or self._t('无法关闭手机访问，请查看运行日志后重试。'),
+                        retry_label=self._t('重新尝试'),
+                        retry_action='disable_lan', back_target='ready',
+                        origin='action')
+
+    # -- pairing ----------------------------------------------------------
+    def pairing_valid(self):
+        pairing = self.pairing
+        if not pairing or not pairing.get('url'):
+            return False
+        return pairing.get('deadline', 0) > time.monotonic()
+
+    def pairing_remaining(self):
+        pairing = self.pairing
+        if not pairing:
+            return 0
+        return max(0.0, pairing.get('deadline', 0) - time.monotonic())
+
+    def _cancel_countdown(self):
+        if self._pair_tick_after is not None:
+            try:
+                self.root.after_cancel(self._pair_tick_after)
+            except Exception:
+                pass
+            self._pair_tick_after = None
+
+    def _cancel_pair_poll(self):
+        if self._pair_poll_after is not None:
+            try:
+                self.root.after_cancel(self._pair_poll_after)
+            except Exception:
+                pass
+            self._pair_poll_after = None
+        self._pair_poll_inflight = False
+
+    def _cancel_pair_timers(self):
+        self._cancel_countdown()
+        self._cancel_pair_poll()
+
+    def _cancel_pair_work(self, clear_paired=False):
+        self._cancel_pair_timers()
+        self._pair_generation += 1
+        self.pairing = None
+        self.pair_error = None
+        self._pair_poll_failures = 0
+        if clear_paired:
+            self.paired_confirmed = False
+            self._paired_gateway_pid = None
+        if self.busy and self.busy_kind == 'pair':
+            self.busy = False
+
+    def request_pairing(self, refresh=False):
+        if self.busy or self.closed:
+            return
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if not gateway.get('health_ok'):
+            self.show_error(self._t('无法生成配对二维码'),
+                            self._t('Gateway 未运行；请先启动 Gateway。'),
+                            retry_label=self._t('返回'), retry_action=None,
+                            back_target='ready', origin='action')
+            return
+        if not gateway.get('lan_enabled'):
+            self.page = 'phone_permission'
+            self._back_targets['phone_permission'] = 'ready'
+            self._render()
+            return
+        self._cancel_pair_timers()
+        self._pair_generation += 1
+        gen = self._pair_generation
+        self.pairing = None
+        self.pair_error = None
+        self._pair_poll_failures = 0
+        self.page = 'phone_qr'
+        self._back_targets['phone_qr'] = 'ready'
+        self.busy = True
+        self.busy_kind = 'pair'
+        self.log_key('正在生成配对二维码…')
+        self._render(preserve_scroll=False)
+        self._run(self.backend.create_pairing_link,
+                  lambda result: self._on_pairing_link(result, gen))
+
+    refresh_pairing_qr = request_pairing
+
+    def _on_pairing_link(self, result, gen):
+        if self.closed or gen != self._pair_generation:
+            return
+        if not result or not result.get('ok'):
+            self.busy = False
+            message = (result or {}).get('message') or self._t(
+                '无法生成配对二维码；请确认 Gateway 已允许局域网连接，并查看运行日志。')
+            self.log(message)
+            self.pair_error = {'message': message}
+            self.pairing = None
+            self.page = 'phone_qr'
+            self._back_targets['phone_qr'] = 'ready'
+            self._render()
+            return
+        url = result.get('url')
+        if not url:
+            self.busy = False
+            message = self._t('无法生成配对二维码；请确认 Gateway 已允许局域网连接，并查看运行日志。')
+            self.log(message)
+            self.pair_error = {'message': message}
+            self._render()
+            return
+        try:
+            expires_in = max(1, int(result.get('expires_in') or 600))
+        except (TypeError, ValueError):
+            expires_in = 600
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        self.pairing = {
+            'url': url,
+            'expires_in': expires_in,
+            'deadline': time.monotonic() + expires_in,
+            'flow_id': result.get('flow_id'),
+            'generation': gen,
+            'gateway_pid': gateway.get('pid'),
+        }
+        self.busy = False
+        self.pair_error = None
+        self.log_key('已生成一次性配对二维码（{minutes} 分钟内有效）；长期 token 未放入二维码。',
+                     minutes=max(1, int(round(expires_in / 60.0))))
+        self._render(preserve_scroll=False)
+        self._start_pair_countdown()
+        self._schedule_pair_poll()
+
+    def _start_pair_countdown(self):
+        self._cancel_countdown()
+        if self.closed or not self.pairing:
+            return
+        self._pair_tick_after = self.root.after(200, self._pair_tick)
+
+    def _pair_tick(self):
+        self._pair_tick_after = None
+        if self.closed or not self.pairing:
+            return
+        remaining = self.pairing_remaining()
+        if remaining <= 0:
+            self._expire_pairing()
+            return
+        if self.page in self.PAIR_PAGES or self.page == 'phone_qr':
+            self.ui.update_countdown(remaining)
+        self._pair_tick_after = self.root.after(250, self._pair_tick)
+
+    def _expire_pairing(self):
+        self._cancel_pair_timers()
+        self.pairing = None
+        self.pair_error = None
+        self._pair_poll_failures = 0
+        if self.closed:
+            return
+        if self.page in ('phone_qr', 'phone_help'):
+            self.page = 'phone_expired'
+            self._back_targets['phone_expired'] = 'ready'
+            self._render()
+
+    def _schedule_pair_poll(self, delay=900):
+        if self.closed or self._pair_poll_after is not None:
+            return
+        pairing = self.pairing
+        if not pairing or not pairing.get('flow_id'):
+            return
+        if self.page not in self.PAIR_PAGES:
+            return
+        self._pair_poll_after = self.root.after(delay, self._pair_poll_tick)
+
+    def _pair_poll_tick(self):
+        self._pair_poll_after = None
+        if self.closed or not self.pairing or not self.pairing_valid():
+            if self.pairing and not self.pairing_valid():
+                self._expire_pairing()
+            return
+        if self.page not in self.PAIR_PAGES:
+            return
+        if self._pair_poll_inflight:
+            self._schedule_pair_poll(250)
+            return
+        pairing = self.pairing
+        flow_id = pairing.get('flow_id')
+        if not flow_id:
+            return
+        gen = pairing.get('generation')
+        self._pair_poll_inflight = True
+        self._pair_poll_failures = 0
+        self._run(lambda: self.backend.pairing_status(flow_id),
+                  lambda result: self._on_pair_status(result, flow_id, gen))
+
+    def _on_pair_status(self, result, flow_id, gen):
+        self._pair_poll_inflight = False
+        if self.closed:
+            return
+        pairing = self.pairing
+        if (not pairing or pairing.get('generation') != gen or
+                pairing.get('flow_id') != flow_id):
+            return
+        if self.page not in self.PAIR_PAGES:
+            return
+        if not self.pairing_valid():
+            self._expire_pairing()
+            return
+        if isinstance(result, dict) and result.get('ok') and result.get('state') == 'redeemed':
+            self._cancel_pair_timers()
+            gateway = (self.snapshot or {}).get('gateway') or {}
+            self.paired_confirmed = True
+            self._paired_gateway_pid = gateway.get('pid') or pairing.get('gateway_pid')
+            self.pairing = None
+            self.pair_error = None
+            self.page = 'phone_paired'
+            self._back_targets['phone_paired'] = None
+            self.log_key('手机配对成功（已由控制服务确认）。')
+            self._render()
+            return
+        if isinstance(result, dict) and result.get('ok') and result.get('state') == 'pending':
+            self._schedule_pair_poll(900)
+            return
+        error = (result or {}).get('error') if isinstance(result, dict) else 'pairing_status_failed'
+        if error in ('pairing_unknown', 'HTTP 404', 'invalid_flow_id',
+                     'token_unavailable', 'lan_disabled'):
+            self.log_key('配对请求已失效，请刷新二维码。')
+            self._expire_pairing()
+            return
+        self._pair_poll_failures += 1
+        if self._pair_poll_failures >= 3:
+            self.log_key('无法确认配对状态，请刷新二维码。')
+            self._expire_pairing()
+        else:
+            self._schedule_pair_poll(900)
+
+    def show_phone_help(self):
+        if self.busy or self.closed:
+            return
+        self.page = 'phone_help'
+        self._back_targets['phone_help'] = 'phone_qr'
+        self._render()
+        self._schedule_pair_poll()
+
+    def return_to_qr(self):
+        if self.busy or self.closed:
+            return
+        if self.pairing_valid():
+            self.page = 'phone_qr'
+            self._back_targets['phone_qr'] = 'ready'
+            self._render()
+            self._start_pair_countdown()
+            self._schedule_pair_poll()
+        else:
+            self.page = 'phone_expired'
+            self._back_targets['phone_expired'] = 'ready'
+            self._render()
+
+    def use_local_instead(self):
+        if self.busy or self.closed:
+            return
+        self.open_local_page('ready')
+
+    # -- local code / browser --------------------------------------------
+    def toggle_pin(self):
+        if not self.short_code:
+            return
+        self.pin_visible = not self.pin_visible
+        self._render(preserve_scroll=False)
+
+    def copy_short_code(self):
+        if not self.short_code:
+            self.log_key('页面短码不可用（token 未读取）。')
+            return
+        try:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(self.short_code)
+            self.pin_feedback_key = '已复制'
+            self.log_key('已复制')
+            if self.pin_feedback is not None:
+                try:
+                    self.pin_feedback.configure(text=self._t('已复制'))
+                except Exception:
+                    pass
+            self._clear_pin_feedback_schedule()
+        except Exception:
+            self.log_key('复制页面短码失败。')
+
+    def _clear_pin_feedback_schedule(self):
         if self._pin_feedback_after is not None:
             try:
                 self.root.after_cancel(self._pin_feedback_after)
@@ -1384,558 +2356,72 @@ class LauncherApp(object):
         except Exception:
             self._pin_feedback_after = None
 
-    def copy_short_code(self):
-        if not self.short_code:
-            self.log_key('页面短码不可用（token 未读取）。')
-            return
-        try:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(self.short_code)
-            self._show_pin_feedback('已复制')
-            self.log_key('已复制')
-        except Exception:
-            self.log_key('复制页面短码失败。')
-
-    # -- log --------------------------------------------------------------
-    def _log_text(self, entry):
-        if entry.get('key') is not None:
-            return self._t(entry['key'], **entry.get('variables', {}))
-        return entry.get('message', '')
-
-    def _insert_log_line(self, stamp, text):
-        self.log_box.configure(state='normal')
-        self.log_box.insert('end', '[%s] %s\n' % (stamp, text))
-        self.log_box.see('end')
-        self.log_box.configure(state='disabled')
-
-    def _redraw_log(self):
-        if not getattr(self, 'log_box', None):
-            return
-        self.log_box.configure(state='normal')
-        self.log_box.delete('1.0', 'end')
-        for entry in self._log_entries:
-            self.log_box.insert('end', '[%s] %s\n' % (
-                entry.get('stamp', ''), self._log_text(entry)))
-        self.log_box.see('end')
-        self.log_box.configure(state='disabled')
-
-    def log(self, message):
-        stamp = time.strftime('%H:%M:%S')
-        self._log_entries.append({'stamp': stamp, 'message': message})
-        self._insert_log_line(stamp, message)
-
-    def log_key(self, key, **variables):
-        stamp = time.strftime('%H:%M:%S')
-        entry = {'stamp': stamp, 'key': key, 'variables': variables}
-        self._log_entries.append(entry)
-        self._insert_log_line(stamp, self._log_text(entry))
-
-    # -- state rendering --------------------------------------------------
-    TONE_COLORS = {'ok': '#74d68b', 'warn': '#f0b45a', 'error': '#ef7b7b',
-                   'muted': '#95a3b4', 'busy': '#93c5fd'}
-
-    def _apply_view(self):
-        view = derive_launcher_view(self.snapshot, busy=self.busy,
-                                    busy_kind=self.busy_kind,
-                                    last_failure=self.last_failure)
-        self._view = view
-        status_key = view.get('status_key') or '正在检查…'
-        tone = view.get('status_tone') or 'muted'
-        try:
-            self.status_label.configure(
-                text='● ' + self._t(status_key),
-                foreground=self.TONE_COLORS.get(tone, '#e7edf4'))
-        except Exception:
-            pass
-        try:
-            self.primary_button.configure(text=self._t(view.get('button_key') or '检查中…'))
-        except Exception:
-            pass
-        note = ''
-        key = view.get('note_key')
-        if key:
-            variables = dict(view.get('note_vars') or {})
-            if '{path}' in key:
-                variables.setdefault('path', str(getattr(self.backend, 'sharpcap_script', '')))
-            if '{port}' in key:
-                variables.setdefault('port', getattr(self.backend, 'port', '?'))
-            note = self._t(key, **variables)
-        try:
-            self.note.configure(text=note)
-        except Exception:
-            pass
-        if view.get('abnormal') and not self.busy and not self._auto_expanded_abnormal:
-            self._auto_expanded_abnormal = True
-            if not self._section_expanded.get('status'):
-                self._toggle_section('status', force=True)
-        self._update_control_states()
-
-    def _update_control_states(self):
-        busy = self.busy
-        try:
-            self.primary_button.configure(
-                state='normal' if (self._view.get('enabled') and not busy) else 'disabled')
-        except Exception:
-            pass
-        snapshot = self.snapshot or {}
-        gateway = snapshot.get('gateway') or {}
-        if getattr(self, 'refresh_button', None) is not None:
-            self.refresh_button.configure(state='disabled' if busy else 'normal')
-        if getattr(self, 'start_gateway_button', None) is not None:
-            can_start = (not busy and bool(snapshot.get('token_available')) and
-                         not gateway.get('occupied_by_other') and
-                         not gateway.get('health_ok'))
-            self.start_gateway_button.configure(state='normal' if can_start else 'disabled')
-        if getattr(self, 'allow_lan_toggle', None) is not None:
-            self.allow_lan_toggle.configure(state='disabled' if busy else 'normal')
-        if getattr(self, 'pair_button', None) is not None:
-            self.pair_button.configure(
-                state='normal' if (not busy and gateway.get('health_ok') and
-                                   gateway.get('lan_enabled')) else 'disabled')
-        if getattr(self, 'observing_button', None) is not None:
-            self.observing_button.configure(
-                state='normal' if (not busy and gateway.get('health_ok')) else 'disabled')
-        if getattr(self, 'stop_button', None) is not None:
-            self.stop_button.configure(
-                state='normal' if (not busy and gateway.get('owned')) else 'disabled')
-        if getattr(self, 'logs_button', None) is not None:
-            self.logs_button.configure(state='normal')
-        self._update_pin_states()
-
-    def set_busy(self, busy, message='', kind=None):
-        self.busy = bool(busy)
-        if busy and kind:
-            self.busy_kind = kind
-        self._apply_view()
-
-    def _run(self, function, callback):
-        def worker():
+    def _clear_pin_feedback(self):
+        self._pin_feedback_after = None
+        self.pin_feedback_key = None
+        if not self.closed and self.pin_feedback is not None:
             try:
-                result = function()
-            except Exception as error:
-                result = {'ok': False, 'action': 'exception',
-                          'message': self._t('操作失败：{type}', type=type(error).__name__)}
-            if not self.closed:
-                self.queue.put((callback, result))
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _pump(self):
-        while True:
-            try:
-                callback, result = self.queue.get_nowait()
-            except queue.Empty:
-                break
-            if not self.closed:
-                callback(result)
-        if not self.closed:
-            self._language_poll_counter += 1
-            if self._language_poll_counter >= 15:
-                self._language_poll_counter = 0
-                try:
-                    shared = load_ui_language()
-                except Exception:
-                    shared = self.language
-                if shared != self.language:
-                    self.set_language(shared, persist=False)
-            self._pump_after = self.root.after(100, self._pump)
-
-    def _on_refresh_clicked(self):
-        self.refresh(clear_failure=True)
-
-    def refresh(self, clear_failure=False):
-        if self.busy:
-            return
-        if clear_failure:
-            self.last_failure = None
-        self.set_busy(True, '正在检查 SharpCap、Bridge 和 Gateway…', kind='probe')
-        self._run(self.backend.probe, self._on_probe)
-
-    def _on_probe(self, snapshot):
-        if snapshot.get('action') == 'exception':
-            message = snapshot.get('message', self._t('检查失败'))
-            self.log(message)
-            self.last_failure = {'action': 'exception', 'retry_action': 'refresh'}
-            self.snapshot = None
-            self.set_busy(False)
-            return
-        self.snapshot = snapshot
-        self._render_probe(snapshot)
-
-    def _render_probe(self, snapshot, log=True, settle=True):
-        sharpcap = snapshot.get('sharpcap') or {}
-        bridge = snapshot.get('bridge') or {}
-        gateway = snapshot.get('gateway') or {}
-        if sharpcap.get('running'):
-            pids = ', '.join(str(p['pid']) for p in sharpcap.get('processes') or [])
-            self.status_labels['sharpcap'].configure(
-                text=self._t('运行中（PID {pids}）', pids=pids), foreground='#74d68b')
-        else:
-            self.status_labels['sharpcap'].configure(
-                text=self._t('未检测到 SharpCap 进程'), foreground='#f0b45a')
-        if bridge.get('ping_ok'):
-            text = self._t('在线 · ping 正常（protocol {protocol}）',
-                           protocol=bridge.get('protocol') or '?')
-            color = '#74d68b'
-        elif bridge.get('reachable'):
-            text = self._t('端口已监听，但 ping 失败（{error}）',
-                           error=bridge.get('error') or 'unknown')
-            color = '#f0b45a'
-        else:
-            text = self._t('未连接（{error}）',
-                           error=bridge.get('error') or self._t('端口未监听'))
-            color = '#ef7b7b'
-        self.status_labels['bridge'].configure(text=text, foreground=color)
-
-        if gateway.get('health_ok'):
-            text = self._t('运行中 · PID {pid} · build {build}',
-                           pid=gateway.get('pid') or '?', build=gateway.get('build') or '?')
-            if not gateway.get('build_matches'):
-                text += self._t(' · 版本不匹配（期望 {expected}）',
-                                expected=gateway.get('expected_build') or '?')
-            if gateway.get('owned'):
-                text += self._t(' · 由本启动器启动')
-            color = '#74d68b' if gateway.get('build_matches') else '#f0b45a'
-        elif gateway.get('occupied_by_other'):
-            text = self._t('端口 {port} 被其它程序占用', port=self.backend.port)
-            color = '#ef7b7b'
-        else:
-            text = self._t('未运行')
-            color = '#95a3b4'
-        if gateway.get('health_ok') and gateway.get('lan_enabled'):
-            text += self._t(' · 局域网已开启')
-        self.status_labels['gateway'].configure(text=text, foreground=color)
-        if getattr(self, 'allow_lan_var', None) is not None:
-            if gateway.get('health_ok'):
-                self.allow_lan_var.set(bool(gateway.get('lan_enabled')))
-            else:
-                self.allow_lan_var.set(bool(getattr(self.backend, 'allow_lan', False)))
-        try:
-            expected = gateway.get('expected_build') or getattr(self.backend, 'expected_build', '?') or '?'
-            current = gateway.get('build') or '—'
-            self.details_label.configure(text=self._t(
-                '版本：Gateway 期望 {expected} · 当前 {build}\n路径：{root}\nSharpCap 脚本：{script}',
-                expected=expected, build=current,
-                root=str(getattr(self.backend, 'root', '')),
-                script=str(getattr(self.backend, 'sharpcap_script', ''))))
-        except Exception:
-            pass
-        if log:
-            self.log_key('状态刷新：SharpCap={sharpcap} Bridge={bridge} Gateway={gateway}',
-                         sharpcap='up' if sharpcap.get('running') else 'down',
-                         bridge='ok' if bridge.get('ping_ok') else 'down',
-                         gateway=(gateway.get('build') or 'down') if gateway.get('health_ok') else 'down')
-        if settle:
-            self.set_busy(False)
-
-    def _on_primary(self):
-        action = (self._view or {}).get('action')
-        if action == 'start_all':
-            self.start_all()
-        elif action == 'start_gateway':
-            self.start_gateway()
-        elif action == 'open_page':
-            self.open_page()
-        elif action == 'show_guidance':
-            self._toggle_section('status', force=True)
-        elif action == 'refresh':
-            self.refresh(clear_failure=True)
-
-    def start_all(self):
-        if self.busy:
-            return
-        self.last_failure = None
-        self._pending_auto_open = True
-        self.set_busy(True, '正在启动 SharpCap、加载 Bridge 并启动 Gateway…', kind='start_all')
-        self.log_key('请求一键启动：SharpCap（/runscript）→ Bridge → Gateway。')
-        self._run(self.backend.start_all, self._on_start_all)
-
-    def _on_start_all(self, result):
-        message = result.get('message') or result.get('action')
-        if message:
-            self.log(message)
-        else:
-            self.log_key('一键启动完成')
-        if result.get('ok'):
-            self.last_failure = None
-            self.set_busy(False, result.get('message', ''))
-            self.refresh()
-            if self._pending_auto_open:
-                self._pending_auto_open = False
-                url = self.backend.page_url()
-                self.log_key('打开控制页：{url}（短码/token 仍在页面内手动输入）', url=url)
-                webbrowser.open(url)
-            return
-        if not self.smoke:
-            from tkinter import messagebox
-            messagebox.showwarning(self._t('一键启动未完成'),
-                                   result.get('message', self._t('一键启动失败')))
-        self._pending_auto_open = False
-        if failure_is_retryable(result):
-            self.last_failure = {'action': result.get('action') or '',
-                                 'retry_action': 'start_all'}
-        else:
-            self.last_failure = None
-        self.set_busy(False, result.get('message', ''))
-        self.refresh()
-
-    def start_gateway(self):
-        if self.busy:
-            return
-        self.last_failure = None
-        self.set_busy(True, '正在启动/复用 Gateway…', kind='start_gateway')
-        self.log_key('请求启动或复用 Gateway。')
-        self._run(self.backend.start_gateway,
-                  lambda result: self._on_action(result, retry_action='start_gateway'))
-
-    def stop_gateway(self):
-        if self.busy:
-            return
-        gateway = (self.snapshot or {}).get('gateway') or {}
-        if not gateway.get('owned'):
-            self.log_key('未停止：当前 Gateway 不是本启动器启动的。')
-            return
-        if not self.smoke:
-            from tkinter import messagebox
-            if not messagebox.askyesno(
-                    self._t('停止 Gateway'),
-                    self._t('停止本启动器启动的 Gateway (PID {pid})？\n不会结束 SharpCap，也不会改变相机或底座。',
-                            pid=gateway.get('pid') or '?')):
-                return
-        self.set_busy(True, '正在停止本启动器启动的 Gateway…', kind='stop')
-        self._run(self.backend.stop_owned_gateway,
-                  lambda result: self._on_action(result, retry_action=None))
-
-    def _on_action(self, result, retry_action=None):
-        message = result.get('message') or result.get('action')
-        if message:
-            self.log(message)
-        else:
-            self.log_key('操作完成')
-        if result.get('action') == 'exited' and result.get('log_tail'):
-            self.log_key('Gateway 日志末尾：\n{tail}', tail=result['log_tail'])
-        if (not self.smoke and result.get('action') in
-                ('spawn_failed', 'exited', 'identity_mismatch')):
-            from tkinter import messagebox
-            messagebox.showerror(self._t('Gateway 操作失败'),
-                                 result.get('message', self._t('操作失败')))
-        if result.get('ok'):
-            self.last_failure = None
-        elif retry_action and failure_is_retryable(result):
-            self.last_failure = {'action': result.get('action') or '',
-                                 'retry_action': retry_action}
-        self.set_busy(False, result.get('message', ''))
-        self.refresh()
-
-    def _on_lan_toggled(self):
-        if self.busy:
-            self.allow_lan_var.set(bool(getattr(self.backend, 'allow_lan', False)))
-            return
-        desired = bool(self.allow_lan_var.get())
-        self.set_busy(True, '正在应用局域网访问设置…', kind='lan')
-        self.log_key('正在应用局域网访问设置…')
-        self._run(lambda: self.backend.set_allow_lan(desired), self._on_lan_result)
-
-    def _on_lan_result(self, result):
-        message = result.get('message') or result.get('action')
-        if message:
-            self.log(message)
-        if not result.get('ok') and not self.smoke:
-            from tkinter import messagebox
-            messagebox.showwarning(self._t('局域网访问设置'),
-                                   message or self._t('操作失败'))
-        self.set_busy(False, result.get('message', ''))
-        self.refresh()
-
-    def show_pairing_qr(self):
-        if self.busy:
-            return
-        gateway = (self.snapshot or {}).get('gateway') or {}
-        if not gateway.get('health_ok'):
-            if not self.smoke:
-                from tkinter import messagebox
-                messagebox.showwarning(self._t('配对二维码'),
-                                       self._t('Gateway 未运行；请先启动 Gateway。'))
-            return
-        if not gateway.get('lan_enabled'):
-            if not self.smoke:
-                from tkinter import messagebox
-                messagebox.showwarning(self._t('配对二维码'),
-                                       self._t('请先开启“允许同一局域网设备连接”，再显示配对二维码。'))
-            return
-        self.set_busy(True, '正在生成配对二维码…', kind='pair')
-        self.log_key('正在生成配对二维码…')
-        self._run(self.backend.create_pairing_link, self._on_pairing_link)
-
-    def refresh_pairing_qr(self):
-        if self.busy:
-            return
-        self.set_busy(True, '正在生成配对二维码…', kind='pair')
-        self.log_key('正在生成配对二维码…')
-        self._run(self.backend.create_pairing_link, self._on_pairing_link)
-
-    def _on_pairing_link(self, result):
-        message = result.get('message') or result.get('action')
-        if message and not result.get('ok'):
-            self.log(message)
-        self.set_busy(False, result.get('message', ''))
-        if not result.get('ok'):
-            if not self.smoke:
-                from tkinter import messagebox
-                messagebox.showwarning(self._t('配对二维码'),
-                                       result.get('message') or self._t('操作失败'))
-            return
-        try:
-            expires_in = max(1, int(result.get('expires_in') or 600))
-        except (TypeError, ValueError):
-            expires_in = 600
-        self.log_key('已生成一次性配对二维码（{minutes} 分钟内有效）；长期 token 未放入二维码。',
-                     minutes=max(1, int(round(expires_in / 60.0))))
-        self._open_pairing_dialog(result.get('url'), expires_in)
-
-    def _cancel_pair_timer(self):
-        handle = getattr(self, '_pair_expiry_after', None)
-        if handle:
-            try:
-                self.root.after_cancel(handle)
-            except Exception:
-                pass
-        self._pair_expiry_after = None
-
-    def _close_pairing_dialog(self):
-        self._cancel_pair_timer()
-        win = getattr(self, 'pairing_window', None)
-        self.pairing_window = None
-        self._pair_canvas = None
-        self._pair_expiry_label = None
-        if win is not None:
-            try:
-                win.destroy()
+                self.pin_feedback.configure(text='')
             except Exception:
                 pass
 
-    def _mark_pairing_expired(self):
-        self._pair_expiry_after = None
-        if getattr(self, 'pairing_window', None) is None:
+    def open_local_console(self):
+        if self.busy or self.pin_opening or self.closed:
             return
-        try:
-            if not self.pairing_window.winfo_exists():
-                return
-            if self._pair_canvas is not None:
-                self._pair_canvas.delete('all')
-                size = self._pair_qr_size or 240
-                self._pair_canvas.create_text(
-                    size / 2.0, size / 2.0, text=self._t('已过期'),
-                    fill='#11161d', font=('Microsoft YaHei UI', 14, 'bold'))
-            if self._pair_expiry_label is not None:
-                self._pair_expiry_label.configure(
-                    text=self._t('二维码已过期，请点击“刷新二维码”。'))
-        except Exception:
-            pass
-
-    def _build_pairing_dialog(self):
-        import tkinter as tk
-        from tkinter import ttk
-        win = tk.Toplevel(self.root)
-        win.title(self._t('手机扫码配对'))
-        win.transient(self.root)
-        win.configure(bg='#11161d')
-        win.resizable(False, False)
-        frame = ttk.Frame(win, padding=int(round(18 * self._scale)))
-        frame.pack(fill='both', expand=True)
-        ttk.Label(frame, text=self._t('用手机相机扫描二维码'),
-                  style='Title.TLabel').pack(anchor='w')
-        canvas = tk.Canvas(frame, bg='#ffffff', highlightthickness=0, bd=0)
-        canvas.pack(pady=(int(round(12 * self._scale)), int(round(12 * self._scale))))
-        ttk.Label(
-            frame,
-            text=self._t('1. 手机与这台电脑连接同一个 Wi-Fi 或局域网。\n2. 用手机相机扫描二维码并打开链接，页面会自动完成临时配对。\n3. 配对码只能使用一次，过期后请点“刷新二维码”。'),
-            style='Muted.TLabel', justify='left').pack(anchor='w')
-        expiry_label = ttk.Label(frame, text='', style='Status.TLabel')
-        expiry_label.pack(anchor='w', pady=(int(round(8 * self._scale)), 0))
-        ttk.Label(
-            frame,
-            text=self._t('如果手机打不开页面：请确认手机和电脑在同一局域网，并在 Windows 防火墙中允许 Python / TouchUI 在专用网络访问该端口；启动器不会自动修改防火墙。'),
-            style='Muted.TLabel', justify='left',
-            wraplength=int(round(340 * self._scale))).pack(
-                anchor='w', pady=(int(round(8 * self._scale)), 0))
-        buttons = ttk.Frame(frame, style='TFrame')
-        buttons.pack(fill='x', pady=(int(round(14 * self._scale)), 0))
-        ttk.Button(buttons, text=self._t('刷新二维码'),
-                   command=self.refresh_pairing_qr,
-                   style='Secondary.TButton').pack(side='left')
-        ttk.Button(buttons, text=self._t('关闭'),
-                   command=self._close_pairing_dialog,
-                   style='Secondary.TButton').pack(side='right')
-        win.protocol('WM_DELETE_WINDOW', self._close_pairing_dialog)
-        self.pairing_window = win
-        self._pair_canvas = canvas
-        self._pair_expiry_label = expiry_label
-
-    def _draw_pairing_qr(self, url):
-        from bridge.qr_code import qr_matrix
-        matrix = qr_matrix(url)
-        canvas = self._pair_canvas
-        canvas.delete('all')
-        count = len(matrix)
-        quiet = 4
-        total = count + quiet * 2
-        cell = max(2, int(280 // total))
-        size = cell * total
-        self._pair_qr_size = size
-        canvas.configure(width=size, height=size)
-        for y, row in enumerate(matrix):
-            for x, value in enumerate(row):
-                if value:
-                    x0 = (quiet + x) * cell
-                    y0 = (quiet + y) * cell
-                    canvas.create_rectangle(x0, y0, x0 + cell, y0 + cell,
-                                            fill='#000000', outline='')
-
-    def _open_pairing_dialog(self, url, expires_in, allow_refresh=True):
-        if not url:
-            return
-        try:
-            if self.pairing_window is not None and not self.pairing_window.winfo_exists():
-                self._close_pairing_dialog()
-            if self.pairing_window is None:
-                self._build_pairing_dialog()
-            self._cancel_pair_timer()
-            self._draw_pairing_qr(url)
-            minutes = max(1, int(round(expires_in / 60.0)))
-            self._pair_expiry_label.configure(
-                text=self._t('二维码 {minutes} 分钟内有效（一次性临时配对，不是长期 token）',
-                             minutes=minutes))
-            self.pairing_window.update_idletasks()
-            self.pairing_window.lift()
-            if allow_refresh:
-                self._pair_expiry_after = self.root.after(
-                    int(expires_in * 1000), self._mark_pairing_expired)
-        except Exception as error:
-            self.log_key('无法显示配对二维码：{type}', type=type(error).__name__)
-
-    def open_page(self):
         gateway = (self.snapshot or {}).get('gateway') or {}
         if not gateway.get('health_ok'):
-            from tkinter import messagebox
-            messagebox.showwarning(self._t('控制页不可用'),
-                                   self._t('Gateway 未运行或健康检查失败。'))
+            self.show_error(self._t('控制页不可用'),
+                            self._t('Gateway 未运行或健康检查失败。'),
+                            retry_label=self._t('重新检查'),
+                            retry_action='refresh', back_target='local',
+                            origin='action')
             return
         url = self.backend.page_url()
-        self.log_key('打开控制页：{url}（token 仍在页面内手动输入）', url=url)
-        webbrowser.open(url)
+        self.log_key('打开控制页：{url}（短码/token 仍在页面内手动输入）',
+                     url=url)
+        self.pin_opening = True
+        try:
+            ok = webbrowser.open(url)
+        except Exception:
+            ok = False
+        self.pin_opening = False
+        if ok:
+            self.page = 'desktop'
+            self._back_targets['desktop'] = 'ready'
+            self._render()
+        else:
+            self.log_key('无法自动打开浏览器。')
+            self.show_error(self._t('无法打开浏览器'),
+                            self._t('无法自动打开浏览器。请手动打开浏览器并访问本机控制台。'),
+                            retry_label=self._t('重试打开'),
+                            retry_action='open_local_console',
+                            back_target='local', origin='action')
 
     def open_observing_page(self):
-        if not launcher_features(self.backend).get('observing'):
+        if self.busy or self.closed:
+            return
+        if not self.has_observing():
             return
         gateway = (self.snapshot or {}).get('gateway') or {}
         if not gateway.get('health_ok'):
-            from tkinter import messagebox
-            messagebox.showwarning(self._t('观测页不可用'),
-                                   self._t('Gateway 未运行或健康检查失败。'))
+            self.show_error(self._t('观测页不可用'),
+                            self._t('Gateway 未运行或健康检查失败。'),
+                            retry_label=self._t('重新检查'),
+                            retry_action='refresh', back_target='advanced',
+                            origin='action')
             return
         url = self.backend.observing_page_url()
         self.log_key('打开观测页：{url}（token 仍在页面内手动输入）', url=url)
-        webbrowser.open(url)
+        try:
+            ok = webbrowser.open(url)
+        except Exception:
+            ok = False
+        if not ok:
+            self.show_error(self._t('无法打开浏览器'),
+                            self._t('无法自动打开浏览器。请手动打开浏览器并访问本机控制台。'),
+                            retry_label=self._t('重试打开'),
+                            retry_action='open_observing',
+                            back_target='advanced', origin='action')
 
     def open_logs(self):
         directory = self.backend.root / 'artifacts'
@@ -1944,13 +2430,98 @@ class LauncherApp(object):
         except OSError:
             pass
         self.log_key('打开日志目录：{path}', path=directory)
-        if os.name == 'nt':
-            os.startfile(str(directory))
-        else:
-            webbrowser.open(directory.as_uri())
+        try:
+            if os.name == 'nt':
+                os.startfile(str(directory))
+            else:
+                webbrowser.open(directory.as_uri())
+        except Exception:
+            self.log_key('无法打开日志目录：{type}', type='OSError')
 
+    def open_script_folder(self):
+        directory = Path(getattr(self.backend, 'sharpcap_script')).parent
+        self.log_key('打开脚本所在文件夹：{path}', path=directory)
+        try:
+            if os.name == 'nt':
+                os.startfile(str(directory))
+            else:
+                webbrowser.open(directory.as_uri())
+        except Exception:
+            self.log_key('无法打开脚本文件夹：{type}', type='OSError')
+
+    def diagnostics_lines(self):
+        snapshot = self.snapshot or {}
+        sharpcap = snapshot.get('sharpcap') or {}
+        bridge = snapshot.get('bridge') or {}
+        gateway = snapshot.get('gateway') or {}
+        lines = []
+        if sharpcap.get('running'):
+            pids = ', '.join(str(p.get('pid')) for p in (sharpcap.get('processes') or []))
+            value = (self._t('运行中（PID {pids}）', pids=pids) if pids
+                     else self._t('运行中'))
+            lines.append((self._t('SharpCap'), value, 'ok'))
+        else:
+            lines.append((self._t('SharpCap'), self._t('未运行'), 'warn'))
+        if bridge.get('ping_ok'):
+            value = self._t('在线 · ping 正常（protocol {protocol}）',
+                            protocol=bridge.get('protocol') or '?')
+            lines.append(('Bridge', value, 'ok'))
+        elif bridge.get('reachable'):
+            value = self._t('端口已监听，但 ping 失败（{error}）',
+                            error=bridge.get('error') or 'unknown')
+            lines.append(('Bridge', value, 'warn'))
+        else:
+            value = self._t('未连接（{error}）',
+                            error=bridge.get('error') or self._t('端口未监听'))
+            lines.append(('Bridge', value, 'warn'))
+        if gateway.get('health_ok'):
+            value = self._t('运行中 · PID {pid} · build {build}',
+                            pid=gateway.get('pid') or '?',
+                            build=gateway.get('build') or '?')
+            if not gateway.get('build_matches'):
+                value += self._t(' · 版本不匹配（期望 {expected}）',
+                                 expected=gateway.get('expected_build') or '?')
+            if gateway.get('owned'):
+                value += self._t(' · 由本启动器启动')
+            tone = 'ok' if gateway.get('build_matches') else 'warn'
+            lines.append(('Gateway', value, tone))
+        elif gateway.get('occupied_by_other'):
+            lines.append(('Gateway', self._t('端口 {port} 被其它程序占用',
+                                             port=getattr(self.backend, 'port', '?')),
+                          'error'))
+        else:
+            lines.append(('Gateway', self._t('未运行'), 'warn'))
+        if gateway.get('lan_enabled'):
+            lines.append((self._t('局域网访问'), self._t('已开启'), 'ok'))
+        else:
+            lines.append((self._t('局域网访问'), self._t('仅本机'), 'muted'))
+        expected = gateway.get('expected_build') or getattr(self.backend, 'expected_build', None) or '—'
+        current = gateway.get('build') or '—'
+        lines.append((self._t('版本'), self._t('期望 {expected} · 当前 {current}',
+                                               expected=expected, current=current), 'muted'))
+        if gateway.get('owned'):
+            owner = self._t('由本启动器启动')
+        elif gateway.get('health_ok'):
+            owner = self._t('外部进程（启动器不会停止它）')
+        else:
+            owner = '—'
+        lines.append((self._t('所有权'), owner, 'muted'))
+        if snapshot.get('token_available'):
+            lines.append((self._t('凭证'), self._t('可用'), 'ok'))
+        else:
+            lines.append((self._t('凭证'), snapshot.get('token_error') or
+                          self._t('不可用'), 'warn'))
+        lines.append((self._t('SharpCap 脚本'),
+                      str(getattr(self.backend, 'sharpcap_script', '')), 'muted'))
+        lines.append((self._t('日志目录'),
+                      str(Path(getattr(self.backend, 'root', '.')) / 'artifacts'),
+                      'muted'))
+        return lines
+
+    # -- close ------------------------------------------------------------
     def _cancel_callbacks(self):
-        for attr in ('_pump_after', '_pin_feedback_after', '_pair_expiry_after'):
+        for attr in ('_pump_after', '_pin_feedback_after', '_pair_tick_after',
+                     '_pair_poll_after'):
             handle = getattr(self, attr, None)
             if handle:
                 try:
@@ -1959,20 +2530,35 @@ class LauncherApp(object):
                     pass
                 setattr(self, attr, None)
         try:
-            self.root.unbind_all('<MouseWheel>')
+            self.ui.destroy()
         except Exception:
             pass
 
     def on_close(self):
+        if self.closed:
+            return
         from tkinter import messagebox
         gateway = (self.snapshot or {}).get('gateway') or {}
+        lan_active = bool(gateway.get('lan_enabled') or
+                          self.pairing_valid() or self.paired_confirmed)
+        confirmed = True
+        if lan_active and not self.smoke:
+            try:
+                confirmed = bool(messagebox.askyesno(
+                    self._t('退出启动器'),
+                    self._t('关闭启动器可能导致手机连接中断。\n最小化启动器可以继续使用；SharpCap 会继续运行。\n\n确定关闭？')))
+            except Exception:
+                confirmed = True
+        if not confirmed:
+            return
         stop_result = None
         if gateway.get('owned'):
             try:
                 stop_result = self.backend.stop_owned_gateway()
             except Exception as error:
                 stop_result = {'ok': False, 'action': 'exception',
-                               'message': self._t('操作失败：{type}', type=type(error).__name__)}
+                               'message': self._t('操作失败：{type}',
+                                                  type=type(error).__name__)}
         if stop_result is not None:
             stop_message = stop_result.get('message') or stop_result.get('action') or ''
             if stop_result.get('ok'):
@@ -1989,15 +2575,17 @@ class LauncherApp(object):
             try:
                 if stop_result is not None and not stop_result.get('ok'):
                     messagebox.showwarning(self._t('退出启动器'), notice)
-                else:
+                elif not (lan_active and confirmed):
                     messagebox.showinfo(self._t('退出启动器'), notice)
             except Exception:
                 pass
         self.log(notice)
         self.closed = True
         self._cancel_callbacks()
-        self.root.destroy()
-
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
 
 def run_self_test(backend, out_path):
     """Exercise the launcher model without a GUI or device-changing command."""
@@ -2147,7 +2735,9 @@ def run_self_test(backend, out_path):
 
 
 def run_ui_smoke(backend, out_path):
-    """Drive the real Tk window on this host; no device commands."""
+    """Drive the real V2 Tk window on this host; no device commands."""
+    from scripts.launcher_theme import enable_dpi_awareness
+    enable_dpi_awareness()
     import tkinter as tk
     results = {'started_utc': _utc(), 'steps': [], 'responsive_timer': False,
                'screenshots': []}
@@ -2174,20 +2764,19 @@ def run_ui_smoke(backend, out_path):
             root.update_idletasks()
         except Exception:
             pass
-        step = {'step': name, 'busy': app.busy,
-                'labels': {key: value.cget('text')
-                           for key, value in app.status_labels.items()},
-                'status': app.status_label.cget('text'),
-                'note': app.note.cget('text'),
-                'primary': {'text': app.primary_button.cget('text'),
-                            'state': app.primary_button.cget('state'),
-                            'action': (app._view or {}).get('action')},
-                'buttons': {'start_gateway': app.start_gateway_button.cget('state'),
-                            'stop': app.stop_button.cget('state'),
-                            'observing': (app.observing_button.cget('state')
-                                          if app.observing_button is not None else 'absent')},
-                'sections': dict(app._section_expanded),
-                'gateway': (app.snapshot or {}).get('gateway')}
+        primary = app.primary_button
+        step = {
+            'step': name, 'page': app.page, 'runtime_state': app.runtime_state,
+            'busy': app.busy, 'busy_kind': app.busy_kind,
+            'start_stage': app.start_stage,
+            'primary': ({'text': primary.cget('text'),
+                         'state': primary.cget('state')}
+                        if primary is not None else None),
+            'pairing_valid': app.pairing_valid(),
+            'paired_confirmed': app.paired_confirmed,
+            'gateway': (app.snapshot or {}).get('gateway'),
+            'log_lines': len(app._log_entries),
+        }
         results['steps'].append(step)
         try:
             from PIL import ImageGrab
@@ -2210,11 +2799,15 @@ def run_ui_smoke(backend, out_path):
                                   encoding='utf-8')
         app.closed = True
         try:
+            app._cancel_callbacks()
+        except Exception:
+            pass
+        try:
             root.destroy()
         except Exception:
             pass
 
-    def wait_idle(then, tries=80):
+    def wait_idle(then, tries=100):
         if app.closed:
             return
         if not app.busy:
@@ -2246,12 +2839,14 @@ def run_ui_smoke(backend, out_path):
         wait_idle(after_start)
 
     root.after(300, lambda: results.__setitem__('responsive_timer', True))
-    root.after(2200, lambda: wait_idle(after_initial))
+    root.after(2300, lambda: wait_idle(after_initial))
     root.mainloop()
     return 0 if results.get('ok') else 1
 
 
 def main(argv=None):
+    from scripts.launcher_theme import enable_dpi_awareness
+    enable_dpi_awareness()
     parser = argparse.ArgumentParser(description='%s Windows launcher' % PRODUCT_NAME)
     parser.add_argument('--host', default=DEFAULT_HOST)
     parser.add_argument('--port', type=int, default=DEFAULT_PORT)
@@ -2278,6 +2873,7 @@ def main(argv=None):
     root = tk.Tk()
     app = LauncherApp(root, backend)
     if args.start_all:
+        app.auto_open_after_start_all = True
         def auto_start():
             if app.closed:
                 return

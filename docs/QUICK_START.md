@@ -15,8 +15,8 @@ This guide takes you from a clean Windows computer to a working TouchUI for Shar
 
 1. Download and run `TouchUI-for-SharpCap-Setup-<version>.exe` from the GitHub Releases page once it is published. The installer is per-user, defaults to `%LOCALAPPDATA%\Programs\PocketHC`, needs no administrator rights, and creates the credential file under `%LOCALAPPDATA%\PocketHC` without displaying it.
 2. Launch **TouchUI for SharpCap** from the Start menu or the desktop shortcut.
-3. Click **One-click start** in the launcher. It starts SharpCap with the fixed control script if SharpCap is not already running, waits for the local bridge, starts the local control service, and opens `http://127.0.0.1:8080/control` in your browser.
-4. Enter the **6-digit connection code** shown in the launcher and click **Connect SharpCap**. The code is masked as `••••••`; click **Show** or **Copy code** in the launcher if needed.
+3. Click **Start** in the launcher. It starts SharpCap with the fixed control script if SharpCap is not already running, waits for the local bridge, starts the local control service, and then shows two large choices: **This PC** and **Phone or tablet**.
+4. Choose **This PC** to open `http://127.0.0.1:8080/control` in your browser. The local login screen shows the **6-digit connection code** masked as `••••••`; click **Show code** or **Copy connection code** if needed, enter it in the console and click **Connect SharpCap**.
 5. Use the console to adjust exposure and gain, control the mount, query the offline catalogs, optionally open the read-only live preview, or capture the current SharpCap view to your computer.
 
 If you need to type the full connection credential manually, expand **Advanced connection options** on the login page. Everyday use only needs the 6-digit connection code.
@@ -31,20 +31,20 @@ The source package does not include a bundled Python runtime.
    python scripts\windows_prepare.py
    ```
 
-2. Load the SharpCap control script. In SharpCap choose **Scripting → Run Script** and select `scripts\sharpcap_start.py`. The launcher's **One-click start** can also do this automatically.
+2. Load the SharpCap control script. In SharpCap choose **Scripting → Run Script** and select `scripts\sharpcap_start.py`. The launcher's **Start** button can also do this automatically.
 3. Start the launcher:
 
    ```powershell
    python scripts\windows_launcher.py
    ```
 
-   Then click **One-click start**. Alternatively, start only the local service from a terminal:
+   Then click **Start** and choose **This PC** or **Phone or tablet** when ready. Alternatively, start only the local service from a terminal:
 
    ```powershell
    powershell -NoProfile -ExecutionPolicy Bypass -File scripts\start_gateway.ps1 -Port 8080
    ```
 
-4. Open `http://127.0.0.1:8080/control`, enter the 6-digit connection code shown in the launcher, and click **Connect SharpCap**.
+4. Open `http://127.0.0.1:8080/control`, enter the 6-digit connection code shown in the launcher's local login page, and click **Connect SharpCap**.
 
 From source, the local service stays on loopback (`127.0.0.1`) unless you use the launcher and explicitly enable LAN access. The launcher only stops the local service it started itself; it never stops SharpCap, the camera or the mount, and never changes Windows Firewall settings.
 
@@ -53,7 +53,7 @@ From source, the local service stays on loopback (`127.0.0.1`) unless you use th
 If SharpCap is already running without `scripts\sharpcap_start.py` loaded, the launcher will not inject a script or force-close SharpCap. Either:
 
 - In SharpCap choose **Scripting → Run Script** and select `scripts\sharpcap_start.py`, then use the launcher to start or reuse the local control service; or
-- Close SharpCap normally and click **One-click start** again.
+- Close SharpCap normally and click **Start** again.
 
 SharpCap does not automatically select a camera or connect a mount. Choose your camera and mount in SharpCap as usual.
 
@@ -69,7 +69,17 @@ SharpCap does not automatically select a camera or connect a mount. Choose your 
 
 ## Connecting a phone
 
-Local-browser connections on the same computer are the default. To use a phone on the same Wi-Fi or LAN, you must explicitly allow LAN access in the launcher and scan a one-time QR code. See [MOBILE_CONNECTION.md](MOBILE_CONNECTION.md) for every step, firewall guidance and how to turn it off again.
+Local-browser connections on the same computer are the default. To use a phone on the same Wi-Fi or LAN, choose **Phone or tablet** in the launcher, explicitly allow local-network access when asked, and scan the one-time QR code. The launcher shows "Device paired" only after the phone reports a successful redemption to the local service. See [MOBILE_CONNECTION.md](MOBILE_CONNECTION.md) for every step, firewall guidance and how to turn it off again.
+
+## Launcher settings
+
+Click the gear button in the top-right corner to open **Settings**:
+
+- **Language:** switch between Simplified Chinese, Traditional Chinese and English immediately without restarting the local service or reissuing a QR code.
+- **LAN access:** enable or disable phone access. Turning it off asks for confirmation and restarts only a launcher-owned service on loopback.
+- **Local connection code:** show, hide or copy the 6-digit code for this computer.
+- **Connection details, Troubleshooting and Logs:** diagnose SharpCap, bridge and Gateway state, and open the launcher log folder.
+- **Advanced:** refresh status, start or stop a launcher-owned service, and open the script folder or the experimental Observing entry only when needed.
 
 ## Closing and stopping
 
