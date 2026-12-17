@@ -17,7 +17,7 @@ from bridge.pairing import PairingManager
 from bridge.gateway_core import GatewayEventLog, exchange
 from bridge.gateway_core import handler_for as core_handler_for
 
-GATEWAY_BUILD = 'pockethc-control-20261217a'
+GATEWAY_BUILD = 'touchui-control-20261217b'
 GATEWAY_EDITION = 'control'
 GATEWAY_CAPABILITIES = {'control': True, 'observing': False}
 GATEWAY_FEATURES = ['control-panel', 'static-catalog', 'solar-system-catalog', 'catalog-altitude', 'catalog-numbered-lists',

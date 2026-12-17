@@ -29,7 +29,7 @@ from bridge.solve import SolveController, native_identify_start
 from bridge.sharpcap_features import SharpCapFeatureController
 
 # Delivery marker for the Control-only adapter build.
-ADAPTER_BUILD = 'pockethc-adapter-20261217b'
+ADAPTER_BUILD = 'touchui-adapter-20261217c'
 
 def describe_type(kind, depth=0, seen=None):
     seen = set() if seen is None else seen

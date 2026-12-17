@@ -1077,8 +1077,6 @@ class LauncherApp(object):
         self._probe_op = 0
         self._probe_from_root = True
         self._action_origin_page = None
-        self._pending_auto_open = False
-        self.auto_open_after_start_all = False
         self.pin_visible = False
         self.pin_feedback_key = None
         self._pin_feedback_after = None
@@ -1560,7 +1558,6 @@ class LauncherApp(object):
         self.error_state = None
         self.phone_error = None
         self.pair_error = None
-        self._pending_auto_open = bool(self.auto_open_after_start_all)
         self.start_stage = 'sharpcap'
         self.page = 'starting'
         self._back_targets['starting'] = None
@@ -1590,7 +1587,6 @@ class LauncherApp(object):
                       lambda snap: self._on_start_probe(snap, op))
             return
         self.busy = False
-        self._pending_auto_open = False
         if failure_is_retryable(result):
             self.last_failure = {'action': result.get('action') or '',
                                  'retry_action': 'start_all'}
@@ -1602,7 +1598,6 @@ class LauncherApp(object):
             return
         if snapshot.get('action') == 'exception':
             self.busy = False
-            self._pending_auto_open = False
             self.show_error(self._t('检查失败'),
                             snapshot.get('message') or self._t('检查失败'),
                             retry_label=self._t('重新尝试'),
@@ -1612,32 +1607,10 @@ class LauncherApp(object):
         self._update_snapshot(snapshot)
         self.busy = False
         self._log_probe_snapshot(snapshot)
-        pending_open = self._pending_auto_open
-        self._pending_auto_open = False
         if self.runtime_state == 'ready':
             self._enter_root('ready')
-            if pending_open:
-                self._auto_open_console()
         else:
             self._show_runtime_root()
-
-    def _auto_open_console(self):
-        gateway = (self.snapshot or {}).get('gateway') or {}
-        if not gateway.get('health_ok'):
-            return
-        url = self.backend.page_url()
-        self.log_key('打开控制页：{url}（短码/token 仍在页面内手动输入）',
-                     url=url)
-        try:
-            ok = webbrowser.open(url)
-        except Exception:
-            ok = False
-        if not ok:
-            self.show_error(self._t('无法打开浏览器'),
-                            self._t('无法自动打开浏览器。请手动打开浏览器并访问本机控制台。'),
-                            retry_label=self._t('重试打开'),
-                            retry_action='open_local_console',
-                            back_target='ready', origin='action')
 
     def _handle_action_failure(self, result, retry_action='start_all',
                                origin='action'):
@@ -2873,7 +2846,6 @@ def main(argv=None):
     root = tk.Tk()
     app = LauncherApp(root, backend)
     if args.start_all:
-        app.auto_open_after_start_all = True
         def auto_start():
             if app.closed:
                 return

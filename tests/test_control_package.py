@@ -411,7 +411,7 @@ sys.modules['System'] = system
 from bridge.control_api import CONTROL_ADAPTER_COMMANDS
 from bridge.core import BridgeError
 from bridge.sharpcap_control import ADAPTER_BUILD, SharpCapControlAdapter
-assert ADAPTER_BUILD == 'pockethc-adapter-20261217b'
+assert ADAPTER_BUILD == 'touchui-adapter-20261217c'
 
 class ControlValue:
     def __init__(self, value):

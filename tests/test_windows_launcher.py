@@ -1272,17 +1272,19 @@ class LauncherUiTests(unittest.TestCase):
         self.wait_idle(app)
         self.assertIn('未找到 SharpCap', '\n'.join(self.texts()))
 
-    def test_cli_start_all_keeps_one_click_auto_open_behavior_once(self):
+    def test_start_all_and_local_selection_never_open_browser_early(self):
         app, backend = self.new_app(make_snapshot())
-        app.auto_open_after_start_all = True
         with mock.patch.object(launcher.webbrowser, 'open', return_value=True) as opened:
             app.start_all()
             self.wait_idle(app)
-            app._on_start_all(dict(backend.start_all_result), app._start_op)
-            self.root.update()
-        self.assertEqual(opened.call_count, 1)
+            self.assertEqual(app.page, 'ready')
+            self.assertEqual(opened.call_count, 0)
+            app.on_card_local()
+            self.assertEqual(app.page, 'local')
+            self.assertEqual(opened.call_count, 0)
+            app.primary_button.invoke()
+            self.assertEqual(app.page, 'desktop')
         opened.assert_called_once_with('http://127.0.0.1:8080/control')
-        self.assertEqual(app.page, 'ready')
 
     # 13-20: local login and code
     def test_local_code_masking_show_hide_copy_and_no_secret_log(self):
