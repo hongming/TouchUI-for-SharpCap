@@ -158,6 +158,33 @@ def process_info(pid):
         return None
 
 
+def _windows_listener_pid(port):
+    """Read the owning PID of a listening TCP port via built-in netstat.
+
+    Used when psutil is unavailable (for example in the bundled runtime).
+    Parse the ASCII columns only: TCP lines with a matching local port and a
+    zero remote port are listeners, independent of Windows display language.
+    """
+    try:
+        output = subprocess.check_output(
+            ['netstat', '-ano', '-p', 'tcp'], stderr=subprocess.DEVNULL,
+            timeout=5, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in output.decode('ascii', 'replace').splitlines():
+        parts = line.split()
+        if len(parts) < 5 or parts[0].upper() != 'TCP':
+            continue
+        local, remote, pid = parts[1], parts[2], parts[4]
+        if local.rsplit(':', 1)[-1] != str(int(port)):
+            continue
+        if remote.rsplit(':', 1)[-1] != '0':
+            continue
+        if pid.isdigit():
+            return int(pid)
+    return None
+
+
 def listener_pid(port):
     psutil = _psutil_module()
     if psutil is not None:
@@ -169,7 +196,7 @@ def listener_pid(port):
         except Exception:
             pass
     if os.name == 'nt':
-        return None
+        return _windows_listener_pid(port)
     # Optional read-only fallback so ownership checks still work when psutil
     # is not installed (for example on the macOS/Linux development hosts).
     try:

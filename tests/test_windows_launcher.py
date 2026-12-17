@@ -125,6 +125,34 @@ class BackendTests(unittest.TestCase):
                                   return_value=b'not-a-pid\n'):
             self.assertIsNone(launcher.listener_pid(18092))
 
+    def test_windows_listener_pid_falls_back_to_netstat_without_psutil(self):
+        sample = (
+            b'  TCP    127.0.0.1:8080         0.0.0.0:0              LISTENING       12072\r\n'
+            b'  TCP    127.0.0.1:8080         127.0.0.1:64413        TIME_WAIT       0\r\n'
+            b'  TCP    [::1]:8080             [::]:0                 LISTENING       12072\r\n'
+            b'  TCP    127.0.0.1:9090         0.0.0.0:0              LISTENING       9999\r\n'
+            b'  UDP    0.0.0.0:8080           *:*                                    8888\r\n'
+        )
+        with mock.patch.object(launcher, '_psutil_module', return_value=None), \
+                mock.patch.object(launcher.os, 'name', 'nt'), \
+                mock.patch.object(launcher.subprocess, 'check_output',
+                                  return_value=sample) as called:
+            self.assertEqual(launcher.listener_pid(8080), 12072)
+        args = called.call_args[0][0]
+        self.assertEqual(args, ['netstat', '-ano', '-p', 'tcp'])
+
+    def test_windows_listener_pid_fallback_handles_failure_and_junk(self):
+        with mock.patch.object(launcher, '_psutil_module', return_value=None), \
+                mock.patch.object(launcher.os, 'name', 'nt'), \
+                mock.patch.object(launcher.subprocess, 'check_output',
+                                  side_effect=OSError('missing')):
+            self.assertIsNone(launcher.listener_pid(8080))
+        with mock.patch.object(launcher, '_psutil_module', return_value=None), \
+                mock.patch.object(launcher.os, 'name', 'nt'), \
+                mock.patch.object(launcher.subprocess, 'check_output',
+                                  return_value=b'not a netstat line\r\n'):
+            self.assertIsNone(launcher.listener_pid(8080))
+
     def test_probe_build_mismatch_is_not_occupied(self):
         self.net['open'] = True
         self.health_override = {'json': {'gateway': 'up', 'build': 'old-build'},
