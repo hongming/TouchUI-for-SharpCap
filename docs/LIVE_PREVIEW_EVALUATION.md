@@ -69,13 +69,13 @@
 1. **性能**：预览会占用 SharpCap CPU、内存和桥接带宽；历史室内 60 s 测试 5 fps 实测约 4.7 fps，不能承诺更高帧率或 4K 流畅预览。
 2. **安全边界变化**：默认 Control 从“无图”变为“有图”，必须重新评审预览路由、认证、图像缓存和 SharpCap 宿主交互；token 不得进入 URL/日志/浏览器存储。
 3. **浏览器兼容**：Safari/WebKit 对 MJPEG/流式响应有已知限制；轮询 JPEG 风险更低，仍需真机验证。
-4. **公开预览限制**：许可与星名来源评审已由项目所有者于 2026-12-16 确认（见 `docs/RELEASE_REVIEW.md`）；2026-12-17 真机现场测试在 iOptron HAE 29C EC（AA 模式）+ ZWO ASI585MC + Surface Go 3 上通过底座连接、相机功能、GoTo、Tracking、解析、标注、星表与拍照，实体 iPhone Safari 的局域网配对与方向控制也已确认，安装包已在同一主机完成干净安装；当前以 `public-preview`（GitHub Pre-release）发布，仍记录真实相机长时间/异常路径、其他真实底座型号与模式、显式 Solve + Sync 与更多光学配置、iPhone Safari 后台/锁屏/断网停止与预览恢复等部分边界、安装包代码签名与升级等限制。
+4. **公开预览限制**：许可与星名来源评审已由项目所有者于 2026-12-16 确认（见 `docs/RELEASE_REVIEW.md`）；2026-12-17 真机现场测试在 iOptron HAE 29C EC（AA 模式）+ ZWO ASI585MC + Surface Go 3 上通过 SharpCap 底座与相机连接、相机功能、GoTo、Tracking、解析、标注、星表与拍照，实体 iPhone Safari 的局域网配对与方向控制也已确认，安装包已在同一主机完成干净安装；当前以 `public-preview`（GitHub Pre-release）发布，仍记录真实相机长时间/异常路径、其他真实底座型号与模式、显式 Solve + Sync 与更多光学配置、iPhone Safari 后台/锁屏/断网停止与预览恢复等部分边界、安装包代码签名与升级等限制。
 5. **命名与兼容**：软件对外名为 TouchUI for SharpCap，安装包与发布包文件名为 `TouchUI-for-SharpCap-*`；安装目录 `%LOCALAPPDATA%\Programs\PocketHC`、数据目录 `%LOCALAPPDATA%\PocketHC` 与 token 路径仍沿用 PocketHC 以兼容既有部署和凭证；彻底更改数据目录需单独做迁移方案。
 
 ## 6. Phase 1 已确定的实现决策
 
-- 预览放在 `/control` 相机列顶部的可折叠卡片，**默认折叠且关闭**，需用户手动点击“开始预览”。
-- 仅只读低频 JPEG 轮询（目标约 3–4 fps；单帧 JPEG，不包含标注/still/录像/手机端图像下载）；现有“拍摄一张”仍只调用 SharpCap `SaveAsViewed()` 保存到观测主机。
+- 预览放在 `/control` 单列流程中的可折叠卡片（目标卡片之后、实时叠加之前），**默认折叠且关闭**，需用户手动点击“开始预览”。
+- 仅只读低频 JPEG 轮询（目标约 3–4 fps；单帧 JPEG，不包含标注/still/录像/手机端图像下载）；顶栏“保存画面”仍只调用 SharpCap `SaveAsViewed()` 保存到观测主机，原始拍摄与录制在单独的折叠卡片中。显示设置可开启仅在浏览器端生效的深红预览滤镜，不修改保存文件或 SharpCap 原始画面。
 - 传输先采用单帧 JPEG 轮询，Phase 2 再根据 Windows 真机/真实相机/实体手机实测决定是否做 MJPEG/流式。
 - 服务端会话硬限制：默认 240 帧/60 s、硬上限 600 帧/120 s；最大边 640/960/1280；质量 50–85；会话绑定相机与设备代次，冲突/过期/耗尽/重连立即失效。
 - 验证进展（2026-12-16）：Windows 真机 + SharpCap + Test Camera 1（1280×960，曝光 50 ms）+ 真实 Edge 实测 960×720 预览约 3.46 fps（平均间隔 288.6 ms，18/18 新鲜帧，帧龄约 146–167 ms）；真实 ZWO ASI585MC（曝光 250 ms、Gain 200、Binning 2）+ 真实 Edge 热态 12 秒窗口实测 960×540 预览 3.46 fps（平均间隔 288.9 ms，43/43 新鲜 JPEG，11.9–12.1 KB，帧龄 263→105 ms），服务端 WPF/WIC 编码约 37–48 ms；重启后首次 5 秒窗口因首帧等待约 3.45 s 约 1.91 fps。首次预览冷启动等待已通过修复 WPF 导入顺序 + 适配器启动后台预热优化（build `...20261216b`）：冷 SharpCap 服务端首帧 171.5 ms，真实 Edge 首次 `/api/live/frame` 201 ms（此前 3456 ms）。长时间预览稳定性与实体 iPhone Safari 触控/后台切换仍待复验。

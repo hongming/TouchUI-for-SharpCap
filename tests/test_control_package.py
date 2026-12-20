@@ -164,12 +164,16 @@ class PackageIsolationTests(unittest.TestCase):
         import bridge.gateway_core
         import bridge.mock
         import bridge.mount
+        import bridge.focuser
+        import bridge.livestack
         import bridge.sharpcap_features
         import bridge.solve
+        import bridge.thermal
         modules = (bridge, bridge.catalog, bridge.config, bridge.control_api,
                    bridge.control_preview, bridge.controls, bridge.core, bridge.gateway_control,
                    bridge.gateway_core, bridge.mock, bridge.mount,
-                   bridge.sharpcap_features, bridge.solve)
+                   bridge.focuser, bridge.livestack, bridge.sharpcap_features,
+                   bridge.solve, bridge.thermal)
         for module in modules:
             loaded = Path(module.__file__).resolve()
             self.assertIn(ROOT, loaded.parents, loaded)
@@ -406,19 +410,49 @@ class PackageIsolationTests(unittest.TestCase):
 
     def test_control_adapter_has_no_observing_commands_or_reload_escape(self):
         code = r'''
-import os, sys, types, tempfile
+import os, sys, threading, types, tempfile, time
 os.environ['SHARPCAP_BRIDGE_OBSERVING'] = '1'
 system = types.ModuleType('System')
 system.Action = lambda callback: callback
 class Environment:
     ProcessId = 4242
 system.Environment = Environment
+class TimeSpan:
+    @staticmethod
+    def FromSeconds(seconds):
+        return ('seconds', float(seconds))
+system.TimeSpan = TimeSpan
 sys.modules['System'] = system
+threading_module = types.ModuleType('System.Threading')
+class CancellationTokenSource:
+    instances = []
+    def __init__(self):
+        self.token = object()
+        self.IsCancellationRequested = False
+        self.disposed = False
+        CancellationTokenSource.instances.append(self)
+    @property
+    def Token(self):
+        return self.token
+    def Cancel(self):
+        self.IsCancellationRequested = True
+    def Dispose(self):
+        self.disposed = True
+threading_module.CancellationTokenSource = CancellationTokenSource
+sys.modules['System.Threading'] = threading_module
+sharpcap_package = types.ModuleType('SharpCap')
+sharpcap_ui = types.ModuleType('SharpCap.UI')
+class CaptureLimitType:
+    TimeLimited = 'TimeLimited'
+sharpcap_ui.CaptureLimitType = CaptureLimitType
+sharpcap_package.UI = sharpcap_ui
+sys.modules['SharpCap'] = sharpcap_package
+sys.modules['SharpCap.UI'] = sharpcap_ui
 
 from bridge.control_api import CONTROL_ADAPTER_COMMANDS
 from bridge.core import BridgeError
 from bridge.sharpcap_control import ADAPTER_BUILD, SharpCapControlAdapter
-assert ADAPTER_BUILD == 'touchui-adapter-20261217c'
+assert ADAPTER_BUILD == 'touchui-adapter-20261220b'
 
 class ControlValue:
     def __init__(self, value):
@@ -443,18 +477,230 @@ class DisplayStretch:
     def Reset(self):
         pass
 
-class Camera:
+class ChoiceControl:
+    Available = True
+    ReadOnly = False
+    Connected = True
+    AutoAvailable = Automatic = False
+    ManualAvailable = True
+    def __init__(self, value, choices):
+        self.Value = value
+        self.AvailableValues = choices
+
+class ThermalControl:
+    def __init__(self, value, minimum=None, maximum=None, step=None,
+                 available=True, read_only=False, connected=True,
+                 manual_available=True, automatic=False, auto_available=False,
+                 choices=None, ignore_write=False):
+        self._value = value
+        self.writes = []
+        self.Available = available
+        self.ReadOnly = read_only
+        self.Connected = connected
+        self.ManualAvailable = manual_available
+        self.Automatic = automatic
+        self.AutoAvailable = auto_available
+        self.ignore_write = ignore_write
+        if minimum is not None:
+            self.Minimum = minimum
+        if maximum is not None:
+            self.Maximum = maximum
+        if step is not None:
+            self.Step = step
+        if choices is not None:
+            self.AvailableValues = choices
+    @property
+    def Value(self):
+        return self._value
+    @Value.setter
+    def Value(self, value):
+        self.writes.append(value)
+        if not self.ignore_write:
+            self._value = value
+
+class NightMode:
     def __init__(self):
+        self.Enabled = False
+
+class Focuser:
+    def __init__(self):
+        self.Name = 'Test Focuser'
+        self.Connected = True
+        self.Position = 1000
+        self.IsMoving = False
+        self.Temperature = 20.5
+        self.MaxStep = 5000
+        self.StepSize = 1.0
+        self.Absolute = True
+        self.move_calls = []
+        self.halt_calls = 0
+    def Move(self, position):
+        self.move_calls.append(position)
+        self.Position = position
+        self.IsMoving = True
+    def Halt(self):
+        self.halt_calls += 1
+        self.IsMoving = False
+
+class FocuserCollection:
+    def __init__(self, focuser):
+        self.SelectedFocuser = focuser
+
+class LiveStackPoint:
+    def __init__(self, x, y):
+        self.X = x
+        self.Y = y
+
+class LiveStackActions:
+    def __init__(self, transform):
+        self.transform = transform
+        self.calls = []
+    def Pause(self):
+        self.calls.append('Pause')
+        self.transform.IsPaused = True
+    def Resume(self):
+        self.calls.append('Resume')
+        self.transform.IsPaused = False
+    def DoAutoStretch(self):
+        self.calls.append('DoAutoStretch')
+    def DoAutoWhiteBalance(self):
+        self.calls.append('DoAutoWhiteBalance')
+
+class LiveStackTransform:
+    def __init__(self, directory):
+        self.directory = directory
+        self.StackedFrames = 10
+        self.TotalFrames = 12
+        self.LastSavedAtFrames = 0
+        self.IsPaused = False
+        self.AlignActive = True
+        self.DriftOffset = LiveStackPoint(1.5, -0.25)
+        self.Actions = LiveStackActions(self)
+        self.saved_files = []
+        self.save_args = []
+        self.reset_calls = 0
+        self.saved_seq = 0
+    def Reset(self):
+        self.reset_calls += 1
+        self.StackedFrames = 0
+        self.TotalFrames = 0
+    def SaveFrame(self, bit_depth, filename):
+        self.saved_seq += 1
+        path = os.path.join(self.directory, 'stack_%d_%d.fits' % (bit_depth, self.saved_seq))
+        self.save_args.append(('SaveFrame', bit_depth, filename))
+        with open(path, 'wb') as stream:
+            stream.write(b'stack-data')
+        self.saved_files.append(path)
+        return path
+    def SaveFrameAsSeen(self, filename):
+        self.saved_seq += 1
+        path = os.path.join(self.directory, 'viewed_%d.png' % self.saved_seq)
+        self.save_args.append(('SaveFrameAsSeen', None, filename))
+        with open(path, 'wb') as stream:
+            stream.write(b'viewed')
+        self.saved_files.append(path)
+        return path
+    def GetSavedFiles(self):
+        return list(self.saved_files)
+
+class CaptureTask:
+    def __init__(self):
+        self.IsCompleted = False
+        self.IsCanceled = False
+        self.IsFaulted = False
+        self.Exception = None
+
+class CaptureConfig:
+    def __init__(self):
+        self.CaptureLimitType = None
+        self.CaptureLimitTime = None
+        self.CaptureLimitValue = None
+
+class Camera:
+    def __init__(self, device_name='Test Camera'):
+        self.DeviceName = device_name
         self.IsOpen = True
         self.Capturing = False
+        self.CapturingSingleFrame = False
+        self.CanStillCapture = True
+        self.CanCapture = True
+        self.CapturedFrameCount = 0
         self.IsTestCamera = True
-        self.Controls = type('Controls', (), {})()
+        self.IsPreviewing = True
+        self.CanRunInLiveMode = True
+        self.LiveView = True
+        self.Paused = False
+        self.start_preview_calls = 0
+        self.Controls = type('Controls', (), {
+            'ColourSpace': ChoiceControl('RAW8', ['RAW8', 'RAW16']),
+            'OutputFormat': ChoiceControl('PNG files (*.png)',
+                                          ['PNG files (*.png)', 'FITS files (*.fits)',
+                                           'AVI files (*.avi)', 'SER files (*.ser)']),
+            'Temperature': ThermalControl(18.5, read_only=True),
+            'HeatSinkTemperature': ThermalControl(22.0, read_only=True),
+            'CoolerOnOff': ThermalControl('Off', choices=['Off', 'On']),
+            'CoolerPower': ThermalControl(0.0, read_only=True),
+            'TargetTemperature': ThermalControl(5.0, minimum=-10.0, maximum=30.0, step=0.5),
+        })()
+        self.CaptureConfig = CaptureConfig()
+        self.capture_paths = []
+        self.capture_task = None
+        self.prepared = 0
+        self.ran = 0
+        self.stop_calls = 0
+        self.cancel_calls = 0
+        self.last_filename = None
+    def CaptureSingleFrameToAsync(self, path, token, allow_previous=False):
+        self.capture_paths.append((path, allow_previous))
+        self.capture_task = CaptureTask()
+        return self.capture_task
+    def StartPreview(self):
+        self.start_preview_calls += 1
+        self.IsPreviewing = True
+    def PrepareToCapture(self):
+        self.prepared += 1
+    def RunCapture(self):
+        self.ran += 1
+        self.Capturing = True
+        self.last_filename = os.path.join('recordings', 'capture.avi')
+    def StopCapture(self):
+        self.stop_calls += 1
+        self.Capturing = False
+    def CancelCapture(self):
+        self.cancel_calls += 1
+        self.Capturing = False
     def __str__(self):
-        return 'Test Camera'
+        return self.DeviceName
+
+class CameraCollection:
+    def __init__(self, items):
+        self.items = list(items)
+    @property
+    def Count(self):
+        return len(self.items)
+    def __getitem__(self, index):
+        return self.items[index]
 
 class Dispatcher:
     def Invoke(self, callback):
-        return callback()
+        # Model SharpCap's real dispatcher: the callback runs on the UI thread
+        # while the request thread waits.  Re-entering a non-reentrant lock
+        # held by the caller therefore deadlocks instead of passing silently.
+        outcome = {}
+        def run():
+            try:
+                outcome['value'] = callback()
+            except Exception as error:
+                outcome['error'] = error
+        worker = threading.Thread(target=run, name='fake-sharpcap-ui')
+        worker.daemon = True
+        worker.start()
+        worker.join(3.0)
+        if worker.is_alive():
+            raise RuntimeError('UI callback deadlocked waiting on a caller-held lock')
+        if 'error' in outcome:
+            raise outcome['error']
+        return outcome.get('value')
 
 class Annotation:
     IsActive = False
@@ -475,14 +721,90 @@ class Provider:
     def DescribePlateSolveInfo(self):
         return 'M42 solved'
 
+class FakeMountType:
+    def __str__(self):
+        return 'SharpCap.MountProxy.ASCOM.MountInterceptionProxy'
+
+class FakeAscomMount:
+    def __init__(self, connected=False):
+        self.Name = 'Test ASCOM Mount'
+        self.Description = 'Test ASCOM Mount Description'
+        self.DriverInfo = 'TestMountDriver, Version=1.0.0.0'
+        self.DriverVersion = '1.0.0.0'
+        self.Connected = connected
+        self.CanSlewAsync = True
+        self.CanSync = True
+        self.CanSetTracking = True
+        self.EquatorialSystem = 'Topocentric'
+        self.AlignmentMode = 'GermanPolar'
+        self.SiteLatitude = 31.2
+        self.SiteLongitude = 121.4
+    def GetType(self):
+        return FakeMountType()
+
+class FakeMount:
+    def __init__(self, connected=False):
+        self.Name = 'Test Mount'
+        self.MountType = 'Equatorial'
+        self.HardwareType = 'Telescope'
+        self.AscomMount = FakeAscomMount(connected)
+        self._connected = bool(connected)
+        self._initialized = False
+        self.connect_calls = []
+        self.Tracking = False
+        self.Slewing = False
+        self.RA = 1.0
+        self.Dec = 2.0
+        self.Epoch = 'J2000'
+        self.Parked = False
+        self.CanGoto = True
+        self.CanSync = True
+        self.CanParkUnpark = True
+        self.CanMoveAxis = True
+        self._initialized = True
+    @property
+    def Connected(self):
+        return self._connected
+    @Connected.setter
+    def Connected(self, value):
+        if not getattr(self, '_initialized', False):
+            self._connected = bool(value)
+            return
+        self.connect_calls.append(bool(value))
+        self._connected = bool(value)
+        self.AscomMount.Connected = bool(value)
+
+class FakeMountCollection:
+    def __init__(self, mount):
+        self.SelectedMount = mount
+        self.items = [mount]
+    @property
+    def Count(self):
+        return len(self.items)
+    def __getitem__(self, index):
+        return self.items[index]
+
 class Application:
     def __init__(self):
-        self.SelectedCamera = Camera()
+        first = Camera('Test Camera')
+        second = Camera('Second Camera')
+        self.Cameras = CameraCollection([first, second])
+        self.SelectedCamera = first
         self.Dispatcher = Dispatcher()
         self.DisplayStretch = DisplayStretch()
+        self.ZoomPercent = 100
         self.CaptureFolder = r'C:\Captures'
+        self.TargetName = 'Capture'
+        self.Focusers = FocuserCollection(Focuser())
+        self.IsLiveStacking = False
+        self.LiveStacking = None
+        self.NightModeControl = NightMode()
+        self.KeepAwake = False
         self.DeepSkyAnnotation = Annotation()
         self.PixelPositionProvider = Provider()
+        self.Mounts = FakeMountCollection(FakeMount(connected=False))
+    def GetLastCaptureFilename(self):
+        return self.SelectedCamera.last_filename
 
 app = Application()
 artifact_dir = tempfile.mkdtemp()
@@ -528,7 +850,673 @@ except BridgeError as error:
     assert error.code == 'unsupported', error.code
 else:
     raise AssertionError('reticule switch succeeded without SharpCap reticules')
-assert adapter.display_get({})['available'] is True
+display = adapter.display_get({})
+assert display['available'] is True
+assert display['zoom_available'] is True and display['zoom'] == 100.0
+assert adapter.display_zoom_set({'zoom': 0})['zoom'] == 0.0
+assert app.ZoomPercent == 0
+assert adapter.display_zoom_set({'zoom': 200})['zoom'] == 200.0
+for bad in ({'zoom': True}, {'zoom': 12.5}, {'zoom': -1}, {'zoom': 1601}, {}):
+    try:
+        adapter.display_zoom_set(bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad, error.code)
+    else:
+        raise AssertionError('display.zoom.set accepted invalid params: %r' % (bad,))
+colour = adapter.set_format({'value': 'RAW16'})
+assert colour['controls']['ColourSpace']['value'] == 'RAW16'
+output = adapter.set_output_format({'value': 'FITS files (*.fits)'})
+assert output['controls']['OutputFormat']['value'] == 'FITS files (*.fits)'
+for bad in ({'value': 'UNKNOWN'}, {}, {'value': 1}):
+    try:
+        adapter.set_output_format(bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad, error.code)
+    else:
+        raise AssertionError('output format accepted invalid params: %r' % (bad,))
+
+cameras = adapter.camera_list({})
+assert cameras['available'] is True and len(cameras['cameras']) == 2
+assert cameras['selected_index'] == 0 and cameras['cameras'][0]['selected'] is True
+switched = adapter.camera_select({'index': 1, 'device_name': 'Second Camera'})
+assert switched['camera'] == 'Second Camera'
+assert app.SelectedCamera is app.Cameras[1]
+cameras = adapter.camera_list({})
+assert cameras['selected_index'] == 1 and cameras['cameras'][1]['selected'] is True
+for bad in ({'index': 0, 'device_name': 'Wrong Camera'},
+            {'index': 2, 'device_name': 'Second Camera'}):
+    try:
+        adapter.camera_select(bad)
+    except BridgeError as error:
+        assert error.code == 'camera_list_changed', (bad, error.code)
+    else:
+        raise AssertionError('camera.select accepted stale list: %r' % (bad,))
+for bad in ({'index': True, 'device_name': 'Test Camera'},
+            {'index': 0}, {'index': 0, 'device_name': ''}):
+    try:
+        adapter.camera_select(bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad, error.code)
+    else:
+        raise AssertionError('camera.select accepted invalid params: %r' % (bad,))
+app.SelectedCamera.Capturing = True
+try:
+    adapter.camera_select({'index': 0, 'device_name': 'Test Camera'})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('camera switch allowed during capture')
+app.SelectedCamera.Capturing = False
+app.DeepSkyAnnotation.IsActive = True
+try:
+    adapter.camera_select({'index': 0, 'device_name': 'Test Camera'})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('camera switch allowed during annotation')
+app.DeepSkyAnnotation.IsActive = False
+same = adapter.camera_select({'index': 1, 'device_name': 'Second Camera'})
+assert same['camera'] == 'Second Camera'
+adapter.control_preview.session = {'frames_remaining': 1, 'deadline': time.monotonic() + 60}
+try:
+    adapter.camera_select({'index': 0, 'device_name': 'Test Camera'})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('camera switch allowed during live preview')
+adapter.control_preview.session = None
+with adapter.mount.jog_lock:
+    adapter.mount.jog = {'lease_id': 'test-jog'}
+try:
+    adapter.camera_select({'index': 0, 'device_name': 'Test Camera'})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('camera switch allowed during mount jog')
+with adapter.mount.jog_lock:
+    adapter.mount.jog = None
+
+mount_list = adapter.command_handlers['mount.list']({})
+assert mount_list['available'] is True and len(mount_list['mounts']) == 1
+assert mount_list['selected_index'] == 0 and mount_list['mounts'][0]['selected'] is True
+assert mount_list['mounts'][0]['connected'] is False
+assert 'mount.connection.set' not in adapter.command_handlers
+assert not hasattr(adapter.mount, 'connection_set')
+mount_snapshot = adapter.mount.status({})['mount']
+assert mount_snapshot['identity']['allowed'] is False
+assert mount_snapshot['connection']['disconnected_confirmed'] is True
+
+# Real still capture and native recording (simulated SharpCap APIs).
+capture_dir = tempfile.mkdtemp()
+app.CaptureFolder = capture_dir
+camera = app.SelectedCamera
+camera.Controls.OutputFormat.Value = 'PNG files (*.png)'
+camera.last_filename = None
+still = adapter.command_handlers['camera.capture.still']({})
+assert still['still']['state'] == 'capturing', still
+still_path = still['still']['path']
+assert still_path.startswith(capture_dir) and still_path.endswith('.png'), still_path
+assert camera.capture_paths[-1][1] is False
+assert adapter.capture_busy() is True
+for label, call in (
+        ('still', lambda: adapter.command_handlers['camera.capture.still']({})),
+        ('recording', lambda: adapter.command_handlers['camera.recording.start']({'duration_seconds': 5})),
+        ('output format', lambda: adapter.set_output_format({'value': 'FITS files (*.fits)'})),
+        ('camera select', lambda: adapter.camera_select({'index': 0, 'device_name': 'Test Camera'})),
+        ('save viewed', lambda: adapter.save_viewed({})),
+        ('annotation', lambda: adapter.sharpcap_annotation_start({'mode': 'nearby'})),
+        ('jog', lambda: adapter.command_handlers['mount.jog.start']({}))):
+    try:
+        call()
+    except BridgeError as error:
+        assert error.code == 'busy', (label, error.code)
+    else:
+        raise AssertionError('capture busy guard allowed %s during still capture' % label)
+with open(still_path, 'wb') as handle:
+    handle.write(b'png-data')
+camera.capture_task.IsCompleted = True
+still_status = adapter.command_handlers['camera.capture.status']({})
+assert still_status['still']['state'] == 'saved', still_status['still']
+assert still_status['still']['saved'] is True and still_status['still']['file_size'] == 8
+assert adapter.capture_busy() is False
+second = adapter.command_handlers['camera.capture.still']({})
+second_id = second['still']['capture_id']
+cancelling = adapter.command_handlers['camera.capture.cancel']({'capture_id': second_id})
+assert cancelling['still']['state'] == 'cancelling', cancelling['still']
+camera.capture_task.IsCanceled = True
+camera.capture_task.IsCompleted = True
+cancelled = adapter.command_handlers['camera.capture.status']({})
+assert cancelled['still']['state'] == 'cancelled' and cancelled['still']['saved'] is False
+assert adapter.save_viewed({})['triggered'] is True
+
+# Video formats disable the lightweight SaveAsViewed path.
+assert adapter.set_output_format({'value': 'AVI files (*.avi)'})['controls']['OutputFormat']['value'] == 'AVI files (*.avi)'
+try:
+    adapter.save_viewed({})
+except BridgeError as error:
+    assert error.code == 'capture_format_unsupported', error.code
+else:
+    raise AssertionError('save viewed allowed with AVI output format')
+recording = adapter.command_handlers['camera.recording.start']({'duration_seconds': 15})
+assert recording['recording']['state'] == 'recording', recording['recording']
+assert recording['recording']['format'] == 'AVI'
+assert camera.prepared == 1 and camera.ran == 1
+assert camera.CaptureConfig.CaptureLimitType == 'TimeLimited'
+assert camera.CaptureConfig.CaptureLimitTime == ('seconds', 15.0)
+assert adapter.capture_busy() is True
+for label, call in (
+        ('still', lambda: adapter.command_handlers['camera.capture.still']({})),
+        ('recording', lambda: adapter.command_handlers['camera.recording.start']({'duration_seconds': 5})),
+        ('output format', lambda: adapter.set_output_format({'value': 'PNG files (*.png)'})),
+        ('camera select', lambda: adapter.camera_select({'index': 0, 'device_name': 'Test Camera'})),
+        ('save viewed', lambda: adapter.save_viewed({})),
+        ('annotation', lambda: adapter.sharpcap_annotation_start({'mode': 'nearby'})),
+        ('jog', lambda: adapter.command_handlers['mount.jog.start']({}))):
+    try:
+        call()
+    except BridgeError as error:
+        assert error.code == 'busy', (label, error.code)
+    else:
+        raise AssertionError('capture busy guard allowed %s during recording' % label)
+camera.CapturedFrameCount = 77
+active = adapter.command_handlers['camera.capture.status']({})
+assert active['recording']['active'] is True and active['recording']['frame_count'] == 77
+stopped = adapter.command_handlers['camera.recording.stop']({})
+assert stopped['recording']['state'] == 'stopped', stopped['recording']
+assert stopped['recording']['stop_confirmed'] is True and stopped['recording']['stop_requested'] is True
+assert camera.stop_calls == 1 and camera.Capturing is False
+assert adapter.capture_busy() is False
+assert adapter.set_output_format({'value': 'PNG files (*.png)'})['controls']['OutputFormat']['value'] == 'PNG files (*.png)'
+
+# A recording started directly in SharpCap is reported and can be stopped.
+camera.Capturing = True
+external = adapter.command_handlers['camera.capture.status']({})
+assert external['recording']['external'] is True and external['recording']['active'] is True
+external_stop = adapter.command_handlers['camera.recording.stop']({})
+assert external_stop['recording']['state'] == 'stopped', external_stop['recording']
+assert external_stop['recording']['external'] is True and camera.stop_calls == 2
+assert camera.Capturing is False
+
+# External SharpCap recording (before any TouchUI status poll) blocks all
+# mutating/start commands in the UI callback, even with a disconnected mount.
+camera.Capturing = True
+for label, call in (
+        ('goto', lambda: adapter.command_handlers['mount.goto']({'ra_hours': 1.0, 'dec_deg': 2.0})),
+        ('jog', lambda: adapter.command_handlers['mount.jog.start']({'axis': 0, 'direction': 1, 'rate_index': 0, 'lease_seconds': 2})),
+        ('still', lambda: adapter.command_handlers['camera.capture.still']({})),
+        ('recording', lambda: adapter.command_handlers['camera.recording.start']({'duration_seconds': 5})),
+        ('format', lambda: adapter.set_output_format({'value': 'FITS files (*.fits)'})),
+        ('camera select', lambda: adapter.camera_select({'index': 0, 'device_name': 'Test Camera'})),
+        ('solve identify', lambda: adapter.command_handlers['annotation.identify.start']({})),
+        ('annotation', lambda: adapter.command_handlers['sharpcap.annotation.start']({'mode': 'nearby'})),
+        ('focuser', lambda: adapter.focuser_move({'position': 1200})),
+        ('save viewed', lambda: adapter.save_viewed({}))):
+    try:
+        call()
+    except BridgeError as error:
+        assert error.code == 'busy', (label, error.code)
+    else:
+        raise AssertionError('external recording allowed %s' % label)
+camera.Capturing = False
+camera.CapturingSingleFrame = True
+for label, call in (
+        ('goto single', lambda: adapter.command_handlers['mount.goto']({'ra_hours': 1.0, 'dec_deg': 2.0})),
+        ('jog single', lambda: adapter.command_handlers['mount.jog.start']({'axis': 0, 'direction': 1, 'rate_index': 0, 'lease_seconds': 2})),
+        ('format single', lambda: adapter.set_output_format({'value': 'FITS files (*.fits)'})),
+        ('select single', lambda: adapter.camera_select({'index': 0, 'device_name': 'Test Camera'}))):
+    try:
+        call()
+    except BridgeError as error:
+        assert error.code == 'busy', (label, error.code)
+    else:
+        raise AssertionError('external single-frame capture allowed %s' % label)
+camera.CapturingSingleFrame = False
+
+# Capture admission in the "starting" state also blocks GoTo/Jog.
+adapter.capture.starting = True
+try:
+    for label, call in (
+            ('goto starting', lambda: adapter.command_handlers['mount.goto']({'ra_hours': 1.0, 'dec_deg': 2.0})),
+            ('jog starting', lambda: adapter.command_handlers['mount.jog.start']({'axis': 0, 'direction': 1, 'rate_index': 0, 'lease_seconds': 2}))):
+        try:
+            call()
+        except BridgeError as error:
+            assert error.code == 'busy', (label, error.code)
+        else:
+            raise AssertionError('capture starting allowed %s' % label)
+finally:
+    adapter.capture.starting = False
+
+# Capture start, GoTo start and Jog start all share the same non-blocking
+# admission lock, so at most one can be admitted at a time.
+admission_held = threading.Event()
+admission_release = threading.Event()
+
+def hold_admission_lock():
+    adapter.solves.lock.acquire()
+    admission_held.set()
+    admission_release.wait(2.0)
+    adapter.solves.lock.release()
+
+admission_thread = threading.Thread(target=hold_admission_lock)
+admission_thread.start()
+assert admission_held.wait(2.0)
+try:
+    for label, call in (
+            ('goto locked', lambda: adapter.command_handlers['mount.goto']({'ra_hours': 1.0, 'dec_deg': 2.0})),
+            ('jog locked', lambda: adapter.command_handlers['mount.jog.start']({'axis': 0, 'direction': 1, 'rate_index': 0, 'lease_seconds': 2})),
+            ('still locked', lambda: adapter.command_handlers['camera.capture.still']({})),
+            ('format locked', lambda: adapter.set_output_format({'value': 'FITS files (*.fits)'}))):
+        try:
+            call()
+        except BridgeError as error:
+            assert error.code == 'busy', (label, error.code)
+        else:
+            raise AssertionError('admission lock allowed %s' % label)
+finally:
+    admission_release.set()
+    admission_thread.join(2.0)
+assert not admission_thread.is_alive()
+
+# SharpCap target name, night mode, keep-awake and native live-view shortcuts.
+scope = adapter.command_handlers['scope.status']({})
+assert scope['target_name']['available'] is True and scope['target_name']['value'] == 'Capture'
+assert scope['night_mode']['available'] is True and scope['night_mode']['enabled'] is False
+assert scope['keep_awake']['available'] is True and scope['keep_awake']['enabled'] is False
+assert scope['live_view']['available'] is True and scope['live_view']['live_view'] is True
+assert scope['live_view']['is_previewing'] is True
+assert scope['live_view']['can_run_in_live_mode'] is True
+named = adapter.scope_target_name_set({'value': '  M42  '})
+assert named['confirmed'] is True and named['readback'] == 'M42'
+assert app.TargetName == 'M42'
+assert named['scope']['target_name']['value'] == 'M42'
+for bad in ({'value': ''}, {'value': 'a' * 129}, {'value': 'M/42'},
+            {'value': 'M42\n'}, {'value': 'M' + chr(1)}, {}):
+    try:
+        adapter.scope_target_name_set(bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad, error.code)
+    else:
+        raise AssertionError('target name accepted invalid value: %r' % (bad,))
+assert app.TargetName == 'M42'
+night = adapter.scope_night_mode_set({'enabled': True})
+assert night['confirmed'] is True and app.NightModeControl.Enabled is True
+assert night['scope']['night_mode']['enabled'] is True
+night_off = adapter.scope_night_mode_set({'enabled': False})
+assert night_off['confirmed'] is True and app.NightModeControl.Enabled is False
+for bad in ({'enabled': 1}, {'enabled': 'true'}, {}):
+    try:
+        adapter.scope_night_mode_set(bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad, error.code)
+    else:
+        raise AssertionError('night mode accepted invalid params: %r' % (bad,))
+saved_night = app.NightModeControl
+app.NightModeControl = None
+try:
+    adapter.scope_night_mode_set({'enabled': True})
+except BridgeError as error:
+    assert error.code == 'unsupported', error.code
+else:
+    raise AssertionError('night mode succeeded without NightModeControl')
+app.NightModeControl = saved_night
+awake = adapter.scope_keep_awake_set({'enabled': True})
+assert awake['confirmed'] is True and app.KeepAwake is True
+assert awake['scope']['keep_awake']['enabled'] is True
+awake_off = adapter.scope_keep_awake_set({'enabled': False})
+assert awake_off['confirmed'] is True and app.KeepAwake is False
+saved_awake = app.KeepAwake
+app.KeepAwake = None
+try:
+    adapter.scope_keep_awake_set({'enabled': True})
+except BridgeError as error:
+    assert error.code == 'unsupported', error.code
+else:
+    raise AssertionError('keep awake succeeded without application setting')
+app.KeepAwake = saved_awake
+restored_noop = adapter.scope_live_view_restore({})
+assert restored_noop['changed'] is False and restored_noop['confirmed'] is True
+camera.LiveView = False
+camera.IsPreviewing = False
+starts_before = camera.start_preview_calls
+restored = adapter.scope_live_view_restore({})
+assert restored['confirmed'] is True and restored['changed'] is True
+assert camera.LiveView is True and camera.IsPreviewing is True
+assert camera.start_preview_calls == starts_before + 1
+assert 'live_view' in restored['changes'] and 'start_preview' in restored['changes']
+assert restored['scope']['live_view']['live_view'] is True
+camera.Capturing = True
+try:
+    adapter.scope_live_view_restore({})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('live view restored during capture')
+camera.Capturing = False
+app.DeepSkyAnnotation.IsActive = True
+try:
+    adapter.scope_live_view_restore({})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('live view restored during annotation')
+app.DeepSkyAnnotation.IsActive = False
+adapter.control_preview.session = {'frames_remaining': 1, 'deadline': time.monotonic() + 60}
+try:
+    adapter.scope_live_view_restore({})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('live view restored during preview session')
+adapter.control_preview.session = None
+for bad in ({'x': 1},):
+    try:
+        adapter.scope_live_view_restore(bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', error.code
+    else:
+        raise AssertionError('live view restore accepted parameters')
+
+# Camera temperature and cooling are capability-gated and explicit.
+thermal = adapter.command_handlers['camera.thermal.status']({})
+assert thermal['available'] is True and thermal['cooling_supported'] is True
+assert thermal['temperature_available'] is True and thermal['temperature_c'] == 18.5
+assert thermal['cooler_on'] is False and thermal['cooler_on_controllable'] is True
+assert thermal['target_temperature_c'] == 5.0
+assert thermal['target_temperature_controllable'] is True
+assert thermal['target_min_c'] == -10.0 and thermal['target_max_c'] == 30.0
+target_result = adapter.command_handlers['camera.thermal.set']({'target_temperature': 3.5})
+assert target_result['confirmed'] is True
+assert target_result['readback_temperature_c'] == 3.5
+assert camera.Controls.TargetTemperature.Value == 3.5
+assert target_result['thermal']['target_temperature_c'] == 3.5
+cooler_result = adapter.command_handlers['camera.thermal.set']({'cooler_on': True})
+assert cooler_result['confirmed'] is True
+assert cooler_result['readback_cooler_on'] is True
+assert camera.Controls.CoolerOnOff.Value == 'On'
+assert cooler_result['thermal']['cooler_on'] is True
+cooler_off = adapter.command_handlers['camera.thermal.set']({'cooler_on': False})
+assert cooler_off['confirmed'] is True and camera.Controls.CoolerOnOff.Value == 'Off'
+try:
+    adapter.command_handlers['camera.thermal.set']({'target_temperature': 99.0})
+except BridgeError as error:
+    assert error.code == 'out_of_range', error.code
+else:
+    raise AssertionError('target temperature accepted out-of-range value')
+assert camera.Controls.TargetTemperature.Value == 3.5
+for bad in ({}, {'target_temperature': True}, {'target_temperature': '3'},
+            {'target_temperature': 10 ** 400},
+            {'cooler_on': 'on'}, {'cooler_on': True, 'target_temperature': 1.0},
+            {'x': 1}):
+    try:
+        adapter.command_handlers['camera.thermal.set'](bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad, error.code)
+    else:
+        raise AssertionError('thermal set accepted invalid params: %r' % (bad,))
+camera.Capturing = True
+try:
+    adapter.command_handlers['camera.thermal.set']({'target_temperature': 2.0})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('thermal set allowed during capture')
+camera.Capturing = False
+saved_controls = camera.Controls
+camera.Controls = type('UncooledControls', (), {
+    'Temperature': ThermalControl(24.0, read_only=True),
+})()
+uncooled = adapter.command_handlers['camera.thermal.status']({})
+assert uncooled['available'] is True and uncooled['cooling_supported'] is False
+assert uncooled['reason'] == 'cooling_unsupported'
+for payload in ({'target_temperature': 2.0}, {'cooler_on': True}):
+    try:
+        adapter.command_handlers['camera.thermal.set'](payload)
+    except BridgeError as error:
+        assert error.code == 'unsupported', (payload, error.code)
+    else:
+        raise AssertionError('unsupported camera accepted cooling write: %r' % (payload,))
+camera.Controls = saved_controls
+
+# Electric focuser: explicit, capability-gated movement and stop readback.
+focuser = app.Focusers.SelectedFocuser
+focus_status = adapter.command_handlers['focuser.status']({})
+assert focus_status['available'] is True and focus_status['connected'] is True
+assert focus_status['name'] == 'Test Focuser' and focus_status['position'] == 1000
+assert focus_status['is_moving'] is False and focus_status['can_move'] is True
+assert focus_status['can_stop'] is True and focus_status['max_step'] == 5000
+assert focus_status['temperature_c'] == 20.5 and focus_status['stop_method'] == 'Halt'
+for bad in ({}, {'position': True}, {'position': '1200'}, {'position': 1200.5},
+            {'position': 1200, 'x': 1}):
+    try:
+        adapter.focuser_move(bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad, error.code)
+    else:
+        raise AssertionError('focuser.move accepted invalid params: %r' % (bad,))
+for bad in (-1, 5001):
+    try:
+        adapter.focuser_move({'position': bad})
+    except BridgeError as error:
+        assert error.code == 'out_of_range', (bad, error.code)
+    else:
+        raise AssertionError('focuser.move accepted out-of-range target: %r' % (bad,))
+assert focuser.move_calls == []
+moved = adapter.focuser_move({'position': 1500})
+assert moved['accepted'] is True and moved['arrived'] is False
+assert moved['before_position'] == 1000 and moved['readback_position'] == 1500
+assert moved['moving'] is True and focuser.move_calls == [1500]
+assert moved['focuser']['move_pending'] is True
+try:
+    adapter.focuser_move({'position': 1600})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('focuser accepted a second move while pending')
+assert focuser.move_calls == [1500]
+focuser.IsMoving = False
+settled = adapter.focuser_status({})
+assert settled['is_moving'] is False and settled['move_pending'] is False
+assert settled['target_position'] is None
+# Focusing while the read-only live preview session is active is allowed.
+adapter.control_preview.session = {'frames_remaining': 1, 'deadline': time.monotonic() + 60}
+preview_move = adapter.focuser_move({'position': 1600})
+assert preview_move['accepted'] is True and focuser.move_calls == [1500, 1600]
+focuser.IsMoving = False
+after_preview = adapter.focuser_status({})
+assert after_preview['move_pending'] is False
+adapter.control_preview.session = None
+# Guards: capture, annotation and mount jog refuse movement.
+camera.Capturing = True
+try:
+    adapter.focuser_move({'position': 1700})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('focuser moved during capture')
+camera.Capturing = False
+app.DeepSkyAnnotation.IsActive = True
+try:
+    adapter.focuser_move({'position': 1700})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('focuser moved during annotation')
+app.DeepSkyAnnotation.IsActive = False
+with adapter.mount.jog_lock:
+    adapter.mount.jog = {'lease_id': 'focuser-jog'}
+try:
+    adapter.focuser_move({'position': 1700})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('focuser moved during mount jog')
+with adapter.mount.jog_lock:
+    adapter.mount.jog = None
+# Stop works even while a capture guard is active and confirms from readback.
+focuser.IsMoving = True
+camera.Capturing = True
+stopped = adapter.focuser_stop({})
+assert stopped['confirmed'] is True and stopped['stop_method'] == 'Halt'
+assert focuser.halt_calls == 1 and focuser.IsMoving is False
+camera.Capturing = False
+# No stop method -> structured unsupported, no movement.
+focuser.Halt = None
+assert adapter.focuser_status({})['can_stop'] is False
+try:
+    adapter.focuser_stop({})
+except BridgeError as error:
+    assert error.code == 'unsupported', error.code
+else:
+    raise AssertionError('focuser stop succeeded without a stop method')
+focuser.Halt = Focuser.Halt.__get__(focuser)
+# Disconnected focuser refuses move and stop.
+focuser.Connected = False
+disconnected = adapter.focuser_status({})
+assert disconnected['connected'] is False and disconnected['can_move'] is False
+for label, call in (('move', lambda: adapter.focuser_move({'position': 1700})),
+                    ('stop', lambda: adapter.focuser_stop({}))):
+    try:
+        call()
+    except BridgeError as error:
+        assert error.code == 'focuser_disconnected', (label, error.code)
+    else:
+        raise AssertionError('disconnected focuser accepted %s' % label)
+focuser.Connected = True
+assert app.Mounts.SelectedMount.Tracking is False
+assert app.Mounts.SelectedMount.connect_calls == []
+assert not hasattr(adapter.mount, 'connection_set')
+# No focuser selected -> unavailable status and structured refusal.
+app.Focusers.SelectedFocuser = None
+missing_focuser = adapter.focuser_status({})
+assert missing_focuser['available'] is False and missing_focuser['reason'] == 'no_focuser'
+for label, call in (('move', lambda: adapter.focuser_move({'position': 1200})),
+                    ('stop', lambda: adapter.focuser_stop({}))):
+    try:
+        call()
+    except BridgeError as error:
+        assert error.code == 'no_focuser', (label, error.code)
+    else:
+        raise AssertionError('missing focuser accepted %s' % label)
+app.Focusers.SelectedFocuser = focuser
+
+# Live Stacking: capability-gated control of an active SharpCap session only.
+inactive_stack = adapter.livestack_status({})
+assert inactive_stack['supported'] is True and inactive_stack['active'] is False
+assert inactive_stack['reason'] == 'not_active' and inactive_stack['can_save_stack'] is False
+for label, call in (('action', lambda: adapter.livestack_action({'action': 'reset'})),
+                    ('save', lambda: adapter.livestack_save({'mode': 'stack'}))):
+    try:
+        call()
+    except BridgeError as error:
+        assert error.code == 'livestack_inactive', (label, error.code)
+    else:
+        raise AssertionError('inactive live stack accepted %s' % label)
+live_stack = LiveStackTransform(tempfile.mkdtemp())
+mount_before = app.Mounts.SelectedMount
+app.LiveStacking = live_stack
+live_status = adapter.livestack_status({})
+assert live_status['active'] is False and live_status['transform_present'] is True
+app.IsLiveStacking = True
+app.LiveStacking = live_stack
+live_status = adapter.livestack_status({})
+assert live_status['active'] is True and live_status['stacked_frames'] == 10
+assert live_status['total_frames'] == 12 and live_status['paused'] is False
+assert live_status['drift_offset'] == {'x': 1.5, 'y': -0.25}
+assert live_status['can_pause'] is True and live_status['can_save_stack'] is True
+assert live_status['save_stack_method'] == 'SaveFrame'
+assert live_status['save_viewed_method'] == 'SaveFrameAsSeen'
+paused_ls = adapter.livestack_action({'action': 'pause'})
+assert paused_ls['confirmed'] is True and paused_ls['method'] == 'Actions.Pause'
+assert live_stack.IsPaused is True and live_stack.Actions.calls == ['Pause']
+try:
+    adapter.livestack_action({'action': 'pause'})
+except BridgeError as error:
+    assert error.code == 'invalid_state', error.code
+else:
+    raise AssertionError('live stack accepted duplicate pause')
+resumed_ls = adapter.livestack_action({'action': 'resume'})
+assert resumed_ls['confirmed'] is True and live_stack.IsPaused is False
+stretch_ls = adapter.livestack_action({'action': 'auto_stretch'})
+assert stretch_ls['dispatched'] is True and stretch_ls['confirmed'] is None
+assert live_stack.Actions.calls[-1] == 'DoAutoStretch'
+balance_ls = adapter.livestack_action({'action': 'auto_white_balance'})
+assert balance_ls['dispatched'] is True and live_stack.Actions.calls[-1] == 'DoAutoWhiteBalance'
+saved_ls = adapter.livestack_save({'mode': 'stack', 'bit_depth': 16})
+assert saved_ls['confirmed'] is True and saved_ls['method'] == 'SaveFrame'
+assert saved_ls['bit_depth'] == 16 and saved_ls['file_size'] > 0
+assert os.path.isfile(saved_ls['file'])
+assert live_stack.save_args[-1] == ('SaveFrame', 16, None)
+saved_default = adapter.livestack_save({'mode': 'stack'})
+assert saved_default['bit_depth'] == 16 and saved_default['confirmed'] is True
+viewed_ls = adapter.livestack_save({'mode': 'viewed'})
+assert viewed_ls['confirmed'] is True and viewed_ls['method'] == 'SaveFrameAsSeen'
+assert live_stack.save_args[-1] == ('SaveFrameAsSeen', None, None)
+for bad in ({}, {'action': 'start'}, {'action': 'stop'}, {'action': 'pause', 'x': 1}):
+    try:
+        adapter.livestack_action(bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad, error.code)
+    else:
+        raise AssertionError('livestack.action accepted %r' % (bad,))
+for bad in ({}, {'mode': 'other'}, {'mode': 'viewed', 'bit_depth': 8},
+            {'mode': 'stack', 'bit_depth': 32}, {'mode': 'stack', 'filename': 'x'}):
+    try:
+        adapter.livestack_save(bad)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad, error.code)
+    else:
+        raise AssertionError('livestack.save accepted %r' % (bad,))
+reset_ls = adapter.livestack_action({'action': 'reset'})
+assert reset_ls['confirmed'] is True and live_stack.StackedFrames == 0
+try:
+    adapter.livestack_save({'mode': 'stack'})
+except BridgeError as error:
+    assert error.code == 'empty_stack', error.code
+else:
+    raise AssertionError('empty live stack was saved')
+live_stack.StackedFrames = 5
+adapter.capture.starting = True
+for label, call in (('action', lambda: adapter.livestack_action({'action': 'reset'})),
+                    ('save', lambda: adapter.livestack_save({'mode': 'stack'}))):
+    try:
+        call()
+    except BridgeError as error:
+        assert error.code == 'busy', (label, error.code)
+    else:
+        raise AssertionError('live stack %s ran during capture' % label)
+adapter.capture.starting = False
+with adapter.mount.jog_lock:
+    adapter.mount.jog = {'lease_id': 'live-stack-jog'}
+try:
+    adapter.livestack_save({'mode': 'stack'})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('live stack saved during mount jog')
+with adapter.mount.jog_lock:
+    adapter.mount.jog = None
+original_solve_lock = adapter.solves.lock
+adapter.solves.lock = threading.Lock()
+assert adapter.solves.lock.acquire(False)
+try:
+    adapter.livestack_action({'action': 'auto_stretch'})
+except BridgeError as error:
+    assert error.code == 'busy', error.code
+else:
+    raise AssertionError('live stack action bypassed solver admission lock')
+finally:
+    adapter.solves.lock.release()
+    adapter.solves.lock = original_solve_lock
+assert app.Mounts.SelectedMount is mount_before
+assert app.Mounts.SelectedMount.Tracking is False
+assert sorted(adapter.command_handlers) == sorted(CONTROL_ADAPTER_COMMANDS)
+for name in adapter.command_handlers:
+    assert not (name.startswith('livestack.') and
+                (name.endswith('.start') or name.endswith('.stop'))), name
+app.LiveStacking = None
+app.IsLiveStacking = False
+adapter.control_preview.close()
 
 # Reload only imports Control modules; an accidental observing module is not loaded.
 replacement = adapter.reload_adapter()
@@ -540,7 +1528,9 @@ assert 'preview_session' not in replacement.snapshot()
 replacement.close()
 print('control adapter contract ok')
 '''
-        result = subprocess.run([sys.executable, '-c', code], cwd=str(ROOT),
+        # Pass the large contract script on stdin: Windows CreateProcess caps a
+        # command line at about 32K characters and would fail with WinError 206.
+        result = subprocess.run([sys.executable, '-'], input=code, cwd=str(ROOT),
                                 capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -580,6 +1570,76 @@ class GatewayControlTests(unittest.TestCase):
             'POST', '/api/pair/redeem', {'pairing_token': 'a' * 24})
         self.assertEqual(status, 403)
 
+    def test_local_auto_login_is_loopback_full_token_and_never_leaks_secrets(self):
+        from bridge.config import short_code
+        # LAN pairing stays disabled when local auto-login is available.
+        status, _, body = self.harness.request(
+            'POST', '/api/pair/create', {}, bearer=TOKEN)
+        self.assertEqual(status, 403)
+        self.assertEqual(json.loads(body.decode('utf-8')).get('code'), 'lan_disabled')
+
+        def create(bearer=None, origin=None):
+            status, _, body = self.harness.request(
+                'POST', '/api/local/create', {}, bearer=bearer, origin=origin)
+            try:
+                payload = json.loads(body.decode('utf-8'))
+            except ValueError:
+                payload = {}
+            return status, payload
+
+        def redeem(code, origin=None):
+            status, _, body = self.harness.request(
+                'POST', '/api/local/redeem', {'login_token': code}, origin=origin)
+            try:
+                payload = json.loads(body.decode('utf-8'))
+            except ValueError:
+                payload = {}
+            return status, payload
+
+        self.assertEqual(create(bearer=None)[0], 401)
+        self.assertEqual(create(bearer=short_code(TOKEN))[0], 401)
+        self.assertEqual(create(bearer='wrong-token-000000')[0], 401)
+        self.assertEqual(create(origin='https://evil.example')[0], 403)
+        status, issued = create(bearer=TOKEN)
+        self.assertEqual(status, 200)
+        self.assertTrue(issued.get('ok'))
+        code = issued.get('login_token')
+        self.assertIsInstance(code, str)
+        self.assertGreaterEqual(len(code), 16)
+        self.assertNotEqual(code, TOKEN)
+        self.assertNotIn(TOKEN, code)
+        self.assertGreater(issued.get('expires_in'), 0)
+
+        self.assertEqual(redeem(code, origin='https://evil.example')[0], 403)
+        # Rejected cross-origin attempt must not consume the one-time code.
+        status, redeemed = redeem(code, origin=self.harness.base)
+        self.assertEqual(status, 200)
+        session = redeemed.get('session_token')
+        self.assertIsInstance(session, str)
+        self.assertGreaterEqual(len(session), 16)
+        self.assertNotEqual(session, TOKEN)
+        self.assertNotEqual(session, code)
+        self.assertNotIn(TOKEN, session)
+        self.assertEqual(redeem(code)[0], 401)
+        status, payload = self.harness.command('ping', token=session)
+        self.assertEqual(status, 200)
+        self.assertTrue(payload.get('ok'))
+        # A temporary local session cannot mint more local login codes or
+        # pairing codes, and cannot be used as the full credential.
+        self.assertEqual(create(bearer=session)[0], 401)
+        self.assertEqual(create(bearer=session, origin='https://evil.example')[0], 403)
+        status, payload = self.harness.command('ping', token='wrong-session-000000')
+        self.assertEqual(status, 401)
+        # Local short code keeps working unchanged.
+        self.assertEqual(self.harness.command('ping', token=short_code(TOKEN))[0], 200)
+
+        log_path = Path(self.harness.temp.name) / 'gateway-events.log'
+        log_text = log_path.read_text(encoding='utf-8') if log_path.exists() else ''
+        for secret in (TOKEN, code, session):
+            self.assertNotIn(secret, log_text)
+        self.assertIn('local_login_code_issued', log_text)
+        self.assertIn('local_login_redeemed', log_text)
+
     def test_control_page_is_served_without_images_or_observing_links(self):
         status, headers, body = self.harness.request('GET', '/control')
         self.assertEqual(status, 200)
@@ -613,6 +1673,47 @@ class GatewayControlTests(unittest.TestCase):
                             {'id': 'x', 'token': 'wrong', 'command': 'ping', 'params': {}})
         self.assertEqual(response['error']['code'], 'unauthorized')
 
+    def test_router_refreshes_declared_allowlist_on_hot_reload_but_keeps_narrow_lists(self):
+        from bridge.core import Router
+
+        class DummyAdapter(object):
+            name = 'dummy'
+
+            def __init__(self, allowed, commands, replacement=None):
+                self.allowed_commands = frozenset(allowed)
+                self.command_handlers = {
+                    name: (lambda params, name=name: {'command': name, 'params': params})
+                    for name in commands}
+                self.replacement = replacement
+
+            def reload_adapter(self):
+                return self.replacement
+
+        def request(router, command):
+            return router.handle({'id': 1, 'token': TOKEN, 'command': command,
+                                  'params': {}})
+
+        old_allowed = ('ping', 'bridge.reload_adapter', 'old.cmd')
+        replacement = DummyAdapter(old_allowed + ('new.cmd',),
+                                   ('old.cmd', 'new.cmd'))
+        old = DummyAdapter(old_allowed, ('old.cmd',), replacement=replacement)
+        router = Router(TOKEN, old, allowed_commands=old_allowed)
+        self.assertTrue(request(router, 'old.cmd')['ok'])
+        self.assertEqual(request(router, 'new.cmd')['error']['code'], 'unknown_command')
+        self.assertTrue(request(router, 'bridge.reload_adapter')['ok'])
+        self.assertTrue(request(router, 'new.cmd')['ok'])
+        self.assertTrue(request(router, 'old.cmd')['ok'])
+
+        # A caller-supplied narrower allowlist must never be widened by reload.
+        replacement2 = DummyAdapter(old_allowed + ('new.cmd',),
+                                    ('old.cmd', 'new.cmd'))
+        declared = old_allowed + ('unused.cmd',)
+        old2 = DummyAdapter(declared, ('old.cmd',), replacement=replacement2)
+        narrow = Router(TOKEN, old2, allowed_commands=old_allowed)
+        self.assertTrue(request(narrow, 'bridge.reload_adapter')['ok'])
+        self.assertEqual(request(narrow, 'new.cmd')['error']['code'], 'unknown_command')
+        self.assertEqual(narrow.allowed_commands, frozenset(old_allowed))
+
     def test_control_adapter_refreshes_allowlist_on_hot_reload(self):
         source = (ROOT / 'bridge' / 'sharpcap_control.py').read_text(encoding='utf-8')
         self.assertIn("if 'bridge.control_api' in sys.modules:", source)
@@ -626,6 +1727,7 @@ class GatewayControlTests(unittest.TestCase):
                          sorted(CONTROL_ADAPTER_COMMANDS))
         for forbidden in EXCLUDED_COMMANDS:
             self.assertNotIn(forbidden, payload['result']['adapter_commands'])
+        self.assertNotIn('mount.connection.set', payload['result']['adapter_commands'])
 
     def test_offline_catalog_is_local_and_control_commands_work(self):
         status, payload = self.harness.command(
@@ -655,11 +1757,27 @@ class GatewayControlTests(unittest.TestCase):
                         'sharpcap.reticule.status', 'sharpcap.reticule.set',
                         'annotation.identify.start',
                         'annotation.identify.status', 'camera.save_viewed',
-                        'camera.format.set'):
+                        'camera.format.set', 'camera.output_format.set',
+                        'camera.capture.status', 'camera.capture.still',
+                        'camera.capture.cancel', 'camera.recording.start',
+                        'camera.recording.stop',
+                        'camera.list', 'camera.select', 'display.zoom.set',
+                        'mount.list',
+                        'camera.thermal.status', 'camera.thermal.set',
+                        'scope.status', 'scope.target_name.set',
+                        'scope.night_mode.set', 'scope.keep_awake.set',
+                        'scope.live_view.restore',
+                        'focuser.status', 'focuser.move', 'focuser.stop',
+                        'livestack.status', 'livestack.action', 'livestack.save'):
             status, payload = self.harness.command(command, {})
             self.assertEqual(status, 200)
             self.assertTrue(payload['ok'], (command, payload))
-            if command != 'camera.format.set':
+            if command not in ('camera.format.set', 'camera.output_format.set',
+                               'camera.capture.status', 'camera.capture.still',
+                               'camera.capture.cancel', 'camera.recording.start',
+                               'camera.recording.stop',
+                               'camera.list', 'camera.select', 'display.zoom.set',
+                               'mount.list'):
                 self.assertIn(command, [call[0] for call in self.harness.adapter.calls], command)
 
     def test_direct_messier_list_with_altitude_degrades_safely(self):
@@ -1094,29 +2212,159 @@ class LauncherCapabilityTests(unittest.TestCase):
         from scripts import windows_launcher as launcher
         listener = socket.socket()
         listener.bind(('127.0.0.1', 0))
-        listener.listen(1)
+        listener.listen(2)
         port = listener.getsockname()[1]
-        seen = {}
+        seen = []
 
         def serve():
-            connection, _ = listener.accept()
             try:
-                data = connection.makefile('rb').readline()
-                seen.update(json.loads(data.decode('utf-8')))
-                response = {'id': seen.get('id'), 'ok': True, 'result': {
-                    'protocol': '0.2', 'backend': 'sharpcap-experimental',
-                    'adapter_commands': ['sharpcap.annotation.status']}}
-                connection.sendall((json.dumps(response) + '\n').encode('utf-8'))
+                for _ in range(2):
+                    connection, _ = listener.accept()
+                    try:
+                        data = connection.makefile('rb').readline()
+                        request = json.loads(data.decode('utf-8'))
+                        seen.append(request)
+                        if request.get('command') == 'ping':
+                            result = {
+                                'protocol': '0.2', 'backend': 'sharpcap-experimental',
+                                'adapter_commands': ['display.get',
+                                                     'sharpcap.annotation.status']}
+                        else:
+                            result = {'available': True}
+                        response = {'id': request.get('id'), 'ok': True,
+                                    'result': result}
+                        connection.sendall((json.dumps(response) + '\n').encode('utf-8'))
+                    finally:
+                        connection.close()
             finally:
-                connection.close()
                 listener.close()
         thread = threading.Thread(target=serve, daemon=True)
         thread.start()
         result = launcher.bridge_ping(TOKEN, '127.0.0.1', port)
         thread.join(2)
         self.assertTrue(result['ping_ok'])
-        self.assertEqual(result['adapter_commands'], ['sharpcap.annotation.status'])
-        self.assertEqual(seen['command'], 'ping')
+        self.assertTrue(result['ui_ok'])
+        self.assertIsNone(result['ui_error'])
+        self.assertEqual(result['adapter_commands'],
+                         ['display.get', 'sharpcap.annotation.status'])
+        self.assertEqual([item['command'] for item in seen],
+                         ['ping', 'display.get'])
+
+    def test_public_launcher_treats_ui_dispatched_unsupported_as_responsive(self):
+        from scripts import windows_launcher as launcher
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(2)
+        port = listener.getsockname()[1]
+        seen = []
+
+        def serve():
+            try:
+                for _ in range(2):
+                    connection, _ = listener.accept()
+                    try:
+                        request = json.loads(
+                            connection.makefile('rb').readline().decode('utf-8'))
+                        seen.append(request.get('command'))
+                        if request.get('command') == 'ping':
+                            response = {'id': request.get('id'), 'ok': True, 'result': {
+                                'protocol': '0.2', 'backend': 'sharpcap-experimental',
+                                'adapter_commands': ['display.get']}}
+                        else:
+                            # SharpCap with no camera selected: display.get is
+                            # dispatched to the UI thread and refused there.
+                            response = {'id': request.get('id'), 'ok': False, 'error': {
+                                'code': 'unsupported',
+                                'message': 'Display control BlackLevelControl is unavailable'}}
+                        connection.sendall((json.dumps(response) + '\n').encode('utf-8'))
+                    finally:
+                        connection.close()
+            finally:
+                listener.close()
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        result = launcher.bridge_ping(TOKEN, '127.0.0.1', port)
+        thread.join(2)
+        self.assertTrue(result['ping_ok'])
+        self.assertTrue(result['ui_ok'])
+        self.assertIsNone(result['ui_error'])
+        self.assertEqual(seen, ['ping', 'display.get'])
+
+    def test_public_launcher_rejects_listener_level_error_as_ui_proof(self):
+        from scripts import windows_launcher as launcher
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(2)
+        port = listener.getsockname()[1]
+
+        def serve():
+            try:
+                for _ in range(2):
+                    connection, _ = listener.accept()
+                    try:
+                        request = json.loads(
+                            connection.makefile('rb').readline().decode('utf-8'))
+                        if request.get('command') == 'ping':
+                            response = {'id': request.get('id'), 'ok': True, 'result': {
+                                'protocol': '0.2', 'backend': 'sharpcap-experimental',
+                                'adapter_commands': ['display.get']}}
+                        else:
+                            response = {'id': request.get('id'), 'ok': False, 'error': {
+                                'code': 'unknown_command',
+                                'message': 'Command is not allowed'}}
+                        connection.sendall((json.dumps(response) + '\n').encode('utf-8'))
+                    finally:
+                        connection.close()
+            finally:
+                listener.close()
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        result = launcher.bridge_ping(TOKEN, '127.0.0.1', port)
+        thread.join(2)
+        self.assertTrue(result['ping_ok'])
+        self.assertFalse(result['ui_ok'])
+        self.assertEqual(result['ui_error'], 'unknown_command')
+
+    def test_public_launcher_flags_frozen_ui_despite_successful_ping(self):
+        from scripts import windows_launcher as launcher
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(2)
+        port = listener.getsockname()[1]
+        commands = []
+
+        def serve():
+            try:
+                connection, _ = listener.accept()
+                try:
+                    request = json.loads(
+                        connection.makefile('rb').readline().decode('utf-8'))
+                    commands.append(request.get('command'))
+                    response = {'id': request.get('id'), 'ok': True, 'result': {
+                        'protocol': '0.2', 'backend': 'sharpcap-experimental',
+                        'adapter_commands': ['display.get']}}
+                    connection.sendall((json.dumps(response) + '\n').encode('utf-8'))
+                finally:
+                    connection.close()
+                connection, _ = listener.accept()
+                try:
+                    request = json.loads(
+                        connection.makefile('rb').readline().decode('utf-8'))
+                    commands.append(request.get('command'))
+                    time.sleep(0.4)
+                finally:
+                    connection.close()
+            finally:
+                listener.close()
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        result = launcher.bridge_ping(TOKEN, '127.0.0.1', port,
+                                      timeout=0.5, ui_timeout=0.15)
+        thread.join(2)
+        self.assertTrue(result['ping_ok'])
+        self.assertFalse(result['ui_ok'])
+        self.assertEqual(result['ui_error'], 'timeout')
+        self.assertEqual(commands, ['ping', 'display.get'])
 
     def test_conflicting_internal_gateway_is_reported_not_reused_or_killed(self):
         from scripts import windows_launcher as launcher

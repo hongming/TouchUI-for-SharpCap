@@ -16,8 +16,9 @@ from scripts.launcher_widgets import (Spinner, StarryArt, TouchButton,
                                       draw_icon, draw_logo, rounded_rect)
 from scripts.launcher_theme import (CORNER, HEADER_HEIGHT, PAGE_PAD_X,
                                     PAGE_PAD_Y, PRIMARY_HEIGHT, ROW_HEIGHT,
-                                    TILE_HEIGHT, WINDOW_HEIGHT, WINDOW_WIDTH,
-                                    Theme)
+                                    TILE_HEIGHT, WINDOW_HEIGHT,
+                                    WINDOW_MIN_HEIGHT, WINDOW_MIN_WIDTH,
+                                    WINDOW_WIDTH, Theme)
 
 
 class ScrollArea(tk.Frame):
@@ -133,6 +134,7 @@ class LauncherUI(object):
         self.back_button = None
         self.settings_button = None
         self.language_button = None
+        self.header_title_label = None
         self.language_menu = None
         self.language_menu_buttons = {}
         self.language_menu_heading = None
@@ -150,6 +152,9 @@ class LauncherUI(object):
         self.pin_copy = None
         self.pin_feedback = None
         self.allow_lan_switch = None
+        self._startup_guard_after = None
+        self._startup_guard_after_late = None
+        self._startup_guard_after_idle = None
         self._setup_window()
         self._build_shell()
 
@@ -167,11 +172,86 @@ class LauncherUI(object):
         avail_h = max(t.px(360), screen_h - t.px(110))
         width = min(width, avail_w)
         height = min(height, avail_h)
+        try:
+            # Never inherit a maximized/zoomed state from the window manager.
+            # Leave withdrawn/iconic roots alone so background tests and
+            # --start-all launches keep their current visibility.
+            if str(root.state()) not in ('withdrawn', 'iconic', 'normal'):
+                root.state('normal')
+        except Exception:
+            pass
         root.geometry('%dx%d' % (width, height))
-        root.minsize(min(t.px(440), avail_w), min(t.px(430), avail_h))
+        root.minsize(min(t.px(WINDOW_MIN_WIDTH), avail_w),
+                     min(t.px(WINDOW_MIN_HEIGHT), avail_h))
         root.resizable(True, True)
         self._initial_width = width
         self._initial_height = height
+        # Some Windows launch paths (for example a shortcut/.cmd wrapper that
+        # passes a maximized show state) apply the maximize after Tk is
+        # constructed and mapped.  Re-check on idle and shortly afterwards so
+        # the compact startup size wins.  On Windows, also consult Win32
+        # IsZoomed/ShowWindow directly: a window maximized by the startup show
+        # state can still report Tk state "normal", in which case wm geometry
+        # alone would not restore it.
+        try:
+            self._startup_guard_after_idle = self.root.after_idle(
+                self._apply_compact_startup_window)
+            self._startup_guard_after = self.root.after(
+                80, self._apply_compact_startup_window)
+            self._startup_guard_after_late = self.root.after(
+                400, self._apply_compact_startup_window)
+        except Exception:
+            self._startup_guard_after_idle = None
+            self._startup_guard_after = None
+            self._startup_guard_after_late = None
+
+    def _win32_window_frame(self):
+        if os.name != 'nt':
+            return 0
+        try:
+            frame = self.root.wm_frame()
+            if not frame:
+                return 0
+            return int(str(frame), 16)
+        except Exception:
+            return 0
+
+    def _apply_compact_startup_window(self):
+        if getattr(self.app, 'closed', False):
+            return
+        try:
+            state = str(self.root.state())
+            user32 = None
+            hwnd = 0
+            if os.name == 'nt':
+                try:
+                    import ctypes
+                    user32 = ctypes.windll.user32
+                    hwnd = self._win32_window_frame()
+                except Exception:
+                    user32 = None
+                    hwnd = 0
+            zoomed_os = bool(user32 and hwnd and user32.IsZoomed(hwnd))
+            if state in ('iconic', 'withdrawn') and not zoomed_os:
+                return
+            restored = False
+            if state in ('zoomed', 'maximized'):
+                self.root.state('normal')
+                restored = True
+            if zoomed_os:
+                try:
+                    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+                    restored = True
+                except Exception:
+                    pass
+            width = self.root.winfo_width()
+            height = self.root.winfo_height()
+            if (restored or width > self._initial_width or
+                    height > self._initial_height):
+                self.root.geometry('%dx%d' % (self._initial_width,
+                                              self._initial_height))
+        except Exception:
+            pass
 
     def _build_shell(self):
         t = self.theme
@@ -192,6 +272,15 @@ class LauncherUI(object):
             pass
 
     def destroy(self):
+        for attr in ('_startup_guard_after', '_startup_guard_after_late',
+                     '_startup_guard_after_idle'):
+            handle = getattr(self, attr, None)
+            if handle:
+                try:
+                    self.root.after_cancel(handle)
+                except Exception:
+                    pass
+                setattr(self, attr, None)
         self._destroy_language_menu()
         self._run_cleanup()
         try:
@@ -212,6 +301,7 @@ class LauncherUI(object):
             width = event.width if event is not None else self.host.winfo_width()
             if width > 1:
                 self._update_wraps(width)
+                self._sync_header_title(width)
         except Exception:
             pass
 
@@ -326,7 +416,7 @@ class LauncherUI(object):
         btn = TouchButton(parent, self.theme, text=text, command=command,
                           kind='row', icon=icon, subtitle=subtitle,
                           height=height, state=state, **kwargs)
-        btn.pack(fill='x', pady=(0, self.s(10)))
+        btn.pack(fill='x', pady=(0, self.s(4)))
         return btn
 
     def add_link(self, parent, text, command, icon=None, state='normal',
@@ -444,6 +534,30 @@ class LauncherUI(object):
         app.qr_canvas = self.qr_canvas
         app.pair_countdown_label = self.pair_countdown_label
 
+    def _header_title_text(self, width=None):
+        try:
+            if width is None:
+                width = self.root.winfo_width()
+            if not width or width <= 1:
+                width = self._initial_width
+        except Exception:
+            width = self._initial_width
+        if width < self.s(356):
+            return 'TouchUI'
+        return 'TouchUI for SharpCap'
+
+    def _sync_header_title(self, width=None):
+        label = getattr(self, 'header_title_label', None)
+        if label is None:
+            return
+        try:
+            if label.winfo_exists():
+                text = self._header_title_text(width)
+                if label.cget('text') != text:
+                    label.configure(text=text)
+        except Exception:
+            pass
+
     def _render_header(self):
         t = self.theme
         for child in list(self.header.winfo_children()):
@@ -451,7 +565,8 @@ class LauncherUI(object):
         self.back_button = None
         self.settings_button = None
         self.language_button = None
-        pad = t.px(14)
+        self.header_title_label = None
+        pad = t.px(10)
         target = self.app.back_target()
         show_back = target is not None and self.app.page not in (
             'starting', 'phone_enabling')
@@ -471,17 +586,18 @@ class LauncherUI(object):
                              bg=t.color('header'), highlightthickness=0, bd=0)
             logo.pack(pady=t.px(11))
             draw_logo(logo, 0, 0, size)
-        title = tk.Label(self.header, text='TouchUI for SharpCap',
+        title = tk.Label(self.header, text=self._header_title_text(),
                          bg=t.color('header'), fg=t.color('text'),
                          font=t.fonts['body_bold'])
-        title.pack(side='left', padx=(t.px(10), 0))
+        title.pack(side='left', padx=(t.px(8), 0))
+        self.header_title_label = title
         if self.app.can_open_settings():
             self.settings_button = TouchButton(
                 self.header, t, text='', command=self.app.open_settings,
                 kind='icon', icon='gear', width=44, height=44,
                 bg=t.color('header'), text_color=t.color('muted'),
                 icon_color=t.color('muted'))
-            self.settings_button.pack(side='right', padx=(0, t.px(12)))
+            self.settings_button.pack(side='right', padx=(0, t.px(8)))
         self.language_button = TouchButton(
             self.header, t, text=self.app._language_name(self.app.language),
             command=self.app.toggle_language_menu, kind='secondary',
@@ -489,7 +605,7 @@ class LauncherUI(object):
             radius=12)
         self.language_button.pack(
             side='right',
-            padx=(0, t.px(8) if self.settings_button is not None else t.px(12)))
+            padx=(0, t.px(6) if self.settings_button is not None else t.px(10)))
 
     # -- language menu ----------------------------------------------------
     def show_language_menu(self):
@@ -594,14 +710,19 @@ class LauncherUI(object):
         t = self.theme
         try:
             root_h = max(self.root.winfo_height(), self._initial_height)
-            art_logical = max(132, min(196, int(root_h / t.scale) - 348))
+            art_logical = max(150, min(280, int(root_h / t.scale) - 360))
         except Exception:
-            art_logical = 196
+            art_logical = 280
         art = StarryArt(self.page_frame, t, height=art_logical)
         art.pack(fill='x', pady=(0, self.s(2)))
-        body = tk.Frame(self.page_frame, bg=t.color('window'))
-        body.pack(fill='both', expand=True, padx=self.s(PAGE_PAD_X),
-                  pady=(self.s(6), self.s(16)))
+        outer = tk.Frame(self.page_frame, bg=t.color('window'))
+        outer.pack(fill='both', expand=True)
+        outer.grid_rowconfigure(0, weight=1)
+        outer.grid_rowconfigure(2, weight=1)
+        outer.grid_columnconfigure(0, weight=1)
+        body = tk.Frame(outer, bg=t.color('window'))
+        body.grid(row=1, column=0, sticky='ew', padx=self.s(PAGE_PAD_X),
+                  pady=(self.s(2), self.s(14)))
         self.page_title(body, self.app._t('准备开始观测'),
                         self.app._t('启动后，可在这台电脑或手机上控制 SharpCap。'))
         self.add_primary(body, self.app._t('一键启动'), self.app.start_all,
@@ -639,7 +760,7 @@ class LauncherUI(object):
                 pass
 
     def _render_ready(self):
-        body = self._prepare()
+        body = self._center_body(pad_y=0)
         status = self.make_label(body, '●  ' + self.app._t('SharpCap 已连接'),
                                  style='status', fg=self.color('success'))
         status.pack(pady=(self.s(2), self.s(2)))
@@ -753,14 +874,16 @@ class LauncherUI(object):
         self.spot(body, 'check', 'ok')
         self.page_title(
             body, self.app._t('已请求打开本机控制台'),
-            self.app._t('请在浏览器中输入连接码，完成登录。'))
+            self.app._t('本机控制台已自动登录，无需输入连接码。')
+            if getattr(self.app, 'local_auto_login', False)
+            else self.app._t('请在浏览器中输入连接码，完成登录。'))
         self.add_primary(body, self.app._t('查看本机连接码'),
                          self.app.open_local_from_desktop, icon=None,
                          state='disabled' if self.app.busy else 'normal')
         self.add_link(body, self.app._t('返回控制中心'), self.app.go_ready)
 
     def _render_phone_permission(self):
-        body = self._center_body()
+        body = self._prepare(scroll=True, pad_y=16)
         self.spot(body, 'wifi', 'gold')
         self.page_title(body, self.app._t('允许手机连接？'),
                         self.app._t('手机和电脑需连接同一个可信的私人网络。'))
@@ -799,7 +922,7 @@ class LauncherUI(object):
                         self.app._t('正在重新启动控制服务…'))
 
     def _render_phone_qr(self):
-        body = self._center_body(pad_y=4)
+        body = self._center_body(pad_y=0)
         if self.app.pair_error:
             self.spot(body, 'warn', 'warn')
             self.page_title(body, self.app._t('无法生成配对二维码'),
@@ -822,19 +945,27 @@ class LauncherUI(object):
         heading.pack(pady=(0, self.s(1)))
         sub = self.make_label(body, self.app._t('手机和电脑需在同一局域网'),
                               style='small', fg=self.color('small'))
-        sub.pack(pady=(0, self.s(6)))
+        sub.pack(pady=(0, self.s(4)))
         if has_url:
-            max_size = min(self.s(238), max(self.s(150),
-                           int(self._content_logical_h() * self.theme.scale) - self.s(250)))
+            # Reserve the fixed heading/countdown/button height and let the
+            # code use whatever remains of the tall narrow window (5px modules
+            # at the default 360x720 size, still enlarging on bigger windows).
+            try:
+                available = (int(self.root.winfo_height())
+                             - self.s(HEADER_HEIGHT) - self.s(4))
+            except Exception:
+                available = self.s(360)
+            max_size = min(self.s(238),
+                           max(self.s(150), available - self.s(132)))
             qr_canvas, drawn = self._draw_qr(pairing.get('url'), max_size, body)
-            qr_canvas.pack(pady=(self.s(2), self.s(5)))
+            qr_canvas.pack(pady=(self.s(2), self.s(3)))
             self.qr_canvas = qr_canvas
             remain = self.app.pairing_remaining()
             label_text = self.app._t('一次有效 · {remaining} 后过期',
                                      remaining=self._format_remaining(remain))
             remain_lbl = self.make_label(body, label_text, style='body_bold',
                                          fg=self.color('text'))
-            remain_lbl.pack(pady=(0, self.s(2)))
+            remain_lbl.pack(pady=(0, self.s(1)))
             self.pair_countdown_label = remain_lbl
             if not pairing.get('flow_id'):
                 hint = self.make_label(
@@ -853,7 +984,7 @@ class LauncherUI(object):
             loading.pack(pady=(0, self.s(8)))
             self.pair_countdown_label = None
         row = tk.Frame(body, bg=self.color('window'))
-        row.pack(pady=(self.s(3), 0))
+        row.pack(pady=(self.s(1), 0))
         self.add_button(row, self.app._t('无法连接？'),
                         self.app.show_phone_help, kind='link', height=44,
                         text_color=self.color('blue')).pack(
@@ -910,7 +1041,7 @@ class LauncherUI(object):
                       lambda: self.app.request_pairing(refresh=True))
 
     def _render_phone_help(self):
-        body = self._prepare()
+        body = self._prepare(scroll=True, pad_y=16)
         self.page_title(body, self.app._t('手机打不开页面？'))
         text = '\n'.join([
             self.app._t('1. 确认手机和电脑连接同一个局域网（同一 Wi-Fi 或路由器）。'),
@@ -929,7 +1060,7 @@ class LauncherUI(object):
                         kind='secondary', height=48).pack(side='left', padx=self.s(6))
 
     def _render_missing_bridge(self):
-        body = self._center_body(pad_y=6)
+        body = self._prepare(scroll=True, pad_y=14)
         self.spot(body, 'warn', 'warn')
         self.page_title(body, self.app._t('SharpCap 已经在运行'),
                         self.app._t('还需要加载 TouchUI 控制脚本。'))
@@ -983,14 +1114,14 @@ class LauncherUI(object):
     def _group_heading(self, parent, text):
         lbl = self.make_label(parent, text, style='small_bold',
                               fg=self.color('small'), anchor='w')
-        lbl.pack(fill='x', pady=(self.s(10), self.s(4)))
+        lbl.pack(fill='x', pady=(self.s(3), self.s(1)))
         return lbl
 
     def _render_settings(self):
-        body = self._prepare(scroll=True)
-        title = self.make_label(body, self.app._t('设置'), style='title',
+        body = self._prepare(scroll=True, pad_y=4)
+        title = self.make_label(body, self.app._t('设置'), style='heading',
                                 anchor='w')
-        title.pack(fill='x', pady=(0, self.s(4)))
+        title.pack(fill='x', pady=(0, self.s(2)))
         self._group_heading(body, self.app._t('连接'))
         gateway = (self.app.snapshot or {}).get('gateway') or {}
         ready = self.app.runtime_state == 'ready'
@@ -1017,7 +1148,7 @@ class LauncherUI(object):
         self._group_heading(body, self.app._t('帮助与诊断'))
         self.add_row(body, self.app._t('连接诊断'),
                      self.app.show_diagnostics, icon='info',
-                     subtitle=self.app._t('查看 SharpCap、Bridge 与 Gateway 的实际状态'))
+                     subtitle=self.app._t('查看 SharpCap、Bridge 与 Gateway 状态'))
         self.add_row(body, self.app._t('故障排除'),
                      self.app.show_troubleshooting, icon='warn',
                      subtitle=self.app._t('无法启动、无法扫码或连接失败时的步骤'))
@@ -1027,8 +1158,8 @@ class LauncherUI(object):
                      icon='gear', subtitle=self.app._t('刷新状态、启动或停止控制服务等'))
 
         self._group_heading(body, self.app._t('关于'))
-        about = self.add_card(body, bg='card', padx=16, pady=12)
-        about.pack(fill='x', pady=(0, self.s(8)))
+        about = self.add_card(body, bg='card', padx=14, pady=6)
+        about.pack(fill='x', pady=(0, self.s(4)))
         name = self.make_label(about, 'TouchUI for SharpCap', style='body_bold',
                                anchor='w', wrap=False)
         name.pack(fill='x')
@@ -1036,14 +1167,14 @@ class LauncherUI(object):
         ver = self.make_label(
             about, self.app._t('构建：{build}', build=build),
             style='small', fg=self.color('muted'), anchor='w')
-        ver.pack(fill='x', pady=(self.s(3), 0))
+        ver.pack(fill='x', pady=(self.s(2), 0))
         note = self.make_label(
             about, self.app._t('独立、非官方的本地优先 SharpCap 触控伴随应用。'),
-            style='small', fg=self.color('muted'), anchor='w', margin=54)
-        note.pack(fill='x', pady=(self.s(3), 0))
+            style='small', fg=self.color('muted'), anchor='w', margin=80)
+        note.pack(fill='x', pady=(self.s(2), 0))
         back = self.add_button(body, self.app._t('返回启动器'),
-                               self.app.go_back, kind='link', height=48)
-        back.pack(pady=(self.s(8), self.s(8)))
+                               self.app.go_back, kind='link', height=44)
+        back.pack(pady=(self.s(3), self.s(0)))
 
     def _render_diagnostics(self):
         body = self._prepare(scroll=True, pad_y=14)

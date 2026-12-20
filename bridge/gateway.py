@@ -11,14 +11,13 @@ import json
 import time
 import uuid
 from pathlib import Path
-from http.server import ThreadingHTTPServer
 
 from bridge.annotation import normalise_targets
 from bridge.core import MAX_REQUEST, BridgeError
 from bridge.config import load_token
 from bridge.gateway_core import (COMMAND_TIMEOUT, CONTROL_COMMANDS, CONTROL_TIMEOUT,
-                                 GatewayEventLog, command_timeout, exchange,
-                                 handler_for as core_handler_for)
+                                 GatewayEventLog, GatewayHTTPServer, command_timeout,
+                                 exchange, handler_for as core_handler_for)
 from bridge.stream import LatestFrames, bridge_capture, frame_age_ms
 from bridge.control_preview import ControlLivePreviewHTTPExtension
 
@@ -528,8 +527,8 @@ if __name__ == '__main__':
     frames = LatestFrames(bridge_capture(token, args.bridge_port, artifact_directory,
                                          _gateway_exchange),
                           fps=args.preview_fps, on_idle=stop_preview_session_on_idle)
-    server = ThreadingHTTPServer((args.host, args.port),
-                                 handler_for(token, args.bridge_port, frames,
+    server = GatewayHTTPServer((args.host, args.port),
+                               handler_for(token, args.bridge_port, frames,
                                              artifact_directory, events=events))
     events.log('gateway_start', host=args.host, port=args.port, fps=args.preview_fps,
                preview_timeout=FIRST_FRAME_TIMEOUT)

@@ -80,6 +80,17 @@ class SolveTests(unittest.TestCase):
             self.assertEqual(self.starts, 0)
             setattr(owner, name, previous)
 
+    def test_extra_capture_busy_guard_refuses_start(self):
+        busy = {'value': True}
+        self.controller.extra_busy = lambda: busy['value']
+        with self.assertRaises(BridgeError) as caught:
+            self.controller.start({})
+        self.assertEqual(caught.exception.code, 'busy')
+        self.assertEqual(self.starts, 0)
+        busy['value'] = False
+        self.assertEqual(self.controller.start({})['state'], 'running')
+        self.assertEqual(self.starts, 1)
+
     def test_arbitrary_parameters_rejected(self):
         with self.assertRaises(BridgeError):
             self.controller.start({'script': 'anything'})

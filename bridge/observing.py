@@ -173,6 +173,34 @@ class ObservingExtension(object):
     def _after_identify_started(self):
         self.annotation_calibration = None
 
+    def _check_capture_extension(self):
+        with self.session_lock:
+            if self.preview_session is not None:
+                raise BridgeError('busy', 'Stop the preview session before capturing')
+        mode = getattr(self, 'mode', None)
+        if mode is not None:
+            with mode.lock:
+                task = mode.current
+                if task is not None and task.get('state') not in ('done', 'failed'):
+                    raise BridgeError('busy', 'Wait for the camera mode task to finish before capturing')
+
+    def _check_camera_change_extension(self):
+        with self.session_lock:
+            if self.preview_session is not None:
+                raise BridgeError('busy', 'Stop the preview session before switching cameras')
+        mode = getattr(self, 'mode', None)
+        if mode is not None:
+            with mode.lock:
+                task = mode.current
+                if task is not None and task.get('state') not in ('done', 'failed'):
+                    raise BridgeError('busy', 'Wait for the camera mode task to finish before switching cameras')
+
+    def _after_camera_changed(self):
+        self.annotation_calibration = None
+        with self.session_lock:
+            self.preview_session = None
+            self._clear_preview_identity()
+
     def _close_extension(self):
         super()._close_extension()
         self.annotation_calibration = None

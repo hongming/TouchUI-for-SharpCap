@@ -25,6 +25,9 @@ class Router(object):
         self.adapter = adapter
         self.allowed_commands = (None if allowed_commands is None
                                  else frozenset(allowed_commands))
+        declared = getattr(adapter, 'allowed_commands', None)
+        self.adapter_allowed_commands = (
+            None if declared is None else frozenset(declared))
 
     def handle(self, request):
         request_id = request.get('id') if isinstance(request, dict) else None
@@ -61,6 +64,17 @@ class Router(object):
                     raise BridgeError('unsupported', 'Adapter reload is unavailable')
                 previous = self.adapter
                 self.adapter = reload_adapter()
+                replacement_allowed = getattr(self.adapter, 'allowed_commands', None)
+                if replacement_allowed is not None:
+                    replacement_allowed = frozenset(replacement_allowed)
+                    # Refresh the Control allowlist only when the Router was
+                    # using the adapter's own declared allowlist. A narrower
+                    # explicit allowlist supplied by the caller stays intact.
+                    if (self.allowed_commands is not None and
+                            self.adapter_allowed_commands is not None and
+                            self.allowed_commands == self.adapter_allowed_commands):
+                        self.allowed_commands = replacement_allowed
+                    self.adapter_allowed_commands = replacement_allowed
                 close = getattr(previous, 'close', None)
                 if close is not None:
                     try:

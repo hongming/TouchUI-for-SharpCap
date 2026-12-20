@@ -432,7 +432,11 @@ class ControlPreviewController(object):
                 camera = self.adapter.camera()
                 if not bool(getattr(camera, 'IsOpen', True)):
                     raise BridgeError('camera_disconnected', 'Selected camera is not open')
-                if bool(getattr(camera, 'Capturing', False)):
+                if bool(getattr(camera, 'Capturing', False)) or bool(
+                        getattr(camera, 'CapturingSingleFrame', False)):
+                    raise BridgeError('busy', 'Do not start preview during a capture')
+                capture_busy = getattr(self.adapter, 'capture_busy', None)
+                if callable(capture_busy) and capture_busy():
                     raise BridgeError('busy', 'Do not start preview during a capture')
                 self.adapter._note_device(camera)
                 generation = int((getattr(self.adapter, '_device_state', None) or {}).get('generation') or 0)
@@ -613,7 +617,11 @@ class ControlPreviewController(object):
         camera = self.adapter.camera()
         if not bool(getattr(camera, 'IsOpen', True)):
             raise BridgeError('camera_disconnected', 'Selected camera is not open')
-        if bool(getattr(camera, 'Capturing', False)):
+        if bool(getattr(camera, 'Capturing', False)) or bool(
+                getattr(camera, 'CapturingSingleFrame', False)):
+            raise BridgeError('busy', 'Do not preview during a capture')
+        capture_busy = getattr(self.adapter, 'capture_busy', None)
+        if callable(capture_busy) and capture_busy():
             raise BridgeError('busy', 'Do not preview during a capture')
         self.adapter._note_device(camera)
         if str(camera) != camera_name:

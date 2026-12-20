@@ -501,26 +501,45 @@ class TouchButton(tk.Canvas):
 
     def _draw_row(self, w, h, fg, icon_fg):
         s = self.theme.px
-        left = s(18)
-        right = s(18)
+        left = s(14)
+        right = s(14)
         if self.icon:
-            icon_size = s(24)
+            icon_size = s(22)
             draw_icon(self, self.icon, left + icon_size / 2.0, h / 2.0,
                       icon_size, icon_fg)
-            left += icon_size + s(14)
+            left += icon_size + s(10)
+        text_w = max(10, w - left - right - s(6))
+        sub_font = self.theme.fonts['small']
+        if self.subtitle and sub_font.measure(self.subtitle) > text_w - s(2):
+            sub_font = self.theme.fonts['tiny']
         has_sub = bool(self.subtitle)
         if has_sub:
-            self.create_text(left, h * 0.36, text=self.text or '', fill=fg,
-                             font=self.font, anchor='w',
-                             width=max(10, w - left - right - s(18)))
-            self.create_text(left, h * 0.70, text=self.subtitle,
-                             fill=self.theme.color('muted'),
-                             font=self.theme.fonts['small'], anchor='w',
-                             width=max(10, w - left - right - s(18)))
+            # Lay out title + subtitle from measured bounding boxes instead of
+            # fixed fractions of the row height.  At 150% Windows DPI a wrapped
+            # subtitle is taller than a single line and fixed positions made it
+            # overlap the title.
+            title_id = self.create_text(
+                left, 0, text=self.text or '', fill=fg, font=self.font,
+                anchor='nw', width=text_w)
+            title_box = self.bbox(title_id)
+            title_h = max(1, (title_box[3] - title_box[1]) if title_box else 1)
+            gap = s(2)
+            sub_id = self.create_text(
+                left, 0, text=self.subtitle,
+                fill=self.theme.color('muted'),
+                font=sub_font, anchor='nw', width=text_w)
+            sub_box = self.bbox(sub_id)
+            sub_h = max(1, (sub_box[3] - sub_box[1]) if sub_box else 1)
+            total = title_h + gap + sub_h
+            if total > h - s(2):
+                gap = max(1, s(1))
+                total = title_h + gap + sub_h
+            top = max(float(s(1)), (h - total) / 2.0)
+            self.move(title_id, 0, top)
+            self.move(sub_id, 0, top + title_h + gap)
         else:
             self.create_text(left, h / 2.0, text=self.text or '', fill=fg,
-                             font=self.font, anchor='w',
-                             width=max(10, w - left - right - s(18)))
+                             font=self.font, anchor='w', width=text_w)
         # trailing chevron
         ax = w - right
         ay = h / 2.0

@@ -12,6 +12,7 @@ import base64
 import copy
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -43,13 +44,18 @@ class FakeCommandError(Exception):
         self.message = message or code
 
 
-def fake_identity(prefix='Fake', allowed=True):
+def fake_identity(prefix='Fake', allowed=True, connected=True):
     return {
         'mount_name': prefix + 'Mount',
         'driver_name': prefix + 'Driver',
+        'driver_description': prefix + ' Driver Description',
+        'driver_info': prefix + ' Driver Info',
+        'driver_version': '1.0',
         'driver_key': 'fake:' + prefix.lower(),
         'ascom_type': 'telescope',
         'mount_type': 'equatorial',
+        'sharpcap_connected': connected,
+        'connected': connected,
         'allowed': allowed,
     }
 
@@ -78,23 +84,103 @@ def fake_camera(device='FakeCam', exposure=100.0, gain=10.0):
                 'available': True, 'value': 1,
                 'numeric_values': [1, 2, 3],
             },
+            'ColourSpace': {
+                'available': True, 'read_only': False, 'connected': True,
+                'value': 'RAW8', 'available_values': ['RAW8', 'RAW16'],
+            },
+            'OutputFormat': {
+                'available': True, 'read_only': False, 'connected': True,
+                'value': 'PNG files (*.png)',
+                'available_values': ['PNG files (*.png)',
+                                     'FITS files (*.fits)',
+                                     'AVI files (*.avi)',
+                                     'SER files (*.ser)'],
+            },
         },
     }
 
 
-def fake_mount(tracking=False, slewing=False, allowed=True, prefix='Fake'):
-    identity = fake_identity(prefix, allowed)
+def fake_capture_format(value):
+    raw = str(value or '').strip()
+    lower = raw.lower()
+    if '.png' in lower or '(png' in lower or lower.startswith('png'):
+        return {'kind': 'still', 'format': 'PNG', 'extension': '.png'}
+    if '.fits' in lower or '.fit' in lower or '(fits' in lower or lower.startswith('fits'):
+        return {'kind': 'still', 'format': 'FITS', 'extension': '.fits'}
+    if '.avi' in lower or '(avi' in lower or lower.startswith('avi'):
+        return {'kind': 'video', 'format': 'AVI', 'extension': '.avi'}
+    if '.ser' in lower or '(ser' in lower or lower.startswith('ser'):
+        return {'kind': 'video', 'format': 'SER', 'extension': '.ser'}
+    return {'kind': '', 'format': '', 'extension': None}
+
+
+def fake_capture_state():
+    return {
+        'still': {
+            'capture_id': None, 'state': 'idle', 'path': None,
+            'format': None, 'output_format': None, 'saved': False,
+            'file_size': None, 'error': None, 'elapsed_seconds': 0.0,
+            'started_utc': None, 'finished_utc': None,
+            'cancelling': False, 'cancelled': False,
+        },
+        'recording': {
+            'capture_id': None, 'state': 'idle', 'active': False,
+            'external': False, 'confirmed': True, 'capturing': False,
+            'format': None, 'output_format': None, 'duration_seconds': None,
+            'elapsed_seconds': 0.0, 'remaining_seconds': None,
+            'overdue': False, 'last_filename': None, 'frame_count': None,
+            'stop_requested': False, 'stop_confirmed': True, 'error': None,
+            'started_utc': None, 'finished_utc': None,
+        },
+        'native': {
+            'camera': 'FakeCam', 'connected': True,
+            'capturing': False, 'capturing_single_frame': False,
+            'can_capture': True, 'can_still_capture': True,
+            'captured_frame_count': 0, 'capture_status': 'Idle',
+            'capture_provider': 'Fake', 'last_filename': None,
+            'output_format': None, 'output_format_kind': None,
+            'output_format_label': None, 'output_format_extension': None,
+        },
+    }
+
+
+def fake_display():
+    return {
+        'available': True, 'black': 0.0, 'mid': 0.5,
+        'white': 1.0, 'enabled': True,
+        'negative': False, 'continuous_auto_stretch': False,
+        'zoom_available': True, 'zoom': 100.0,
+    }
+
+
+def fake_mount(tracking=False, slewing=False, allowed=True, prefix='Fake', connected=True):
+    identity = fake_identity(prefix, allowed and connected, connected)
     return {
         'selected': True,
         'identity': identity,
         'state': {
-            'tracking': tracking,
-            'slewing': slewing,
+            'tracking': tracking if connected else False,
+            'slewing': slewing if connected else False,
+            'connected': connected,
             'can_set_tracking': True,
             'ra_hours': 10.0,
             'dec_deg': 20.0,
             'epoch': 'J2000',
             'at_park': False,
+        },
+        'connection': {
+            'connected': connected,
+            'connected_readable': True,
+            'is_connected': connected,
+            'is_connected_readable': True,
+            'ascom_connected': connected,
+            'ascom_connected_readable': True,
+            'slewing': slewing if connected else False,
+            'slewing_readable': True,
+            'tracking': tracking if connected else False,
+            'tracking_readable': True,
+            'connected_confirmed': connected,
+            'disconnected_confirmed': not connected,
         },
         'site': {
             'selected': True,
@@ -121,15 +207,136 @@ def fake_reticule():
     }
 
 
+def fake_scope_state():
+    return {
+        'target_name': {'available': True, 'value': 'Capture', 'error': None},
+        'night_mode': {'available': True, 'enabled': False, 'controllable': True,
+                       'error': None},
+        'keep_awake': {'available': True, 'enabled': False, 'controllable': True,
+                       'error': None},
+        'live_view': {'available': True, 'reason': None, 'opened': True,
+                      'live_view': True, 'is_previewing': True,
+                      'can_run_in_live_mode': True, 'paused': False,
+                      'can_start_preview': True, 'error': None},
+    }
+
+
+def fake_thermal_state():
+    return {
+        'available': True,
+        'cooling_supported': True,
+        'temperature_available': True,
+        'temperature_c': 21.5,
+        'heat_sink_available': False,
+        'heat_sink_temperature_c': None,
+        'cooler_on': False,
+        'cooler_on_controllable': True,
+        'cooler_power_percent': 0.0,
+        'target_temperature_c': 5.0,
+        'target_temperature_controllable': True,
+        'target_min_c': -10.0,
+        'target_max_c': 30.0,
+        'target_step_c': 0.5,
+        'reason': None,
+        'errors': {},
+    }
+
+
+def fake_focuser_state():
+    return {
+        'available': True,
+        'name': 'Fake Focuser',
+        'connected': True,
+        'position': 1000,
+        'is_moving': False,
+        'raw_is_moving': False,
+        'move_pending': False,
+        'target_position': None,
+        'move_unconfirmed': False,
+        'last_requested_position': None,
+        'temperature_available': True,
+        'temperature_c': 19.5,
+        'min_position': 0,
+        'max_step': 5000,
+        'step_size_um': 1.0,
+        'absolute_supported': True,
+        'can_move': True,
+        'can_stop': True,
+        'stop_method': 'Halt',
+        'move_reason': None,
+        'reason': None,
+        'errors': {},
+    }
+
+
+def fake_livestack_state(active=False):
+    return {
+        'supported': True,
+        'active': bool(active),
+        'transform_present': bool(active),
+        'paused': False if active else None,
+        'stacked_frames': 12 if active else None,
+        'total_frames': 16 if active else None,
+        'last_saved_at_frames': 0 if active else None,
+        'align_active': True if active else None,
+        'drift_offset': {'x': 1.25, 'y': -0.5} if active else None,
+        'errors': {},
+        '_methods': True,
+        '_pause_method': True,
+        '_resume_method': True,
+        '_reset_method': True,
+        '_stretch_method': True,
+        '_balance_method': True,
+        '_save_frame': True,
+        '_save_viewed': True,
+        '_action_calls': [],
+        '_save_calls': [],
+    }
+
+
+def fake_thermal_uncooled():
+    return {
+        'available': True,
+        'cooling_supported': False,
+        'temperature_available': True,
+        'temperature_c': 24.0,
+        'heat_sink_available': False,
+        'heat_sink_temperature_c': None,
+        'cooler_on': None,
+        'cooler_on_controllable': False,
+        'cooler_power_percent': None,
+        'target_temperature_c': None,
+        'target_temperature_controllable': False,
+        'target_min_c': None,
+        'target_max_c': None,
+        'target_step_c': None,
+        'reason': 'cooling_unsupported',
+        'errors': {},
+    }
+
+
 class FakeBackend:
     def __init__(self):
         self.lock = threading.RLock()
         self.log = []
         self.hooks = {}
         self.camera = fake_camera()
+        self.camera_names = ['FakeCam', 'Second Cam']
+        self.camera_selected = 0
+        self.display = fake_display()
         self.mount = fake_mount()
+        self.mount_connected = True
         self.jog = fake_idle_jog()
         self.reticule = fake_reticule()
+        self.scope = fake_scope_state()
+        self.annotation_status = {'available': False, 'has_plate_solve_info': False}
+        self.thermal = fake_thermal_state()
+        self.focuser = fake_focuser_state()
+        self.livestack = fake_livestack_state()
+        self.livestack_seq = 0
+        self.capture = fake_capture_state()
+        self.capture_seq = 0
+        self.recording_stop_confirms = True
         self.goto_status = {'job_id': 'fake-job-1', 'state': 'running'}
         self.catalog_targets = [
             {'id': 'M42', 'name': 'M42', 'type': 'nebula', 'kind': 'messier',
@@ -153,6 +360,9 @@ class FakeBackend:
         self.pair_codes = set()
         self.pair_sessions = set()
         self.pair_redemptions = 0
+        self.local_login_codes = set()
+        self.local_login_sessions = set()
+        self.local_login_redemptions = 0
 
     def reset(self):
         with self.lock:
@@ -161,10 +371,26 @@ class FakeBackend:
             self.pair_codes = set()
             self.pair_sessions = set()
             self.pair_redemptions = 0
+            self.local_login_codes = set()
+            self.local_login_sessions = set()
+            self.local_login_redemptions = 0
             self.camera = fake_camera()
+            self.camera_names = ['FakeCam', 'Second Cam']
+            self.camera_selected = 0
+            self.display = fake_display()
             self.mount = fake_mount()
+            self.mount_connected = True
             self.jog = fake_idle_jog()
             self.reticule = fake_reticule()
+            self.scope = fake_scope_state()
+            self.annotation_status = {'available': False, 'has_plate_solve_info': False}
+            self.thermal = fake_thermal_state()
+            self.focuser = fake_focuser_state()
+            self.livestack = fake_livestack_state()
+            self.livestack_seq = 0
+            self.capture = fake_capture_state()
+            self.capture_seq = 0
+            self.recording_stop_confirms = True
             self.goto_status = {'job_id': 'fake-job-1', 'state': 'running'}
             self.catalog_targets = [
                 {'id': 'M42', 'name': 'M42', 'type': 'nebula', 'kind': 'messier',
@@ -210,6 +436,120 @@ class FakeBackend:
         raise AssertionError('Timed out waiting for command %s; log=%s' % (
             name, [(e['command'], e['params']) for e in self.commands()][-20:]))
 
+    def _camera_list_result(self):
+        return {
+            'available': True,
+            'selected_index': self.camera_selected,
+            'selected': self.camera_names[self.camera_selected],
+            'cameras': [
+                {'index': index, 'device_name': name,
+                 'selected': index == self.camera_selected}
+                for index, name in enumerate(self.camera_names)
+            ],
+        }
+
+    def _mount_prefix(self):
+        driver = str((self.mount.get('identity') or {}).get('driver_name') or '')
+        return driver[:-6] if driver.endswith('Driver') else 'Fake'
+
+    def _mount_list_result(self):
+        name = (self.mount.get('identity') or {}).get('mount_name') or (self._mount_prefix() + 'Mount')
+        return {
+            'available': True,
+            'selected_index': 0,
+            'selected': name,
+            'mounts': [
+                {'index': 0, 'name': name, 'selected': True,
+                 'connected': self.mount_connected, 'ascom': True},
+                {'index': 1, 'name': 'Spare Mount', 'selected': False,
+                 'connected': False, 'ascom': True},
+            ],
+        }
+
+    def _scope_status_locked(self):
+        scope = copy.deepcopy(self.scope)
+        live = scope.get('live_view') or {}
+        live['opened'] = bool(self.camera.get('device_open', True))
+        scope['live_view'] = live
+        return scope
+
+    def _scope_with_reply(self, payload):
+        result = dict(payload)
+        result['scope'] = self._scope_status_locked()
+        return result
+
+    def _capture_status_locked(self):
+        fmt = (((self.camera or {}).get('controls') or {}).get('OutputFormat') or {}).get('value')
+        info = fake_capture_format(fmt)
+        native = copy.deepcopy(self.capture['native'])
+        native.update({
+            'camera': self.camera.get('camera'),
+            'connected': bool(self.camera.get('connected')),
+            'capturing': bool(self.camera.get('capturing')),
+            'output_format': fmt or None,
+            'output_format_kind': info['kind'] or None,
+            'output_format_label': info['format'] or None,
+            'output_format_extension': info['extension'],
+        })
+        return {'still': copy.deepcopy(self.capture['still']),
+                'recording': copy.deepcopy(self.capture['recording']),
+                'native': native}
+
+    def _livestack_public_locked(self):
+        ls = self.livestack
+        supported = bool(ls.get('supported', True))
+        transform = bool(ls.get('transform_present')) if supported else False
+        active = bool(ls.get('active')) if supported else False
+        if not supported:
+            reason = 'unsupported'
+        elif not active:
+            reason = 'not_active'
+        elif not transform:
+            reason = 'transform_unavailable'
+        else:
+            reason = None
+        on = bool(supported and active and transform and reason is None)
+        paused = ls.get('paused') if transform else None
+        frames = ls.get('stacked_frames') if transform else None
+        total = ls.get('total_frames') if transform else None
+        last_saved = ls.get('last_saved_at_frames') if transform else None
+        align = ls.get('align_active') if transform else None
+        drift = copy.deepcopy(ls.get('drift_offset')) if transform else None
+        methods = bool(ls.get('_methods', True))
+        save_stack_method = ('SaveFrame' if on and ls.get('_save_frame', True) else None)
+        save_viewed_method = ('SaveFrameAsSeen'
+                              if on and ls.get('_save_viewed', True) else None)
+        frames_ready = (isinstance(frames, int) and not isinstance(frames, bool) and
+                        frames > 0)
+        errors = copy.deepcopy(ls.get('errors') or {})
+        if transform and frames is None:
+            errors.setdefault('stacked_frames', 'unavailable')
+        return {
+            'supported': supported,
+            'active': active if supported else None,
+            'transform_present': transform,
+            'paused': paused,
+            'stacked_frames': frames,
+            'total_frames': total,
+            'last_saved_at_frames': last_saved,
+            'drift_offset': drift,
+            'align_active': align,
+            'can_pause': bool(on and methods and ls.get('_pause_method', True) and
+                              paused is False),
+            'can_resume': bool(on and methods and ls.get('_resume_method', True) and
+                               paused is True),
+            'can_reset': bool(on and methods and ls.get('_reset_method', True)),
+            'can_auto_stretch': bool(on and methods and ls.get('_stretch_method', True)),
+            'can_auto_white_balance': bool(on and methods and
+                                           ls.get('_balance_method', True)),
+            'can_save_stack': bool(frames_ready and save_stack_method),
+            'can_save_viewed': bool(frames_ready and save_viewed_method),
+            'save_stack_method': save_stack_method,
+            'save_viewed_method': save_viewed_method,
+            'reason': reason,
+            'errors': errors,
+        }
+
     def execute(self, command, params):
         with self.lock:
             entry = {'seq': len(self.log), 'command': command,
@@ -236,12 +576,57 @@ class FakeBackend:
                     raise FakeCommandError('not_available', 'fake control missing')
                 control['value'] = value
                 return copy.deepcopy(self.camera)
+        if command == 'camera.list':
+            if params:
+                raise FakeCommandError('invalid_params', 'camera.list takes no parameters')
+            with self.lock:
+                return copy.deepcopy(self._camera_list_result())
+        if command == 'camera.select':
+            index = params.get('index')
+            name = params.get('device_name')
+            with self.lock:
+                names = list(self.camera_names)
+                if isinstance(index, bool) or not isinstance(index, int) or \
+                        not 0 <= index < len(names) or name != names[index]:
+                    raise FakeCommandError('camera_list_changed',
+                                           'Camera list changed; refresh the list and try again')
+                if self.camera.get('capturing'):
+                    raise FakeCommandError('busy', 'Stop capture before switching cameras')
+                self.camera_selected = index
+                self.camera = fake_camera(device=name)
+                return copy.deepcopy(self.camera)
+        if command in ('camera.format.set', 'camera.output_format.set'):
+            control_name = 'ColourSpace' if command == 'camera.format.set' else 'OutputFormat'
+            with self.lock:
+                control = self.camera['controls'].get(control_name)
+                value = params.get('value')
+                if not control or not isinstance(value, str) or \
+                        value not in control.get('available_values', []):
+                    raise FakeCommandError('invalid_params', 'format must be advertised')
+                control['value'] = value
+                return copy.deepcopy(self.camera)
         if command == 'display.get':
-            return {'available': True, 'black': 0.0, 'mid': 0.5,
-                    'white': 1.0, 'enabled': True}
+            with self.lock:
+                return copy.deepcopy(self.display)
         if command == 'display.set':
-            return {'available': True, 'black': 0.0, 'mid': 0.5,
-                    'white': 1.0, 'enabled': True}
+            with self.lock:
+                for key in ('black', 'mid', 'white', 'enabled'):
+                    if key in params:
+                        self.display[key] = params[key]
+                return copy.deepcopy(self.display)
+        if command == 'display.zoom.set':
+            zoom = params.get('zoom')
+            if isinstance(zoom, bool) or not isinstance(zoom, (int, float)) or \
+                    int(zoom) != zoom or not 0 <= int(zoom) <= 1600:
+                raise FakeCommandError('invalid_params', 'zoom must be an integer from 0 to 1600')
+            with self.lock:
+                self.display['zoom'] = float(int(zoom))
+                return copy.deepcopy(self.display)
+        if command == 'mount.list':
+            if params:
+                raise FakeCommandError('invalid_params', 'mount.list takes no parameters')
+            with self.lock:
+                return copy.deepcopy(self._mount_list_result())
         if command == 'mount.status':
             if params.get('job_id'):
                 with self.lock:
@@ -356,7 +741,8 @@ class FakeBackend:
                             'visibility': {'available': True, 'minimum_altitude_deg': 30.0}}
                 return {'targets': selected}
         if command == 'sharpcap.annotation.status':
-            return {'available': False, 'has_plate_solve_info': False}
+            with self.lock:
+                return copy.deepcopy(self.annotation_status)
         if command == 'sharpcap.reticule.status':
             with self.lock:
                 return copy.deepcopy(self.reticule)
@@ -373,8 +759,479 @@ class FakeBackend:
                 return copy.deepcopy(self.reticule)
         if command == 'mount.sync':
             return {'ok': True}
+        if command == 'scope.status':
+            if params:
+                raise FakeCommandError('invalid_params', 'scope.status takes no parameters')
+            with self.lock:
+                return self._scope_status_locked()
+        if command == 'scope.target_name.set':
+            if not isinstance(params, dict) or set(params) != {'value'}:
+                raise FakeCommandError('invalid_params', 'scope.target_name.set needs value')
+            raw = params.get('value')
+            if not isinstance(raw, str):
+                raise FakeCommandError('invalid_params', 'value must be a string')
+            if any(ord(ch) < 32 or ord(ch) == 127 for ch in raw):
+                raise FakeCommandError('invalid_params', 'Target name contains control characters')
+            value = raw.strip()
+            if not value:
+                raise FakeCommandError('invalid_params', 'Target name must not be empty')
+            if len(value) > 128:
+                raise FakeCommandError('invalid_params', 'Target name must be 128 characters or fewer')
+            if any(ch in '/\\:*?"<>|' for ch in value) or value in ('.', '..'):
+                raise FakeCommandError('invalid_params',
+                                       'Target name cannot contain path or reserved filename characters')
+            with self.lock:
+                target = self.scope.setdefault('target_name', {})
+                if not target.get('available'):
+                    raise FakeCommandError('unsupported', 'SharpCap TargetName is unavailable')
+                target['value'] = value
+                return self._scope_with_reply({'requested': value, 'readback': value,
+                                               'confirmed': True})
+        if command in ('scope.night_mode.set', 'scope.keep_awake.set'):
+            field = 'night_mode' if command == 'scope.night_mode.set' else 'keep_awake'
+            if not isinstance(params, dict) or set(params) != {'enabled'}:
+                raise FakeCommandError('invalid_params', command + ' needs enabled')
+            enabled = params.get('enabled')
+            if not isinstance(enabled, bool):
+                raise FakeCommandError('invalid_params', 'enabled must be true or false')
+            with self.lock:
+                item = self.scope.setdefault(field, {})
+                if not item.get('available') or item.get('controllable') is False:
+                    raise FakeCommandError('unsupported', 'SharpCap shortcut is unavailable')
+                item['enabled'] = enabled
+                return self._scope_with_reply({'requested': enabled, 'readback': enabled,
+                                               'confirmed': True})
+        if command == 'scope.live_view.restore':
+            if params:
+                raise FakeCommandError('invalid_params', 'scope.live_view.restore takes no parameters')
+            with self.lock:
+                if not self.camera.get('device_open', True):
+                    raise FakeCommandError('camera_closed', 'Camera is not open in SharpCap')
+                if self.camera.get('capturing') or self.capture['still'].get('state') in ('capturing', 'cancelling') or self.capture['recording'].get('state') in ('starting', 'recording', 'stopping'):
+                    raise FakeCommandError('busy', 'Wait for the active capture or recording to finish')
+                live = self.scope.get('live_view') or {}
+                if not live.get('available'):
+                    raise FakeCommandError('unsupported', 'SharpCap camera live view state is unavailable')
+                before = copy.deepcopy(live)
+                changes = []
+                if live.get('live_view') is False and live.get('can_run_in_live_mode') is not False:
+                    live['live_view'] = True
+                    changes.append('live_view')
+                if live.get('is_previewing') is False:
+                    if not live.get('can_start_preview'):
+                        raise FakeCommandError('unsupported', 'SharpCap camera preview cannot be started')
+                    live['is_previewing'] = True
+                    changes.append('start_preview')
+                self.scope['live_view'] = live
+                after = copy.deepcopy(live)
+                confirmed = bool(after.get('is_previewing') is True and not (
+                    after.get('live_view') is False and
+                    after.get('can_run_in_live_mode') is not False))
+                return {'requested': 'restore_live_view', 'before': before, 'after': after,
+                        'changes': changes, 'changed': bool(changes),
+                        'confirmed': confirmed, 'scope': self._scope_status_locked()}
+        if command == 'camera.thermal.status':
+            if params:
+                raise FakeCommandError('invalid_params', 'camera.thermal.status takes no parameters')
+            with self.lock:
+                return copy.deepcopy(self.thermal)
+        if command == 'camera.thermal.set':
+            if not isinstance(params, dict) or not params:
+                raise FakeCommandError('invalid_params',
+                                       'camera.thermal.set needs target_temperature or cooler_on')
+            keys = set(params)
+            if keys == {'target_temperature'}:
+                value = params.get('target_temperature')
+                if (isinstance(value, bool) or not isinstance(value, (int, float)) or
+                        not math.isfinite(float(value))):
+                    raise FakeCommandError('invalid_params',
+                                           'target_temperature must be a finite number')
+                action = 'target'
+            elif keys == {'cooler_on'}:
+                if not isinstance(params.get('cooler_on'), bool):
+                    raise FakeCommandError('invalid_params', 'cooler_on must be true or false')
+                action = 'cooler'
+            else:
+                raise FakeCommandError('invalid_params',
+                                       'camera.thermal.set needs exactly one of target_temperature or cooler_on')
+            with self.lock:
+                if self.camera.get('capturing'):
+                    raise FakeCommandError('busy', 'Do not change controls during a capture')
+                thermal = self.thermal
+                if not thermal.get('available') or not thermal.get('cooling_supported'):
+                    raise FakeCommandError('unsupported',
+                                           'Camera does not expose cooling controls; cooling commands were not sent')
+                if action == 'target':
+                    if not thermal.get('target_temperature_controllable'):
+                        raise FakeCommandError('read_only', 'Target temperature control is read-only')
+                    value = float(params['target_temperature'])
+                    low = thermal.get('target_min_c')
+                    high = thermal.get('target_max_c')
+                    if (isinstance(low, (int, float)) and value < low) or \
+                            (isinstance(high, (int, float)) and value > high):
+                        raise FakeCommandError('out_of_range',
+                                               'Target temperature is outside the device range')
+                    before = thermal.get('target_temperature_c')
+                    thermal['target_temperature_c'] = value
+                    return {'requested_temperature_c': value,
+                            'before_temperature_c': before,
+                            'readback_temperature_c': value,
+                            'confirmed': True,
+                            'thermal': copy.deepcopy(thermal)}
+                if not thermal.get('cooler_on_controllable'):
+                    raise FakeCommandError('read_only', 'Cooler switch is read-only')
+                enabled = params['cooler_on']
+                before = thermal.get('cooler_on')
+                thermal['cooler_on'] = enabled
+                thermal['cooler_power_percent'] = 60.0 if enabled else 0.0
+                return {'requested_cooler_on': enabled,
+                        'before_cooler_on': before,
+                        'readback_cooler_on': enabled,
+                        'confirmed': True,
+                        'thermal': copy.deepcopy(thermal)}
+        if command == 'focuser.status':
+            if params:
+                raise FakeCommandError('invalid_params', 'focuser.status takes no parameters')
+            with self.lock:
+                return copy.deepcopy(self.focuser)
+        if command == 'focuser.move':
+            if not isinstance(params, dict) or set(params) != {'position'}:
+                raise FakeCommandError('invalid_params', 'focuser.move needs position')
+            position = params.get('position')
+            if isinstance(position, bool) or not isinstance(position, int):
+                raise FakeCommandError('invalid_params', 'position must be an integer step value')
+            if position < 0:
+                raise FakeCommandError('out_of_range', 'Focuser position must not be negative')
+            with self.lock:
+                focuser = self.focuser
+                if not focuser.get('available'):
+                    raise FakeCommandError('no_focuser', 'No focuser selected in SharpCap')
+                if focuser.get('connected') is False:
+                    raise FakeCommandError('focuser_disconnected', 'Focuser is not connected in SharpCap')
+                if focuser.get('connected') is not True:
+                    raise FakeCommandError('focuser_connection_unknown',
+                                           'Focuser connection state is unavailable')
+                if not focuser.get('can_move'):
+                    raise FakeCommandError('unsupported', 'Focuser cannot be moved safely')
+                if focuser.get('is_moving') is True or focuser.get('move_pending') is True:
+                    raise FakeCommandError('busy', 'Focuser is already moving')
+                if position > focuser.get('max_step', 0):
+                    raise FakeCommandError('out_of_range', 'Focuser position is outside range')
+                before = focuser.get('position')
+                if position == before:
+                    return {'requested_position': position, 'before_position': before,
+                            'readback_position': before, 'arrived': True,
+                            'accepted': True, 'changed': False, 'moving': False,
+                            'focuser': copy.deepcopy(focuser)}
+                focuser['position'] = position
+                focuser['is_moving'] = True
+                focuser['raw_is_moving'] = True
+                focuser['move_pending'] = True
+                focuser['target_position'] = position
+                focuser['move_unconfirmed'] = False
+                focuser['last_requested_position'] = position
+                return {'requested_position': position, 'before_position': before,
+                        'readback_position': position, 'arrived': False,
+                        'accepted': True, 'changed': True, 'moving': True,
+                        'focuser': copy.deepcopy(focuser)}
+        if command == 'focuser.stop':
+            if params:
+                raise FakeCommandError('invalid_params', 'focuser.stop takes no parameters')
+            with self.lock:
+                focuser = self.focuser
+                if not focuser.get('available'):
+                    raise FakeCommandError('no_focuser', 'No focuser selected in SharpCap')
+                if focuser.get('connected') is False:
+                    raise FakeCommandError('focuser_disconnected', 'Focuser is not connected in SharpCap')
+                if focuser.get('connected') is not True:
+                    raise FakeCommandError('focuser_connection_unknown',
+                                           'Focuser connection state is unavailable')
+                if not focuser.get('can_stop'):
+                    raise FakeCommandError('unsupported', 'Focuser driver does not expose a stop command')
+                before = focuser.get('position')
+                focuser['is_moving'] = False
+                focuser['raw_is_moving'] = False
+                focuser['move_pending'] = False
+                focuser['target_position'] = None
+                focuser['last_requested_position'] = None
+                focuser['move_unconfirmed'] = False
+                return {'requested': 'stop', 'stop_method': focuser.get('stop_method'),
+                        'before_position': before, 'readback_position': before,
+                        'moving': False, 'confirmed': True,
+                        'focuser': copy.deepcopy(focuser)}
+        if command == 'camera.capture.status':
+            if params:
+                raise FakeCommandError('invalid_params', 'camera.capture.status takes no parameters')
+            with self.lock:
+                return self._capture_status_locked()
+        if command == 'camera.capture.still':
+            if params:
+                raise FakeCommandError('invalid_params', 'camera.capture.still takes no parameters')
+            with self.lock:
+                fmt = ((self.camera.get('controls') or {}).get('OutputFormat') or {}).get('value')
+                info = fake_capture_format(fmt)
+                if info['kind'] != 'still':
+                    raise FakeCommandError('capture_format_unsupported',
+                                           'Select PNG or FITS in SharpCap OutputFormat for a still capture')
+                still = self.capture['still']
+                recording = self.capture['recording']
+                if self.camera.get('capturing') or still.get('state') in ('capturing', 'cancelling'):
+                    raise FakeCommandError('busy', 'Stop the active capture before taking a still')
+                if recording.get('state') in ('starting', 'recording', 'stopping'):
+                    raise FakeCommandError('busy', 'Stop recording before taking a still')
+                self.capture_seq += 1
+                capture_id = 'fake-still-%d' % self.capture_seq
+                still.update({
+                    'capture_id': capture_id, 'state': 'capturing',
+                    'path': '/fake/captures/TouchUI_%d%s' % (self.capture_seq, info['extension']),
+                    'format': info['format'], 'output_format': fmt,
+                    'saved': False, 'file_size': None, 'error': None,
+                    'elapsed_seconds': 0.0, 'started_utc': '2026-12-19T00:00:00Z',
+                    'finished_utc': None, 'cancelling': False, 'cancelled': False,
+                })
+                self.capture['native']['capturing_single_frame'] = True
+                return self._capture_status_locked()
+        if command == 'camera.capture.cancel':
+            if not isinstance(params, dict) or set(params) != {'capture_id'}:
+                raise FakeCommandError('invalid_params', 'capture_id is required')
+            with self.lock:
+                still = self.capture['still']
+                if still.get('capture_id') != params.get('capture_id'):
+                    raise FakeCommandError('capture_not_found', 'Still capture job not found')
+                if still.get('state') in ('capturing', 'cancelling'):
+                    still['state'] = 'cancelling'
+                    still['cancelling'] = True
+                return self._capture_status_locked()
+        if command == 'camera.recording.start':
+            if not isinstance(params, dict) or set(params) != {'duration_seconds'}:
+                raise FakeCommandError('invalid_params', 'duration_seconds is required')
+            seconds = params.get('duration_seconds')
+            if (isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or
+                    not 1 <= float(seconds) <= 3600):
+                raise FakeCommandError('invalid_params',
+                                       'duration_seconds must be between 1 and 3600')
+            with self.lock:
+                fmt = ((self.camera.get('controls') or {}).get('OutputFormat') or {}).get('value')
+                info = fake_capture_format(fmt)
+                if info['kind'] != 'video':
+                    raise FakeCommandError('capture_format_unsupported',
+                                           'Select AVI or SER in SharpCap OutputFormat for recording')
+                still = self.capture['still']
+                recording = self.capture['recording']
+                if self.camera.get('capturing'):
+                    raise FakeCommandError('busy', 'SharpCap is already capturing')
+                if still.get('state') in ('capturing', 'cancelling'):
+                    raise FakeCommandError('busy', 'Wait for the still capture to finish before recording')
+                if recording.get('state') in ('starting', 'recording', 'stopping'):
+                    raise FakeCommandError('busy', 'A recording is already active')
+                self.capture_seq += 1
+                capture_id = 'fake-rec-%d' % self.capture_seq
+                self.camera['capturing'] = True
+                recording.update({
+                    'capture_id': capture_id, 'state': 'recording', 'active': True,
+                    'external': False, 'confirmed': True, 'capturing': True,
+                    'format': info['format'], 'output_format': fmt,
+                    'duration_seconds': float(seconds), 'elapsed_seconds': 0.0,
+                    'remaining_seconds': float(seconds), 'overdue': False,
+                    'last_filename': '/fake/captures/TouchUI_%d%s' % (
+                        self.capture_seq, info['extension']),
+                    'frame_count': 0, 'stop_requested': False, 'stop_confirmed': None,
+                    'error': None, 'started_utc': '2026-12-19T00:00:00Z',
+                    'finished_utc': None,
+                })
+                return self._capture_status_locked()
+        if command == 'camera.recording.stop':
+            if params:
+                raise FakeCommandError('invalid_params', 'camera.recording.stop takes no parameters')
+            with self.lock:
+                recording = self.capture['recording']
+                native_cap = bool(self.camera.get('capturing'))
+                active = recording.get('state') in ('starting', 'recording', 'stopping')
+                if not native_cap and not active:
+                    return self._capture_status_locked()
+                recording['stop_requested'] = True
+                if not active and native_cap:
+                    recording['external'] = True
+                if self.recording_stop_confirms:
+                    self.camera['capturing'] = False
+                    recording.update({
+                        'state': 'stopped', 'active': False, 'confirmed': True,
+                        'capturing': False, 'stop_confirmed': True,
+                        'remaining_seconds': 0.0,
+                        'elapsed_seconds': float(recording.get('duration_seconds') or 0.0),
+                        'finished_utc': '2026-12-19T00:00:05Z',
+                    })
+                else:
+                    recording.update({
+                        'state': 'stopping', 'active': True, 'capturing': True,
+                        'confirmed': False, 'stop_confirmed': False,
+                    })
+                return self._capture_status_locked()
         if command == 'camera.save_viewed':
+            if params:
+                raise FakeCommandError('invalid_params', 'camera.save_viewed takes no parameters')
+            with self.lock:
+                fmt = ((self.camera.get('controls') or {}).get('OutputFormat') or {}).get('value')
+                if fake_capture_format(fmt)['kind'] == 'video':
+                    raise FakeCommandError('capture_format_unsupported',
+                                           'Switch OutputFormat to PNG or FITS to save the viewed image')
+                still = self.capture['still']
+                recording = self.capture['recording']
+                if (self.camera.get('capturing') or
+                        still.get('state') in ('capturing', 'cancelling') or
+                        recording.get('state') in ('starting', 'recording', 'stopping')):
+                    raise FakeCommandError('busy', 'Wait for the active capture or recording to finish')
             return {'saved': True}
+        if command == 'livestack.status':
+            if params:
+                raise FakeCommandError('invalid_params', 'livestack.status takes no parameters')
+            with self.lock:
+                return self._livestack_public_locked()
+        if command == 'livestack.action':
+            if not isinstance(params, dict) or set(params) != {'action'}:
+                raise FakeCommandError('invalid_params', 'livestack.action needs action')
+            action = params.get('action')
+            if action not in ('pause', 'resume', 'reset', 'auto_stretch',
+                              'auto_white_balance'):
+                raise FakeCommandError('invalid_params', 'Unsupported Live Stacking action')
+            with self.lock:
+                st = self._livestack_public_locked()
+                if not st['supported']:
+                    raise FakeCommandError('unsupported',
+                                           'SharpCap Live Stacking API is unavailable')
+                if st['reason'] == 'transform_unavailable':
+                    raise FakeCommandError('livestack_unavailable',
+                                           'SharpCap Live Stacking transform is unavailable')
+                if st['reason'] == 'state_unavailable':
+                    raise FakeCommandError('livestack_state_unavailable',
+                                           'SharpCap Live Stacking state is unavailable')
+                if st['active'] is not True:
+                    raise FakeCommandError(
+                        'livestack_inactive',
+                        'Start Live Stacking in SharpCap first; TouchUI cannot start it')
+                ls = self.livestack
+                if action in ('pause', 'resume'):
+                    if action == 'pause':
+                        if not st['can_pause']:
+                            code = 'invalid_state' if st['paused'] is True else 'unsupported'
+                            raise FakeCommandError(code, 'Cannot pause live stacking')
+                        ls['paused'] = True
+                    else:
+                        if not st['can_resume']:
+                            code = 'invalid_state' if st['paused'] is False else 'unsupported'
+                            raise FakeCommandError(code, 'Cannot resume live stacking')
+                        ls['paused'] = False
+                    ls.setdefault('_action_calls', []).append(action)
+                    after = self._livestack_public_locked()
+                    return {'action': action,
+                            'method': 'Actions.Pause' if action == 'pause' else 'Actions.Resume',
+                            'dispatched': True, 'confirmed': True,
+                            'readback_paused': after['paused'], 'livestack': after}
+                if action == 'reset':
+                    if not st['can_reset']:
+                        raise FakeCommandError('unsupported', 'Live Stacking Reset is unavailable')
+                    before = st['stacked_frames']
+                    ls['stacked_frames'] = 0
+                    ls['total_frames'] = 0
+                    ls['last_saved_at_frames'] = 0
+                    ls.setdefault('_action_calls', []).append(action)
+                    after = self._livestack_public_locked()
+                    return {'action': action, 'method': 'Reset', 'dispatched': True,
+                            'confirmed': True, 'frames_before': before,
+                            'readback_stacked_frames': after['stacked_frames'],
+                            'livestack': after}
+                if action == 'auto_stretch':
+                    if not st['can_auto_stretch']:
+                        raise FakeCommandError('unsupported',
+                                               'Live Stacking auto stretch is unavailable')
+                    method = 'Actions.DoAutoStretch'
+                else:
+                    if not st['can_auto_white_balance']:
+                        raise FakeCommandError('unsupported',
+                                               'Live Stacking auto white balance is unavailable')
+                    method = 'Actions.DoAutoWhiteBalance'
+                ls.setdefault('_action_calls', []).append(action)
+                after = self._livestack_public_locked()
+                return {'action': action, 'method': method, 'dispatched': True,
+                        'confirmed': None, 'readback_paused': after['paused'],
+                        'livestack': after}
+        if command == 'livestack.save':
+            if not isinstance(params, dict):
+                raise FakeCommandError('invalid_params', 'livestack.save needs a parameter object')
+            keys = set(params)
+            if keys - {'mode', 'bit_depth'}:
+                raise FakeCommandError('invalid_params', 'Unexpected save parameter')
+            mode = params.get('mode')
+            if mode not in ('stack', 'viewed'):
+                raise FakeCommandError('invalid_params', "mode must be 'stack' or 'viewed'")
+            if mode == 'viewed':
+                if 'bit_depth' in params:
+                    raise FakeCommandError('invalid_params',
+                                           'bit_depth is only valid for stack saves')
+                bit_depth = None
+            else:
+                bit_depth = params.get('bit_depth', 16)
+                if (isinstance(bit_depth, bool) or not isinstance(bit_depth, int) or
+                        bit_depth not in (8, 16)):
+                    raise FakeCommandError('invalid_params', 'bit_depth must be 8 or 16')
+            with self.lock:
+                st = self._livestack_public_locked()
+                if not st['supported']:
+                    raise FakeCommandError('unsupported',
+                                           'SharpCap Live Stacking API is unavailable')
+                if st['reason'] == 'transform_unavailable':
+                    raise FakeCommandError('livestack_unavailable',
+                                           'SharpCap Live Stacking transform is unavailable')
+                if st['reason'] == 'state_unavailable':
+                    raise FakeCommandError('livestack_state_unavailable',
+                                           'SharpCap Live Stacking state is unavailable')
+                if st['active'] is not True:
+                    raise FakeCommandError(
+                        'livestack_inactive',
+                        'Start Live Stacking in SharpCap first; TouchUI cannot start it')
+                if st['stacked_frames'] is None:
+                    raise FakeCommandError('livestack_state_unavailable',
+                                           'Stacked frame count is unavailable; save refused')
+                if st['stacked_frames'] <= 0:
+                    raise FakeCommandError('empty_stack',
+                                           'No frames have been stacked yet; nothing was saved')
+                if mode == 'stack' and not st['can_save_stack']:
+                    raise FakeCommandError('unsupported', 'Live Stacking SaveFrame is unavailable')
+                if mode == 'viewed' and not st['can_save_viewed']:
+                    raise FakeCommandError('unsupported',
+                                           'Live Stacking displayed-view save is unavailable')
+                self.livestack_seq += 1
+                method = 'SaveFrame' if mode == 'stack' else 'SaveFrameAsSeen'
+                file_path = ('/fake/captures/LiveStack_%d.fits' % self.livestack_seq
+                             if mode == 'stack'
+                             else '/fake/captures/LiveStackSeen_%d.png' % self.livestack_seq)
+                override = self.livestack.get('_save_result')
+                if isinstance(override, dict):
+                    confirmed = bool(override.get('confirmed'))
+                    reason = override.get('reason')
+                    file_path = override.get('file', file_path if confirmed else None)
+                    file_exists = override.get('file_exists', True if confirmed else None)
+                    file_size = override.get('file_size', 102400 if confirmed else None)
+                else:
+                    confirmed = True
+                    reason = None
+                    file_exists = True
+                    file_size = 102400
+                self.livestack.setdefault('_save_calls', []).append(copy.deepcopy(params))
+                if confirmed:
+                    self.livestack['last_saved_at_frames'] = st['stacked_frames']
+                after = self._livestack_public_locked()
+                return {
+                    'mode': mode, 'bit_depth': bit_depth, 'method': method,
+                    'dispatched': True, 'confirmed': confirmed, 'reason': reason,
+                    'file': file_path, 'new_files': [file_path] if file_path else [],
+                    'file_exists': file_exists, 'file_size': file_size, 'file_error': None,
+                    'frames_before': st['stacked_frames'],
+                    'frames_after': after['stacked_frames'],
+                    'last_saved_at_frames_before': st['last_saved_at_frames'],
+                    'last_saved_at_frames_after': after['last_saved_at_frames'],
+                    'livestack': after,
+                }
         if command == 'live_preview.start':
             with self.lock:
                 frames = int(params.get('max_frames', 240))
@@ -503,6 +1360,29 @@ class FakeHandler(BaseHTTPRequestHandler):
         if path == '/api/ui-language':
             self._send(200, {'ok': True, 'language': 'zh-CN'})
             return
+        if path == '/api/local/redeem':
+            try:
+                request = json.loads(raw.decode('utf-8'))
+            except Exception:
+                self._send(400, {'ok': False, 'error': 'bad_json'})
+                return
+            code = request.get('login_token') if isinstance(request, dict) else None
+            backend = self.server.backend
+            with backend.lock:
+                valid = isinstance(code, str) and code in backend.local_login_codes
+                if valid:
+                    backend.local_login_codes.discard(code)
+                    backend.local_login_redemptions += 1
+                    session = 'fake-local-session-%032d' % backend.local_login_redemptions
+                    backend.local_login_sessions.add(session)
+                else:
+                    session = None
+            if not valid:
+                self._send(401, {'ok': False, 'error': {'code': 'local_login_invalid',
+                                                        'message': 'Local login code is invalid or expired'}})
+                return
+            self._send(200, {'ok': True, 'session_token': session, 'expires_in': 7200})
+            return
         if path == '/api/pair/redeem':
             try:
                 request = json.loads(raw.decode('utf-8'))
@@ -536,7 +1416,8 @@ class FakeHandler(BaseHTTPRequestHandler):
             return
         backend = self.server.backend
         with backend.lock:
-            valid_session = request.get('token') in backend.pair_sessions
+            valid_session = (request.get('token') in backend.pair_sessions or
+                             request.get('token') in backend.local_login_sessions)
         if (request.get('token') != FAKE_TOKEN and
                 request.get('token') != FAKE_LOGIN_CODE and not valid_session):
             self._send(401, {'ok': False, 'error': {'code': 'unauthorized', 'message': 'Unauthorized'}})
@@ -550,10 +1431,15 @@ class FakeHandler(BaseHTTPRequestHandler):
         self._send(200, {'ok': True, 'result': result})
 
 
+class FakeHTTPServer(ThreadingHTTPServer):
+    request_queue_size = 64
+    daemon_threads = True
+
+
 class FakeServer:
     def __init__(self, backend):
         self.backend = backend
-        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), FakeHandler)
+        self.httpd = FakeHTTPServer(('127.0.0.1', 0), FakeHandler)
         self.httpd.daemon_threads = True
         self.httpd.backend = backend
         self.port = self.httpd.server_address[1]
@@ -1026,12 +1912,19 @@ def make_scenarios(harness, browser, backend, server):
     attach_stop_scenarios(scenarios)
     attach_keyboard_scenarios(scenarios)
     attach_catalog_scenarios(scenarios)
+    attach_goto_stop_scenarios(scenarios)
     attach_camera_scenarios(scenarios)
     attach_preview_scenarios(scenarios)
     attach_pairing_scenarios(scenarios)
     attach_plain_login_scenarios(scenarios)
     attach_night_scenarios(scenarios)
     attach_reticule_scenarios(scenarios)
+    attach_scope_thermal_scenarios(scenarios)
+    attach_focuser_scenarios(scenarios)
+    attach_livestack_scenarios(scenarios)
+    attach_p1_scenarios(scenarios)
+    attach_p2_scenarios(scenarios)
+    attach_batch5_scenarios(scenarios)
     return scenarios
 
 
@@ -1142,50 +2035,52 @@ def attach_touch_layout_scenarios(scenarios):
         assert results['diagSelect'] is True, results
         assert results['diagSelectStyle'] == 'text', results
 
-    @scenarios.test('1C: SharpCap card sits directly below camera card')
-    def sharpcap_below_camera():
+    @scenarios.test('1C: single-column layout keeps card order and a centered 760px width')
+    def single_column_layout():
         h.fresh_login()
         geometry_js = """(function(){
           function box(sel){
             var r = document.querySelector(sel).getBoundingClientRect();
-            return {left:r.left, right:r.right, top:r.top, bottom:r.bottom};
+            return {left:r.left, right:r.right, top:r.top+scrollY, bottom:r.bottom+scrollY,
+                    width:r.width, height:r.height};
           }
+          var order = ['.area-camera', '.area-mount', '.area-camera-controls',
+                       '.area-catalog', '.area-preview', '.area-livestack',
+                       '.area-capture', '.area-features', '.area-display'];
           var root = document.documentElement;
           return {
-            camera: box('.area-camera'),
-            features: box('.area-features'),
-            binning: box('.area-binning'),
-            catalog: box('.area-catalog'),
+            order: order.map(box),
             parent: document.querySelector('.area-camera').parentElement.className,
-            featureParent: document.querySelector('.area-features').parentElement.className,
+            columns: document.querySelectorAll('.column').length,
+            header: box('.top-inner'),
+            viewportWidth: window.innerWidth,
             scrollWidth: root.scrollWidth,
             clientWidth: root.clientWidth
           };
         })()"""
         try:
-            for width, height, mobile in ((1280, 900, False), (640, 900, True), (390, 844, True)):
+            for width, height, mobile in ((1280, 900, False), (820, 1180, True),
+                                          (640, 900, True), (390, 844, True)):
                 h.cdp.call('Emulation.setDeviceMetricsOverride', {
                     'width': width, 'height': height,
                     'deviceScaleFactor': 1, 'mobile': mobile})
                 time.sleep(0.15)
                 g = h.evaluate(geometry_js)
                 label = 'w%d' % width
-                assert g['parent'] == 'column col-camera', (label, g)
-                assert g['featureParent'] == 'column col-camera', (label, g)
-                gap = g['features']['top'] - g['camera']['bottom']
-                assert gap >= -1, (label, gap, g)
-                assert g['binning']['top'] >= g['features']['bottom'] - 1, (label, g)
+                assert g['parent'] == 'layout', (label, g)
+                assert g['columns'] == 0, (label, g['columns'])
                 assert g['scrollWidth'] <= g['clientWidth'] + 1, (label, g)
-                if width >= 1000 or width <= 599:
-                    assert gap <= 20, (label, gap, g)
-                if width >= 1000:
-                    assert abs(g['features']['left'] - g['camera']['left']) <= 1, (label, g)
-                    assert abs(g['features']['right'] - g['camera']['right']) <= 1, (label, g)
-                else:
-                    catalog_gap = g['catalog']['top'] - g['features']['bottom']
-                    assert 0 <= catalog_gap <= 20, (label, catalog_gap, g)
-                    assert g['catalog']['left'] <= g['features']['left'] + 1, (label, g)
-                    assert g['catalog']['right'] >= g['features']['right'] - 1, (label, g)
+                boxes = g['order']
+                for current, following in zip(boxes, boxes[1:]):
+                    assert abs(current['left'] - following['left']) <= 1, (label, g)
+                    assert abs(current['right'] - following['right']) <= 1, (label, g)
+                    assert following['top'] >= current['bottom'] - 1, (label, g)
+                assert boxes[0]['width'] <= 740.5, (label, boxes[0])
+                assert g['header']['width'] <= 760.5, (label, g['header'])
+                expected_header_left = (g['clientWidth'] - g['header']['width']) / 2.0
+                assert abs(g['header']['left'] - expected_header_left) <= 1, (label, g['header'])
+                if width >= 760:
+                    assert abs(boxes[0]['width'] - 740.0) <= 1.0, (label, boxes[0])
         finally:
             h.cdp.call('Emulation.clearDeviceMetricsOverride')
 
@@ -1271,11 +2166,13 @@ def attach_stop_scenarios(scenarios):
         b.hooks['mount.status'] = status_seq
         h.click('#headerStop')
         h.wait_js("!document.getElementById('stopNotice').hidden && "
-                  "document.getElementById('stopNotice').textContent.includes('等待底座确认停止')",
+                  "document.getElementById('stopNotice').textContent.includes('等待设备确认停止')",
                   timeout=1)
-        h.wait_js("document.getElementById('stopNotice').hidden && "
+        h.wait_js("!document.getElementById('stopNotice').hidden && "
+                  "document.getElementById('stopNotice').textContent.includes('已确认停止') && "
                   "document.getElementById('toast').textContent.includes('已停止移动')",
                   timeout=5)
+        assert 'stop-notice ready' in h.evaluate("document.getElementById('stopNotice').className")
         assert 3 <= calls['n'] <= 6, calls
 
     @scenarios.test('1A: changed mount identity cannot confirm stop')
@@ -1488,7 +2385,8 @@ def attach_stop_scenarios(scenarios):
         assert poll_entered.wait(4), 'poll mount.status did not start'
         # Direct stop evidence: matching identity, stopped=true, not slewing.
         h.click('#headerStop')
-        h.wait_js("document.getElementById('stopNotice').hidden && "
+        h.wait_js("!document.getElementById('stopNotice').hidden && "
+                  "document.getElementById('stopNotice').textContent.includes('已确认停止') && "
                   "document.getElementById('toast').textContent.includes('已停止移动')",
                   timeout=3)
         poll_release.set()
@@ -1572,7 +2470,9 @@ def attach_keyboard_scenarios(scenarios):
         h.evaluate("window.dispatchEvent(new Event('blur'))")
         b.wait_command('mount.jog.stop', timeout=3)
         h.key_event('keyUp', 'Enter', 'Enter', 13)
-        h.wait_js("document.getElementById('stopNotice').hidden", timeout=2)
+        h.wait_js("!document.getElementById('stopNotice').hidden && "
+                  "document.getElementById('stopNotice').textContent.includes('已确认停止')",
+                  timeout=2)
         # Fresh hold, then page hidden.
         before = b.count('mount.jog.stop')
         h.open_fresh()
@@ -2088,6 +2988,75 @@ def attach_catalog_scenarios(scenarios):
             h.cdp.call('Emulation.clearDeviceMetricsOverride')
 
 
+def attach_goto_stop_scenarios(scenarios):
+    h = scenarios.h
+    b = scenarios.backend
+
+    @scenarios.test('1S: Stop during GoTo busy backoff suppresses every retry')
+    def stop_during_goto_backoff():
+        def configure(bk):
+            bk.mount = fake_mount(tracking=True)
+            def busy(c, p, backend):
+                raise FakeCommandError('busy', 'Stop capture before moving the mount')
+            bk.hooks['mount.goto'] = busy
+        h.fresh_login(configure=configure)
+        h.evaluate(
+            "(function(){var e=document.getElementById('catalogSearch');"
+            "e.value='M42'; e.dispatchEvent(new Event('input',{bubbles:true}));})()")
+        h.click('#catalogSearchBtn')
+        h.wait_js("document.querySelectorAll('#catalogResults .result').length === 1", timeout=3)
+        h.click('#catalogResults .result')
+        h.wait_js("document.getElementById('gotoSelected').disabled === false", timeout=2)
+        h.click('#gotoSelected')
+        b.wait_command('mount.goto', timeout=3)
+        h.click('#headerStop')
+        b.wait_command('mount.stop', timeout=3)
+        time.sleep(1.7)
+        assert b.count('mount.goto') == 1, b.commands('mount.goto')
+        assert b.count('mount.stop') >= 1, b.commands('mount.stop')
+        assert 'GoTo 已启动' not in h.toast_text()['text'], h.toast_text()
+        assert 'GoTo 已启动' not in h.text('targetInfo'), h.text('targetInfo')
+
+    @scenarios.test('1S: Stop during dynamic target refresh suppresses GoTo')
+    def stop_during_dynamic_refresh():
+        refresh_entered = threading.Event()
+        refresh_release = threading.Event()
+        def configure(bk):
+            bk.mount = fake_mount(tracking=True)
+            bk.solar_targets = [
+                {'id': 'Mars', 'name': 'Mars', 'type': 'Planet', 'kind': 'solar-system',
+                 'ra_deg': 180.0, 'dec_deg': -5.0, 'epoch': 'J2000',
+                 'source': 'SharpCap Solar System', 'dynamic': True,
+                 'position_time_utc': '2026-12-15T12:00:00Z'}
+            ]
+        h.fresh_login(configure=configure)
+        h.evaluate(
+            "(function(){var k=document.getElementById('catalogKind');"
+            "k.value='solar-system'; k.dispatchEvent(new Event('change',{bubbles:true}));})()")
+        h.wait_js("document.querySelectorAll('#catalogResults .result').length === 1", timeout=3)
+        h.click('#catalogResults .result')
+        h.wait_js("document.getElementById('gotoSelected').disabled === false", timeout=2)
+        def query_hook(c, p, bk):
+            if p.get('id') == 'Mars' and p.get('kinds') == ['solar-system']:
+                refresh_entered.set()
+                refresh_release.wait(6)
+            return bk.default_command(c, p)
+        b.hooks['catalog.query'] = query_hook
+        h.click('#gotoSelected')
+        assert refresh_entered.wait(3), 'dynamic refresh did not start'
+        try:
+            h.click('#headerStop')
+            b.wait_command('mount.stop', timeout=3)
+        finally:
+            refresh_release.set()
+        time.sleep(0.6)
+        assert b.count('mount.goto') == 0, b.commands('mount.goto')
+        assert 'GoTo 已启动' not in h.toast_text()['text'], h.toast_text()
+        assert 'GoTo 已启动' not in h.text('targetInfo'), h.text('targetInfo')
+        assert b.count('mount.tracking.set') == 0
+        assert b.mount['state']['tracking'] is True
+
+
 def attach_camera_scenarios(scenarios):
     h = scenarios.h
     b = scenarios.backend
@@ -2356,6 +3325,384 @@ def attach_camera_scenarios(scenarios):
         assert abs(float(entry3['params']['value']) - 600.0) < 1e-6, entry3
 
 
+    @scenarios.test('1D: bit depth, save format and SharpCap zoom are explicit with readback')
+    def camera_format_and_zoom():
+        h.fresh_login()
+        assert h.text('formatRead') == 'RAW8 · PNG', h.text('formatRead')
+        assert h.text('colourSpaceRead') == 'RAW8'
+        assert h.text('outputFormatRead') == 'PNG'
+        options = h.evaluate(
+            "(function(){var s=document.getElementById('outputFormatSelect');"
+            "return Array.from(s.options).map(function(o){return {value:o.value,text:o.textContent};});})()")
+        assert [item['value'] for item in options] == [
+            'PNG files (*.png)', 'FITS files (*.fits)',
+            'AVI files (*.avi)', 'SER files (*.ser)'], options
+        assert [item['text'] for item in options] == [
+            'PNG (*.png)', 'FITS (*.fits)', 'AVI (*.avi)', 'SER (*.ser)'], options
+
+        h.click('#formatCard summary')
+        h.wait_js("document.getElementById('formatCard').open === true")
+        h.evaluate(
+            "(function(){var s=document.getElementById('colourSpaceSelect');"
+            "s.value='RAW16';s.dispatchEvent(new Event('change',{bubbles:true}));"
+            "document.getElementById('colourSpaceApply').click();})()")
+        entry, _ = b.wait_command(
+            'camera.format.set', predicate=lambda p: p.get('value') == 'RAW16', timeout=3)
+        assert entry['params'] == {'value': 'RAW16'}, entry
+        h.wait_js("document.getElementById('colourSpaceRead').textContent === 'RAW16'")
+        assert h.text('formatRead') == 'RAW16 · PNG', h.text('formatRead')
+
+        h.evaluate(
+            "(function(){var s=document.getElementById('outputFormatSelect');"
+            "s.value='FITS files (*.fits)';s.dispatchEvent(new Event('change',{bubbles:true}));"
+            "document.getElementById('outputFormatApply').click();})()")
+        entry, _ = b.wait_command(
+            'camera.output_format.set',
+            predicate=lambda p: p.get('value') == 'FITS files (*.fits)', timeout=3)
+        assert entry['params'] == {'value': 'FITS files (*.fits)'}, entry
+        h.wait_js("document.getElementById('outputFormatRead').textContent === 'FITS' && "
+                  "document.getElementById('formatRead').textContent === 'RAW16 · FITS'")
+
+        h.click('.area-display summary')
+        h.wait_js("document.querySelector('.area-display').open === true")
+        assert h.text('zoomRead') == '100%', h.text('zoomRead')
+        assert h.evaluate("document.getElementById('zoomRange').disabled") is False
+        h.click('#zoomPlus')
+        entry, _ = b.wait_command(
+            'display.zoom.set', predicate=lambda p: p.get('zoom') == 125, timeout=3)
+        assert entry['params'] == {'zoom': 125}, entry
+        h.wait_js("document.getElementById('zoomRead').textContent === '125%'")
+        h.click('#zoomAuto')
+        b.wait_command('display.zoom.set', predicate=lambda p: p.get('zoom') == 0, timeout=3)
+        h.wait_js("document.getElementById('zoomRead').textContent === '自动'")
+        h.click('#zoomReset')
+        b.wait_command('display.zoom.set', predicate=lambda p: p.get('zoom') == 100, timeout=3)
+        h.wait_js("document.getElementById('zoomRead').textContent === '100%'")
+        h.evaluate(
+            "(function(){var r=document.getElementById('zoomRange');r.value='250';"
+            "r.dispatchEvent(new Event('input',{bubbles:true}));"
+            "r.dispatchEvent(new Event('change',{bubbles:true}));})()")
+        b.wait_command('display.zoom.set', predicate=lambda p: p.get('zoom') == 250, timeout=3)
+        h.wait_js("document.getElementById('zoomRead').textContent === '250%'")
+        assert b.count('mount.goto') == 0 and b.count('mount.tracking.set') == 0
+        assert b.count('mount.jog.start') == 0 and b.count('mount.stop') == 0
+
+
+    @scenarios.test('1D: camera list switch is explicit, guarded and refreshes selection')
+    def camera_picker():
+        h.fresh_login()
+        assert h.text('cameraListRead') == 'FakeCam', h.text('cameraListRead')
+        h.click('#cameraPicker summary')
+        h.wait_js("document.getElementById('cameraPicker').open === true")
+        rows = h.evaluate(
+            "(function(){return Array.from(document.querySelectorAll('#cameraList .camera-option')).map("
+            "function(row){var b=row.querySelector('button'); return {name:row.querySelector('.name').textContent,"
+            "text:b.textContent, disabled:b.disabled, selected:row.classList.contains('selected')};});})()")
+        assert [row['name'] for row in rows] == ['FakeCam', 'Second Cam'], rows
+        assert rows[0]['selected'] is True and rows[0]['disabled'] is True and rows[0]['text'] == '当前', rows
+        assert rows[1]['selected'] is False and rows[1]['disabled'] is False and rows[1]['text'] == '切换', rows
+
+        h.evaluate(
+            "(function(){var b=document.querySelectorAll('#cameraList .camera-option button')[1];"
+            "b.click();})()")
+        entry, _ = b.wait_command(
+            'camera.select', predicate=lambda p: p.get('device_name') == 'Second Cam', timeout=3)
+        assert entry['params'] == {'index': 1, 'device_name': 'Second Cam'}, entry
+        h.wait_js("document.getElementById('cameraName').textContent === 'Second Cam' && "
+                  "document.getElementById('cameraListRead').textContent === 'Second Cam'", timeout=3)
+        rows = h.evaluate(
+            "(function(){return Array.from(document.querySelectorAll('#cameraList .camera-option')).map("
+            "function(row){var b=row.querySelector('button'); return {name:row.querySelector('.name').textContent,"
+            "text:b.textContent, disabled:b.disabled, selected:row.classList.contains('selected')};});})()")
+        assert rows[1]['selected'] is True and rows[1]['disabled'] is True, rows
+        assert rows[0]['selected'] is False and rows[0]['disabled'] is False, rows
+        assert b.count('mount.goto') == 0 and b.count('mount.tracking.set') == 0
+        assert b.count('mount.jog.start') == 0 and b.count('mount.stop') == 0
+
+        # A busy/refused switch reports failure and leaves the current camera visible.
+        def select_busy(command, params, backend):
+            raise FakeCommandError('busy', 'Stop capture before switching cameras')
+        h.fresh_login(configure=lambda bk: bk.hooks.update({'camera.select': select_busy}))
+        h.evaluate(
+            "(function(){var b=document.querySelectorAll('#cameraList .camera-option button')[1];"
+            "b.click();})()")
+        h.wait_js("document.getElementById('toast').textContent.indexOf('摄像头切换失败：') === 0", timeout=3)
+        assert h.text('cameraName') == 'FakeCam', h.text('cameraName')
+        assert h.text('cameraListRead') == 'FakeCam', h.text('cameraListRead')
+
+        # Refresh button re-reads the list without selecting anything.
+        before = b.count('camera.list')
+        selects_before = b.count('camera.select')
+        h.click('#cameraListRefresh')
+        deadline = time.time() + 3
+        while time.time() < deadline and b.count('camera.list') <= before:
+            time.sleep(0.05)
+        assert b.count('camera.list') > before
+        assert b.count('camera.select') == selects_before
+
+
+    @scenarios.test('1D: mount and focuser connect/disconnect controls are absent and SharpCap owns connection')
+    def mount_and_focuser_connection_removed():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('mountName').textContent === 'FakeMount'", timeout=3)
+        assert h.evaluate("document.getElementById('mountConnection') === null") is True
+        assert h.evaluate("document.getElementById('mountConnectionApply') === null") is True
+        assert h.evaluate("document.getElementById('mountConnectionRead') === null") is True
+        assert h.evaluate("document.getElementById('mountConnectionNote') === null") is True
+        assert h.evaluate("document.getElementById('mountList') === null") is True
+        assert h.evaluate("document.getElementById('mountListRefresh') === null") is True
+        assert h.evaluate("document.getElementById('focuserCard') !== null") is True
+        page_text = h.evaluate("document.body.innerText")
+        for removed_label in ('底座连接', '断开底座',
+                              '连接调焦器', '断开调焦器'):
+            assert removed_label not in page_text, removed_label
+        time.sleep(0.3)
+        assert b.count('mount.status') > 0
+        assert b.count('mount.list') == 0, b.count('mount.list')
+        for forbidden in ('mount.connection.set', 'focuser.connection.set',
+                          'focuser.connect', 'focuser.disconnect'):
+            assert b.count(forbidden) == 0, (forbidden, b.commands(forbidden))
+
+        # A mount loaded as disconnected stays visible as unavailable with no
+        # connect button; selecting/connecting remains SharpCap's job.
+        def disconnected(bk):
+            bk.mount = fake_mount(connected=False)
+            bk.mount_connected = False
+
+        h.fresh_login(configure=disconnected)
+        h.wait_js("document.getElementById('mountPill').textContent === '底座不可用'", timeout=3)
+        assert h.text('mountName') == 'FakeMount', h.text('mountName')
+        assert h.evaluate("document.getElementById('mountConnection') === null") is True
+        assert h.evaluate("document.getElementById('mountConnectionApply') === null") is True
+        time.sleep(0.3)
+        assert b.count('mount.connection.set') == 0
+        assert b.count('mount.list') == 0, b.count('mount.list')
+        for forbidden in ('mount.goto', 'mount.sync', 'mount.tracking.set',
+                          'mount.jog.start', 'mount.stop', 'focuser.move',
+                          'focuser.stop'):
+            assert b.count(forbidden) == 0, (forbidden, b.commands(forbidden))
+
+
+    @scenarios.test('1J: raw still and native recording are explicit, guarded and read back')
+    def real_capture_and_recording():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('captureFormatNote').textContent.indexOf('PNG') === 0")
+        assert h.evaluate("document.getElementById('captureCard').open") is False
+        assert h.text('captureSummary') == '空闲', h.text('captureSummary')
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
+        h.click('#captureCard summary')
+        h.wait_js("document.getElementById('captureCard').open === true")
+        assert h.text('stillStateRead') == '空闲', h.text('stillStateRead')
+        assert h.text('recordStateRead') == '空闲', h.text('recordStateRead')
+        assert h.evaluate("document.getElementById('stillStateRead').getAttribute('data-symbol')") == '—'
+        assert h.evaluate("document.getElementById('recordStateRead').getAttribute('data-symbol')") == '—'
+        assert h.evaluate("document.getElementById('stillCaptureBtn').disabled") is False
+        assert h.evaluate("document.getElementById('stillCancelBtn').disabled") is True
+        assert h.evaluate("document.getElementById('recordStartBtn').disabled") is False
+        assert h.evaluate("document.getElementById('recordStopBtn').disabled") is True
+        assert h.evaluate("document.getElementById('captureBtn').disabled") is False
+        assert h.text('stillInfo') == '尚未进行原始拍摄', h.text('stillInfo')
+        assert h.text('recordInfo') == '未录制', h.text('recordInfo')
+
+        # Async raw still capture: begins, blocks header SaveAsViewed and duplicates, then saves.
+        h.click('#stillCaptureBtn')
+        entry, still_after = b.wait_command('camera.capture.still', timeout=3)
+        assert entry['params'] == {}, entry
+        h.wait_js("document.getElementById('stillStateRead').textContent === '单帧采集中'", timeout=3)
+        assert h.evaluate("document.getElementById('stillStateRead').getAttribute('data-symbol')") == '◷'
+        h.wait_js("document.getElementById('toast').textContent === '原始拍摄已开始'", timeout=3)
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is False
+        assert h.evaluate("document.getElementById('activeStillTask').hidden") is False
+        assert h.text('activeStillText') == '原始拍摄 · 原始帧采集中', h.text('activeStillText')
+        assert h.evaluate("document.getElementById('activeStillCancel').disabled") is False
+        assert h.text('captureSummary') == '单帧采集中', h.text('captureSummary')
+        assert h.evaluate("document.getElementById('stillCancelBtn').disabled") is False
+        assert h.evaluate("document.getElementById('stillCaptureBtn').disabled") is True
+        assert h.evaluate("document.getElementById('recordStartBtn').disabled") is True
+        assert h.evaluate("document.getElementById('captureBtn').disabled") is True
+        with b.lock:
+            still = b.capture['still']
+            still.update({'state': 'saved', 'saved': True, 'file_size': 2048,
+                          'finished_utc': '2026-12-19T00:00:01Z'})
+            still_path = still['path']
+        h.wait_js("document.getElementById('stillStateRead').textContent === '已保存'", timeout=4)
+        assert h.evaluate("document.getElementById('stillStateRead').getAttribute('data-symbol')") == '✓'
+        assert h.text('stillInfo') == '原始拍摄已保存：%s（2048 字节）' % still_path, h.text('stillInfo')
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
+        assert h.text('captureSummary') == '已保存', h.text('captureSummary')
+        assert h.evaluate("document.getElementById('captureBtn').disabled") is False
+        assert h.evaluate("document.getElementById('stillCaptureBtn').disabled") is False
+        assert h.evaluate("document.getElementById('stillCancelBtn').disabled") is True
+
+        # Cancel a second still job; no file is claimed saved.
+        h.click('#stillCaptureBtn')
+        entry, _ = b.wait_command('camera.capture.still', after=still_after, timeout=3)
+        assert entry['params'] == {}, entry
+        h.wait_js("document.getElementById('stillStateRead').textContent === '单帧采集中'", timeout=3)
+        h.wait_js("document.getElementById('activeStillCancel').disabled === false", timeout=3)
+        capture_id = b.capture['still']['capture_id']
+        h.click('#activeStillCancel')
+        cancel_entry, _ = b.wait_command('camera.capture.cancel', timeout=3)
+        assert cancel_entry['params'] == {'capture_id': capture_id}, cancel_entry
+        h.wait_js("document.getElementById('stillStateRead').textContent === '正在取消'", timeout=3)
+        assert h.text('activeStillText') == '原始拍摄 · 正在取消', h.text('activeStillText')
+        assert h.text('captureSummary') == '正在取消', h.text('captureSummary')
+        with b.lock:
+            b.capture['still'].update({'state': 'cancelled', 'saved': False,
+                                       'cancelled': True, 'cancelling': False,
+                                       'finished_utc': '2026-12-19T00:00:02Z'})
+        h.wait_js("document.getElementById('stillStateRead').textContent === '已取消'", timeout=4)
+        assert h.text('stillInfo') == '原始拍摄已取消；未保存文件', h.text('stillInfo')
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
+        assert h.text('captureSummary') == '空闲', h.text('captureSummary')
+        assert h.evaluate("document.getElementById('captureBtn').disabled") is False
+
+        # Duration validation gates recording even while output is still PNG.
+        h.evaluate(
+            "(function(){var i=document.getElementById('recordDuration');i.value='0';"
+            "i.dispatchEvent(new Event('input',{bubbles:true}));})()")
+        assert h.evaluate("document.getElementById('recordStartBtn').disabled") is True
+        assert h.text('recordDisabledReason') == '请输入 1 到 3600 秒的录制时长', h.text('recordDisabledReason')
+        assert h.evaluate("document.getElementById('recordDisabledReason').hidden") is False
+        h.evaluate(
+            "(function(){var i=document.getElementById('recordDuration');i.value='3601';"
+            "i.dispatchEvent(new Event('input',{bubbles:true}));})()")
+        assert h.evaluate("document.getElementById('recordStartBtn').disabled") is True
+        assert h.text('recordDisabledReason') == '请输入 1 到 3600 秒的录制时长', h.text('recordDisabledReason')
+        h.evaluate(
+            "(function(){var i=document.getElementById('recordDuration');i.value='5';"
+            "i.dispatchEvent(new Event('input',{bubbles:true}));})()")
+        assert h.evaluate("document.getElementById('recordStartBtn').disabled") is False
+        assert h.evaluate("document.getElementById('recordDisabledReason').hidden") is True
+        assert h.evaluate("document.getElementById('captureBtn').disabled") is False
+        assert h.evaluate("document.getElementById('stillCaptureBtn').disabled") is False
+
+        # Starting recording from PNG auto-switches SharpCap to preferred video format SER.
+        h.click('#recordStartBtn')
+        fmt_entry, rec_before = b.wait_command(
+            'camera.output_format.set',
+            predicate=lambda p: p.get('value') == 'SER files (*.ser)', timeout=3)
+        assert fmt_entry['params'] == {'value': 'SER files (*.ser)'}, fmt_entry
+        entry, _ = b.wait_command('camera.recording.start', after=rec_before, timeout=3)
+        assert entry['params'] == {'duration_seconds': 5}, entry
+        h.wait_js("document.getElementById('captureFormatNote').textContent.indexOf('SER') === 0",
+                  timeout=3)
+        h.wait_js("document.getElementById('recordStateRead').textContent === '录制中'", timeout=3)
+        h.wait_js("document.getElementById('toast').textContent === '录制已开始'", timeout=3)
+        h.wait_js("document.getElementById('activeRecordStop').disabled === false", timeout=3)
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is False
+        assert h.evaluate("document.getElementById('activeRecordTask').hidden") is False
+        assert h.text('activeRecordText') == '录制中 · 帧数 0', h.text('activeRecordText')
+        assert h.text('captureSummary') == '录制中 · 帧数 0', h.text('captureSummary')
+        assert h.evaluate("document.getElementById('recordStopBtn').disabled") is False
+        assert h.evaluate("document.getElementById('recordStartBtn').disabled") is True
+        assert h.evaluate("document.getElementById('stillCaptureBtn').disabled") is True
+        assert h.evaluate("document.getElementById('captureBtn').disabled") is True
+        assert '5' in h.text('recordInfo'), h.text('recordInfo')
+        with b.lock:
+            b.capture['recording'].update({'frame_count': 90, 'remaining_seconds': 2.0})
+            b.capture['native']['captured_frame_count'] = 90
+        h.wait_js("document.getElementById('recordInfo').textContent.indexOf('帧数 90') >= 0",
+                  timeout=4)
+        h.wait_js("document.getElementById('activeRecordText').textContent === '录制中 · 帧数 90'",
+                  timeout=4)
+        assert h.text('captureSummary') == '录制中 · 帧数 90', h.text('captureSummary')
+
+        # Unconfirmed stop never claims stopped.
+        with b.lock:
+            b.recording_stop_confirms = False
+        h.click('#recordStopBtn')
+        stop_entry, stop_after = b.wait_command('camera.recording.stop', timeout=3)
+        assert stop_entry['params'] == {}, stop_entry
+        h.wait_js("document.getElementById('recordStateRead').textContent === '停止中'", timeout=3)
+        assert h.text('recordInfo') == '停止请求已发送，等待 SharpCap 确认…', h.text('recordInfo')
+        assert h.evaluate("document.getElementById('toast').textContent") == '停止请求已发送，等待 SharpCap 确认…'
+        h.wait_js("document.getElementById('activeRecordText').textContent === '录制中 · 停止中' && "
+                  "document.getElementById('activeRecordStop').disabled === false", timeout=3)
+        assert h.text('captureSummary') == '录制中 · 停止中', h.text('captureSummary')
+        assert h.evaluate("document.getElementById('recordStopBtn').disabled") is False
+        with b.lock:
+            b.recording_stop_confirms = True
+        h.click('#activeRecordStop')
+        stop2, _ = b.wait_command('camera.recording.stop', after=stop_after, timeout=3)
+        assert stop2['params'] == {}, stop2
+        h.wait_js("document.getElementById('recordStateRead').textContent === '已停止'", timeout=3)
+        h.wait_js("document.getElementById('toast').textContent === '录制已停止'", timeout=3)
+        assert '录制已停止 · 文件：' in h.text('recordInfo'), h.text('recordInfo')
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
+        assert h.text('captureSummary') == '已停止', h.text('captureSummary')
+        assert h.evaluate("document.getElementById('recordStartBtn').disabled") is False
+
+        # While SER is selected, both still buttons stay available; header Capture
+        # auto-switches to PNG and then calls SaveAsViewed.
+        assert h.evaluate("document.getElementById('captureBtn').disabled") is False
+        assert h.evaluate("document.getElementById('stillCaptureBtn').disabled") is False
+        h.click('#captureBtn')
+        cap_fmt, cap_after = b.wait_command(
+            'camera.output_format.set',
+            predicate=lambda p: p.get('value') == 'PNG files (*.png)', timeout=3)
+        assert cap_fmt['params'] == {'value': 'PNG files (*.png)'}, cap_fmt
+        b.wait_command('camera.save_viewed', after=cap_after, timeout=3)
+        h.wait_js("document.getElementById('captureFormatNote').textContent.indexOf('PNG') === 0",
+                  timeout=3)
+        h.wait_js("document.getElementById('toast').textContent === '已保存显示画面'", timeout=3)
+        assert h.evaluate("document.getElementById('captureBtn').disabled") is False
+        assert h.evaluate("document.getElementById('stillCaptureBtn').disabled") is False
+
+        # Select SER manually, then raw still auto-switches to PNG and starts capture.
+        h.click('#formatCard summary')
+        h.wait_js("document.getElementById('formatCard').open === true")
+        h.evaluate(
+            "(function(){var s=document.getElementById('outputFormatSelect');"
+            "s.value='SER files (*.ser)';s.dispatchEvent(new Event('change',{bubbles:true}));"
+            "document.getElementById('outputFormatApply').click();})()")
+        b.wait_command('camera.output_format.set',
+                       predicate=lambda p: p.get('value') == 'SER files (*.ser)', timeout=3)
+        h.wait_js("document.getElementById('captureFormatNote').textContent.indexOf('SER') === 0",
+                  timeout=3)
+        assert h.evaluate("document.getElementById('stillCaptureBtn').disabled") is False
+        h.click('#stillCaptureBtn')
+        still_fmt, still_after = b.wait_command(
+            'camera.output_format.set',
+            predicate=lambda p: p.get('value') == 'PNG files (*.png)', timeout=3)
+        assert still_fmt['params'] == {'value': 'PNG files (*.png)'}, still_fmt
+        entry, _ = b.wait_command('camera.capture.still', after=still_after, timeout=3)
+        assert entry['params'] == {}, entry
+        h.wait_js("document.getElementById('stillStateRead').textContent === '单帧采集中'", timeout=3)
+        with b.lock:
+            b.capture['still'].update({'state': 'saved', 'saved': True, 'file_size': 4096,
+                                       'finished_utc': '2026-12-19T00:00:03Z'})
+            still_path = b.capture['still']['path']
+        h.wait_js("document.getElementById('stillStateRead').textContent === '已保存'", timeout=4)
+        assert h.text('stillInfo') == '原始拍摄已保存：%s（4096 字节）' % still_path, h.text('stillInfo')
+        assert h.text('captureSummary') == '已保存', h.text('captureSummary')
+        assert b.count('camera.set') == 0
+
+        # Unsupported advertised format families show a visible reason next to the disabled action.
+        with b.lock:
+            saved_formats = list(b.camera['controls']['OutputFormat']['available_values'])
+            b.camera['controls']['OutputFormat']['available_values'] = ['SER files (*.ser)']
+        h.wait_js("document.getElementById('stillCaptureBtn').disabled === true && "
+                  "document.getElementById('stillDisabledReason').hidden === false", timeout=6)
+        assert h.text('stillDisabledReason') == '请选择 PNG 或 FITS 输出格式后再进行原始拍摄', h.text('stillDisabledReason')
+        with b.lock:
+            b.camera['controls']['OutputFormat']['available_values'] = ['PNG files (*.png)']
+        h.wait_js("document.getElementById('recordStartBtn').disabled === true && "
+                  "document.getElementById('recordDisabledReason').hidden === false", timeout=6)
+        assert h.text('recordDisabledReason') == '视频录制需要 AVI 或 SER 输出格式', h.text('recordDisabledReason')
+        with b.lock:
+            b.camera['controls']['OutputFormat']['available_values'] = saved_formats
+        h.wait_js("document.getElementById('stillCaptureBtn').disabled === false && "
+                  "document.getElementById('recordStartBtn').disabled === false", timeout=6)
+        for forbidden in ('mount.goto', 'mount.sync', 'mount.tracking.set', 'mount.jog.start',
+                          'mount.jog.stop', 'mount.jog.heartbeat', 'mount.connection.set'):
+            assert b.count(forbidden) == 0, (forbidden, b.commands(forbidden))
+
+
 def attach_preview_scenarios(scenarios):
     @scenarios.test('1E: optional live preview starts on demand, streams JPEGs and stops')
     def live_preview():
@@ -2364,6 +3711,8 @@ def attach_preview_scenarios(scenarios):
         h.fresh_login()
         assert h.evaluate("document.getElementById('livePreviewCard').open") is False
         assert h.evaluate("document.getElementById('livePreviewImage').hidden") is True
+        assert h.evaluate("document.getElementById('activePreviewTask').hidden") is True
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
         assert h.text('livePreviewState') == '未开启'
         assert b.count('live_preview.start') == 0
         assert not any('/api/live/frame' in url for url in h.cdp.requests), h.cdp.requests
@@ -2384,6 +3733,10 @@ def attach_preview_scenarios(scenarios):
             time.sleep(0.05)
         assert b.preview_frames >= 2, b.preview_frames
         h.wait_js("document.getElementById('livePreviewState').textContent === '实时'", timeout=3)
+        h.wait_js("document.getElementById('activePreviewTask').hidden === false && "
+                  "document.getElementById('activePreviewStop').disabled === false", timeout=3)
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is False
+        assert h.text('activePreviewText') == '实时预览 · 实时', h.text('activePreviewText')
         meta = h.text('livePreviewMeta')
         assert '剩余' in meta and '帧' in meta, meta
         assert any('/api/live/frame' in url for url in h.cdp.requests), h.cdp.requests
@@ -2399,6 +3752,8 @@ def attach_preview_scenarios(scenarios):
         b.wait_command('live_preview.stop', timeout=3)
         h.wait_js("document.getElementById('livePreviewState').textContent === '已停止'", timeout=3)
         assert h.evaluate("document.getElementById('livePreviewImage').hidden") is True
+        assert h.evaluate("document.getElementById('activePreviewTask').hidden") is True
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
         frames_after = b.preview_frames
         time.sleep(0.6)
         assert b.preview_frames == frames_after, (b.preview_frames, frames_after)
@@ -2411,11 +3766,26 @@ def attach_preview_scenarios(scenarios):
         while time.time() < deadline and b.preview_frames <= frames_after:
             time.sleep(0.05)
         assert b.preview_frames > frames_after
-        h.click('#livePreviewStop')
+        h.wait_js("document.getElementById('activePreviewStop').disabled === false", timeout=3)
+        h.click('#activeTasksToggle')
+        h.wait_js("getComputedStyle(document.getElementById('activePreviewTask')).display !== 'none'", timeout=3)
+        h.click('#activePreviewStop')
         b.wait_command('live_preview.stop', timeout=3)
         h.wait_js("document.getElementById('livePreviewState').textContent === '已停止'", timeout=3)
         assert h.evaluate("document.getElementById('livePreviewImage').hidden") is True
         assert h.evaluate("document.getElementById('livePreviewStop').disabled") is True
+        assert h.evaluate("document.getElementById('livePreviewCard').open === true")
+        assert h.evaluate("document.getElementById('activePreviewTask').hidden") is True
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
+
+        # The card's own stop button remains an explicit stop path.
+        h.click('#livePreviewStart')
+        h.wait_js("document.getElementById('livePreviewState').textContent === '实时' && "
+                  "document.getElementById('activePreviewTask').hidden === false", timeout=5)
+        h.click('#livePreviewStop')
+        b.wait_command('live_preview.stop', timeout=3)
+        h.wait_js("document.getElementById('livePreviewState').textContent === '已停止'", timeout=3)
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
         assert b.count('mount.goto') == 0 and b.count('mount.stop') == 0, b.commands()
         assert b.count('mount.tracking.set') == 0
 
@@ -2446,7 +3816,8 @@ def attach_night_scenarios(scenarios):
         h.click('#themeBtn')
         h.wait_js("document.getElementById('displaySheet').hidden === false")
         display_text = h.evaluate("document.getElementById('displaySheet').innerText")
-        for label in ('显示与夜视', '红色夜视', '整体亮度', '高对比度大按钮', '紧凑模式'):
+        for label in ('显示与夜视', '红色夜视', '深红夜视', '整体亮度', '高对比度大按钮',
+                      '紧凑模式', '实时预览深红滤镜'):
             assert label in display_text, (label, display_text)
         assert '戴手套模式' not in display_text, display_text
 
@@ -2455,16 +3826,32 @@ def attach_night_scenarios(scenarios):
                   "localStorage.getItem('sharpcap-control-theme') === 'red'")
         assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#ff6b6b'
         assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#030000'
+        h.click('[data-theme-choice="deep-red"]')
+        h.wait_js("document.documentElement.getAttribute('data-theme') === 'deep-red' && "
+                  "localStorage.getItem('sharpcap-control-theme') === 'deep-red'")
+        assert h.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()") == '#f06a58'
+        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#080000'
+        # Preview red filter is display-only, persisted locally and sends no command.
+        commands_before_filter = len(b.commands())
+        h.click('#previewRedFilterToggle')
+        h.wait_js("document.documentElement.getAttribute('data-preview-red') === 'true'")
+        stored_filter = h.evaluate("localStorage.getItem('sharpcap-control-display')")
+        assert '"previewRedFilter":true' in stored_filter, stored_filter
+        preview_filter = h.evaluate(
+            "getComputedStyle(document.querySelector('.live-preview-stage img')).filter")
+        assert 'sepia' in preview_filter, preview_filter
+        time.sleep(0.2)
+        assert len(b.commands()) == commands_before_filter, b.commands()[commands_before_filter:]
         h.click('[data-theme-choice="light"]')
         h.wait_js("document.documentElement.getAttribute('data-theme') === 'light'")
         assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#eef4fa'
         h.click('[data-theme-choice="dark"]')
         h.wait_js("document.documentElement.getAttribute('data-theme') === 'dark'")
         assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#070b12'
-        h.click('[data-theme-choice="red"]')
-        h.wait_js("document.documentElement.getAttribute('data-theme') === 'red' && "
-                  "localStorage.getItem('sharpcap-control-theme') === 'red'")
-        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#030000'
+        h.click('[data-theme-choice="deep-red"]')
+        h.wait_js("document.documentElement.getAttribute('data-theme') === 'deep-red' && "
+                  "localStorage.getItem('sharpcap-control-theme') === 'deep-red'")
+        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#080000'
 
         h.evaluate("(function(){var r=document.getElementById('brightnessRange');"
                    "r.value='65'; r.dispatchEvent(new Event('input', {bubbles:true}));})()")
@@ -2494,12 +3881,13 @@ def attach_night_scenarios(scenarios):
         # Persisted preferences apply before login on the next visit.
         h.open_fresh()
         h.wait_js("document.readyState === 'complete' && "
-                  "document.documentElement.getAttribute('data-theme') === 'red' && "
+                  "document.documentElement.getAttribute('data-theme') === 'deep-red' && "
                   "document.getElementById('login').hidden === false")
         assert h.evaluate("document.documentElement.getAttribute('data-high-contrast')") == 'true'
         assert h.evaluate("document.documentElement.getAttribute('data-compact')") == 'true'
+        assert h.evaluate("document.documentElement.getAttribute('data-preview-red')") == 'true'
         assert h.evaluate("document.documentElement.style.getPropertyValue('--ui-brightness')") == '0.65'
-        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#030000'
+        assert h.evaluate("document.querySelector('meta[name=\"theme-color\"]').getAttribute('content')") == '#080000'
         saved = h.evaluate(
             "(function(){var out=[];try{for(var i=0;i<localStorage.length;i++){"
             "var k=localStorage.key(i);out.push(k+'='+localStorage.getItem(k));}}catch(e){}return out.join('|');})()")
@@ -2586,6 +3974,1261 @@ def attach_reticule_scenarios(scenarios):
         h.wait_js("document.getElementById('toast').textContent.indexOf('十字准线切换失败：') === 0")
         assert h.evaluate("document.getElementById('reticuleBtn').getAttribute('aria-pressed')") == 'false'
         assert h.evaluate("document.getElementById('reticuleBtn').disabled") is False
+
+
+def attach_scope_thermal_scenarios(scenarios):
+    @scenarios.test('1K: target name, SharpCap night mode and native live view are explicit')
+    def sharpcap_shortcuts():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('targetNameRead').textContent === 'Capture'", timeout=4)
+        assert h.text('targetNameRead') == 'Capture'
+        assert h.evaluate("document.getElementById('targetNameInput').value") == 'Capture'
+        assert h.evaluate("document.getElementById('targetNameApply').disabled") is False
+        assert h.evaluate("document.getElementById('nightModeRead').textContent") == '已关闭'
+        assert h.evaluate("document.getElementById('nightModeBtn').textContent") == '开启夜视模式'
+        assert h.evaluate("document.getElementById('keepAwakeRead').textContent") == '已关闭'
+        assert h.evaluate("document.getElementById('nativeLiveViewRead').textContent") == '实时画面'
+        assert h.evaluate("document.getElementById('nativeLiveViewBtn').disabled") is True
+        assert h.evaluate("document.getElementById('nativeSummary').textContent") == '实时画面'
+        assert h.evaluate("document.getElementById('targetNameFold').open") is False
+        assert h.evaluate("document.getElementById('targetNameInput').checkVisibility()") is False
+        h.click('#targetNameFold summary')
+        h.wait_js("document.getElementById('targetNameFold').open === true")
+        assert h.evaluate("document.getElementById('targetNameInput').checkVisibility()") is True
+
+        # Reserved path characters are rejected before any command is sent.
+        h.evaluate(
+            "(function(){var i=document.getElementById('targetNameInput');"
+            "i.value='M/42';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('targetNameApply').click();})()")
+        h.wait_js("document.getElementById('toast').textContent === '目标名称不能包含路径或保留字符'",
+                  timeout=3)
+        assert b.count('scope.target_name.set') == 0, b.commands('scope.target_name.set')
+
+        # Explicit target name write and readback.
+        h.evaluate(
+            "(function(){var i=document.getElementById('targetNameInput');"
+            "i.value='M42';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('targetNameApply').click();})()")
+        entry, _ = b.wait_command('scope.target_name.set', timeout=3)
+        assert entry['params'] == {'value': 'M42'}, entry
+        h.wait_js("document.getElementById('targetNameRead').textContent === 'M42'", timeout=4)
+        h.wait_js("document.getElementById('toast').textContent === '目标名称已设置：M42'", timeout=3)
+        assert b.scope['target_name']['value'] == 'M42'
+
+        # Use selected catalog target is also an explicit click.
+        h.evaluate(
+            "(function(){var s=document.getElementById('catalogSearch');"
+            "s.value='NGC';s.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('catalogSearchBtn').click();})()")
+        h.wait_js("document.querySelectorAll('#catalogResults .result').length >= 1", timeout=4)
+        h.evaluate("document.querySelector('#catalogResults .result').click();")
+        h.wait_js("document.getElementById('targetNameUseSelected').disabled === false", timeout=3)
+        h.click('#targetNameUseSelected')
+        expected_name = 'NGC 7000 North America Nebula'
+        entry, _ = b.wait_command('scope.target_name.set',
+                                  predicate=lambda p: p.get('value') == expected_name, timeout=3)
+        assert entry['params'] == {'value': expected_name}, entry
+        h.wait_js("document.getElementById('targetNameRead').textContent === %s" %
+                  json.dumps(expected_name), timeout=4)
+
+        # SharpCap native night mode and keep-awake toggles read back.
+        h.click('#nativeCard summary')
+        h.wait_js("document.getElementById('nativeCard').open === true")
+        h.click('#nightModeBtn')
+        entry, _ = b.wait_command('scope.night_mode.set', timeout=3)
+        assert entry['params'] == {'enabled': True}, entry
+        h.wait_js("document.getElementById('nightModeRead').textContent === '已开启'", timeout=4)
+        assert h.evaluate("document.getElementById('nightModeBtn').textContent") == '关闭夜视模式'
+        h.wait_js("document.getElementById('toast').textContent === 'SharpCap 夜视模式已开启'", timeout=3)
+        h.click('#nightModeBtn')
+        entry, _ = b.wait_command('scope.night_mode.set',
+                                  predicate=lambda p: p.get('enabled') is False, timeout=3)
+        assert entry['params'] == {'enabled': False}, entry
+        h.wait_js("document.getElementById('nightModeRead').textContent === '已关闭'", timeout=4)
+
+        h.click('#keepAwakeBtn')
+        entry, _ = b.wait_command('scope.keep_awake.set', timeout=3)
+        assert entry['params'] == {'enabled': True}, entry
+        h.wait_js("document.getElementById('keepAwakeRead').textContent === '已开启'", timeout=4)
+        assert h.evaluate("document.getElementById('keepAwakeBtn').textContent") == '关闭保持唤醒'
+        h.click('#keepAwakeBtn')
+        b.wait_command('scope.keep_awake.set',
+                       predicate=lambda p: p.get('enabled') is False, timeout=3)
+        h.wait_js("document.getElementById('keepAwakeRead').textContent === '已关闭'", timeout=4)
+
+        # Restore native live view after SharpCap leaves preview/live mode.
+        with b.lock:
+            b.scope['live_view']['is_previewing'] = False
+            b.scope['live_view']['live_view'] = False
+        h.wait_js("document.getElementById('nativeLiveViewBtn').disabled === false", timeout=8)
+        h.wait_js("document.getElementById('nativeLiveViewRead').textContent === '未预览'", timeout=8)
+        h.click('#nativeLiveViewBtn')
+        entry, _ = b.wait_command('scope.live_view.restore', timeout=3)
+        assert entry['params'] == {}, entry
+        h.wait_js("document.getElementById('nativeLiveViewRead').textContent === '实时画面'", timeout=4)
+        h.wait_js("document.getElementById('toast').textContent === '实时画面已恢复'", timeout=3)
+        assert b.scope['live_view']['live_view'] is True
+        assert b.scope['live_view']['is_previewing'] is True
+        assert h.evaluate("document.getElementById('nativeLiveViewBtn').disabled") is True
+        forbidden = [e for e in b.commands() if e['command'] in (
+            'mount.goto', 'mount.sync', 'mount.stop', 'mount.tracking.set',
+            'mount.jog.start', 'mount.jog.stop', 'mount.jog.heartbeat',
+            'mount.connection.set', 'camera.set', 'camera.save_viewed')]
+        assert forbidden == [], forbidden
+
+    @scenarios.test('1L: temperature and cooling are capability-gated and never forced')
+    def thermal_capability_gate():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('thermalTempRead').textContent === '21.5 °C'", timeout=4)
+        h.click('#thermalCard summary')
+        h.wait_js("document.getElementById('thermalCard').open === true")
+        assert h.text('thermalSummary') == '21.5 °C', h.text('thermalSummary')
+        assert h.text('thermalCoolerRead') == '已关闭', h.text('thermalCoolerRead')
+        assert h.text('thermalPowerRead') == '0%', h.text('thermalPowerRead')
+        assert h.text('thermalTargetRead') == '5.0 °C', h.text('thermalTargetRead')
+        assert h.evaluate("document.getElementById('thermalTargetInput').value") == '5'
+        assert h.evaluate("document.getElementById('thermalTargetApply').disabled") is False
+        assert h.evaluate("document.getElementById('thermalCoolerBtn').textContent") == '开启制冷'
+        assert h.evaluate("document.getElementById('thermalCoolerBtn').disabled") is False
+        assert '目标温度范围：-10 ~ 30 °C' in h.text('thermalNote'), h.text('thermalNote')
+
+        # Out-of-range target is rejected client-side without a command.
+        h.evaluate(
+            "(function(){var i=document.getElementById('thermalTargetInput');"
+            "i.value='99';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('thermalTargetApply').click();})()")
+        h.wait_js("document.getElementById('toast').textContent === '目标温度超出设备范围'", timeout=3)
+        assert b.count('camera.thermal.set') == 0, b.commands('camera.thermal.set')
+
+        # Explicit target temperature write.
+        h.evaluate(
+            "(function(){var i=document.getElementById('thermalTargetInput');"
+            "i.value='3.5';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('thermalTargetApply').click();})()")
+        entry, _ = b.wait_command('camera.thermal.set', timeout=3)
+        assert entry['params'] == {'target_temperature': 3.5}, entry
+        h.wait_js("document.getElementById('thermalTargetRead').textContent === '3.5 °C'", timeout=4)
+        h.wait_js("document.getElementById('toast').textContent === '目标温度已设置：3.5 °C'", timeout=3)
+
+        # Explicit cooler toggle and power readback.
+        h.click('#thermalCoolerBtn')
+        entry, _ = b.wait_command('camera.thermal.set',
+                                  predicate=lambda p: p.get('cooler_on') is True, timeout=3)
+        assert entry['params'] == {'cooler_on': True}, entry
+        h.wait_js("document.getElementById('thermalCoolerRead').textContent === '已开启'", timeout=4)
+        assert h.evaluate("document.getElementById('thermalCoolerBtn').textContent") == '关闭制冷'
+        assert h.text('thermalPowerRead') == '60%', h.text('thermalPowerRead')
+        h.wait_js("document.getElementById('toast').textContent === '制冷已开启'", timeout=3)
+        h.click('#thermalCoolerBtn')
+        entry, _ = b.wait_command('camera.thermal.set',
+                                  predicate=lambda p: p.get('cooler_on') is False, timeout=3)
+        assert entry['params'] == {'cooler_on': False}, entry
+        h.wait_js("document.getElementById('thermalCoolerRead').textContent === '已关闭'", timeout=4)
+
+        # An uncooled camera that only exposes sensor temperature disables all cooling controls.
+        with b.lock:
+            b.thermal = fake_thermal_uncooled()
+        h.wait_js("document.getElementById('thermalTempRead').textContent === '24.0 °C'", timeout=8)
+        h.wait_js("document.getElementById('thermalCoolerRead').textContent === '不支持制冷'", timeout=8)
+        assert h.text('thermalSummary') == '24.0 °C', h.text('thermalSummary')
+        assert h.evaluate("document.getElementById('thermalTargetInput').disabled") is True
+        assert h.evaluate("document.getElementById('thermalTargetApply').disabled") is True
+        assert h.evaluate("document.getElementById('thermalCoolerBtn').disabled") is True
+        assert h.evaluate("document.getElementById('thermalCoolerBtn').textContent") == '不支持制冷'
+        assert '当前相机不支持制冷；只读取温度，不会发送制冷指令。' in h.text('thermalNote'), h.text('thermalNote')
+        before = b.count('camera.thermal.set')
+        h.evaluate(
+            "document.getElementById('thermalCoolerBtn').click();"
+            "document.getElementById('thermalTargetApply').click();")
+        time.sleep(0.3)
+        assert b.count('camera.thermal.set') == before, b.commands('camera.thermal.set')
+        forbidden = [e for e in b.commands() if e['command'] in (
+            'mount.goto', 'mount.sync', 'mount.stop', 'mount.tracking.set',
+            'mount.jog.start', 'mount.jog.stop', 'mount.jog.heartbeat',
+            'mount.connection.set', 'camera.set')]
+        assert forbidden == [], forbidden
+
+
+def attach_focuser_scenarios(scenarios):
+    @scenarios.test('1M: electric focuser footer is folded, capability-gated and explicit')
+    def focuser_footer_controls():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('focuserNameRead').textContent === 'Fake Focuser'", timeout=4)
+        # Non-prominent placement: footer outside main, folded by default.
+        placement = h.evaluate(
+            "(function(){var c=document.getElementById('focuserCard');"
+            "var f=document.querySelector('footer.focuser-footer');"
+            "return {hasFooter:!!f, outsideMain:!!f && !document.querySelector('main').contains(f),"
+            "closed: c.open === false, summary: c.querySelector('summary span').textContent};})()")
+        assert placement == {'hasFooter': True, 'outsideMain': True, 'closed': True,
+                             'summary': '电动调焦'}, placement
+        assert h.text('focuserSummary') == '位置 1000', h.text('focuserSummary')
+        assert h.text('focuserPositionRead') == '1000', h.text('focuserPositionRead')
+        assert h.evaluate("document.getElementById('focuserPositionRead').getAttribute('data-symbol')") == '✓'
+        assert h.evaluate("document.getElementById('activeFocuserTask').hidden") is True
+        assert h.text('focuserTempRead') == '19.5 °C', h.text('focuserTempRead')
+        assert h.text('focuserRangeRead') == '0 ~ 5000', h.text('focuserRangeRead')
+        h.click('#focuserCard summary')
+        h.wait_js("document.getElementById('focuserCard').open === true")
+        assert h.evaluate("document.getElementById('focuserMoveBtn').disabled") is False
+        assert h.evaluate("document.getElementById('focuserStopBtn').disabled") is False
+        assert h.evaluate("document.getElementById('focuserStepInput').value") == '50'
+
+        # Step button computes current + step and sends an explicit absolute target.
+        before = len(b.commands())
+        h.click('#focuserPlusBtn')
+        entry, after = b.wait_command('focuser.move',
+                                      predicate=lambda p: p == {'position': 1050}, timeout=3)
+        assert entry['params'] == {'position': 1050}, entry
+        h.wait_js("document.getElementById('focuserSummary').textContent === '移动中 → 1050'", timeout=4)
+        h.wait_js("document.getElementById('focuserPositionRead').textContent === '移动中 → 1050'", timeout=4)
+        assert h.evaluate("document.getElementById('focuserPositionRead').getAttribute('data-symbol')") == '●'
+        h.wait_js("document.getElementById('activeFocuserTask').hidden === false && "
+                  "document.getElementById('activeFocuserText').textContent === '电动调焦 · 移动中 → 1050'", timeout=3)
+        assert h.evaluate("document.getElementById('activeFocuserStop').disabled") is False
+        h.wait_js("document.getElementById('toast').textContent === '调焦移动已发送：1050（等待读回确认）'", timeout=3)
+        # While moving, movement inputs are disabled; stop remains available.
+        assert h.evaluate("document.getElementById('focuserMoveBtn').disabled") is True
+        assert h.evaluate("document.getElementById('focuserMinusBtn').disabled") is True
+        assert h.evaluate("document.getElementById('focuserPlusBtn').disabled") is True
+        assert h.evaluate("document.getElementById('focuserTargetInput').disabled") is True
+        assert h.evaluate("document.getElementById('focuserStopBtn').disabled") is False
+        moves_before = b.count('focuser.move')
+        h.click('#focuserPlusBtn')
+        time.sleep(0.2)
+        assert b.count('focuser.move') == moves_before
+
+        # Stop is explicit and only confirms after readback.
+        h.click('#focuserStopBtn')
+        stop_entry, after = b.wait_command('focuser.stop', timeout=3)
+        assert stop_entry['params'] == {}, stop_entry
+        h.wait_js("document.getElementById('focuserSummary').textContent === '位置 1050'", timeout=4)
+        h.wait_js("document.getElementById('focuserPositionRead').textContent === '1050'", timeout=4)
+        h.wait_js("document.getElementById('toast').textContent === '调焦已停止：1050'", timeout=3)
+        h.wait_js("document.getElementById('activeFocuserTask').hidden === true", timeout=3)
+        assert h.evaluate("document.getElementById('focuserMoveBtn').disabled") is False
+
+        # Target input validates client-side and moves; out-of-range sends no command.
+        command_index = len(b.commands())
+        h.evaluate(
+            "(function(){var i=document.getElementById('focuserTargetInput');"
+            "i.value='6000';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('focuserMoveBtn').click();})()")
+        assert h.evaluate("document.getElementById('focuserMoveBtn').disabled") is True
+        h.evaluate(
+            "(function(){var i=document.getElementById('focuserTargetInput');"
+            "i.value='12.5';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('focuserMoveBtn').click();})()")
+        assert h.evaluate("document.getElementById('focuserMoveBtn').disabled") is True
+        assert len(b.commands()) == command_index, b.commands()[command_index:]
+        # Step that would carry the focuser past MaxStep is rejected client-side.
+        h.evaluate(
+            "(function(){var i=document.getElementById('focuserStepInput');"
+            "i.value='5000';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('focuserPlusBtn').click();})()")
+        h.wait_js("document.getElementById('toast').textContent === '目标位置超出调焦器范围'", timeout=3)
+        assert len(b.commands()) == command_index, b.commands()[command_index:]
+
+        h.evaluate(
+            "(function(){var i=document.getElementById('focuserTargetInput');"
+            "i.value='1080';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('focuserMoveBtn').click();})()")
+        entry, _ = b.wait_command('focuser.move',
+                                  predicate=lambda p: p == {'position': 1080}, timeout=3)
+        assert entry['params'] == {'position': 1080}, entry
+        h.wait_js("document.getElementById('focuserSummary').textContent === '移动中 → 1080'", timeout=4)
+        h.wait_js("document.getElementById('activeFocuserTask').hidden === false && "
+                  "document.getElementById('activeFocuserStop').disabled === false", timeout=3)
+        h.click('#activeFocuserStop')
+        b.wait_command('focuser.stop', timeout=3)
+        h.wait_js("document.getElementById('focuserSummary').textContent === '位置 1080'", timeout=4)
+        h.wait_js("document.getElementById('activeFocuserTask').hidden === true", timeout=3)
+
+        # Step input validation and minus direction.
+        h.evaluate(
+            "(function(){var i=document.getElementById('focuserStepInput');"
+            "i.value='0';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('focuserMinusBtn').click();})()")
+        h.wait_js("document.getElementById('toast').textContent === '调焦步进必须是正整数'", timeout=3)
+        h.evaluate(
+            "(function(){var i=document.getElementById('focuserStepInput');"
+            "i.value='30';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('focuserMinusBtn').click();})()")
+        entry, _ = b.wait_command('focuser.move',
+                                  predicate=lambda p: p == {'position': 1050}, timeout=3)
+        assert entry['params'] == {'position': 1050}, entry
+        h.wait_js("document.getElementById('focuserSummary').textContent === '移动中 → 1050'", timeout=4)
+        h.click('#focuserStopBtn')
+        b.wait_command('focuser.stop', timeout=3)
+        h.wait_js("document.getElementById('focuserSummary').textContent === '位置 1050'", timeout=4)
+
+        # Unconfirmed stop stays visible across idle status polls until confirmed again.
+        h.evaluate(
+            "(function(){var i=document.getElementById('focuserTargetInput');"
+            "i.value='1100';i.dispatchEvent(new Event('input',{bubbles:true}));"
+            "document.getElementById('focuserMoveBtn').click();})()")
+        h.wait_js("document.getElementById('focuserSummary').textContent === '移动中 → 1100'", timeout=4)
+        def unconfirmed_focuser_stop(command, params, backend):
+            result = backend.default_command(command, params)
+            result['confirmed'] = False
+            return result
+        b.hooks['focuser.stop'] = unconfirmed_focuser_stop
+        h.click('#focuserStopBtn')
+        h.wait_js("document.getElementById('toast').textContent === '停止调焦未确认，请检查调焦器状态'", timeout=4)
+        assert '停止调焦未确认；请检查调焦器状态后重新确认停止。' in h.text('focuserNote'), h.text('focuserNote')
+        time.sleep(1.3)
+        assert '停止调焦未确认；请检查调焦器状态后重新确认停止。' in h.text('focuserNote'), h.text('focuserNote')
+        b.hooks.pop('focuser.stop', None)
+        h.click('#focuserStopBtn')
+        h.wait_js("document.getElementById('toast').textContent === '调焦已停止：1100'", timeout=4)
+        h.wait_js("!document.getElementById('focuserNote').textContent.includes('停止调焦未确认')", timeout=3)
+
+        # Disconnected focuser disables movement/stop with no commands.
+        with b.lock:
+            b.focuser.update({'connected': False, 'can_move': False, 'can_stop': False,
+                              'move_reason': 'disconnected'})
+        h.wait_js("document.getElementById('focuserSummary').textContent === '未连接'", timeout=8)
+        assert h.evaluate("document.getElementById('focuserMoveBtn').disabled") is True
+        assert h.evaluate("document.getElementById('focuserStopBtn').disabled") is True
+        assert '调焦器未连接；请在 SharpCap 中连接（本页不提供连接或断开）。' in h.text('focuserNote'), h.text('focuserNote')
+        before = len(b.commands())
+        h.evaluate("document.getElementById('focuserPlusBtn').click();"
+                   "document.getElementById('focuserStopBtn').click();")
+        time.sleep(0.25)
+        assert len(b.commands()) == before, b.commands()[before:]
+
+        # Relative-only focuser is refused for absolute moves.
+        with b.lock:
+            b.focuser.update({'connected': True, 'can_move': False, 'can_stop': True,
+                              'move_reason': 'relative_only'})
+        h.wait_js("document.getElementById('focuserSummary').textContent === '不支持移动'", timeout=8)
+        assert h.evaluate("document.getElementById('focuserMoveBtn').disabled") is True
+        assert '当前调焦器不支持绝对位置移动。' in h.text('focuserNote'), h.text('focuserNote')
+
+        # Missing focuser is reported without trying to select or connect one.
+        with b.lock:
+            b.focuser = {
+                'available': False, 'name': None, 'connected': None, 'position': None,
+                'is_moving': None, 'raw_is_moving': None, 'move_pending': False,
+                'target_position': None, 'move_unconfirmed': False,
+                'last_requested_position': None, 'temperature_available': False,
+                'temperature_c': None, 'min_position': None, 'max_step': None,
+                'step_size_um': None, 'absolute_supported': None, 'can_move': False,
+                'can_stop': False, 'stop_method': None, 'move_reason': 'no_focuser',
+                'reason': 'no_focuser', 'errors': {},
+            }
+        h.wait_js("document.getElementById('focuserSummary').textContent === '未选择'", timeout=8)
+        assert h.text('focuserNameRead') == '未选择', h.text('focuserNameRead')
+        assert h.evaluate("document.getElementById('focuserMoveBtn').disabled") is True
+        assert '未在 SharpCap 中选择电动调焦器；请在 SharpCap 中选择并连接（本页不提供选择、连接或断开）。' in h.text('focuserNote'), h.text('focuserNote')
+
+        # Focuser control never sends mount, tracking, capture or camera commands.
+        forbidden = [e for e in b.commands() if e['command'] in (
+            'mount.goto', 'mount.sync', 'mount.stop', 'mount.tracking.set',
+            'mount.jog.start', 'mount.jog.stop', 'mount.jog.heartbeat',
+            'mount.connection.set', 'camera.set', 'camera.thermal.set',
+            'camera.save_viewed', 'camera.capture.still', 'camera.capture.record.start')]
+        assert forbidden == [], forbidden
+
+
+def attach_livestack_scenarios(scenarios):
+    @scenarios.test('1O: Live Stacking card controls only an active SharpCap session, capability-gated and explicit')
+    def live_stacking_controls():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('liveStackSummary').textContent === '未开启'", timeout=4)
+        assert h.evaluate("document.getElementById('activeStackTask').hidden") is True
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
+        placement = h.evaluate(
+            "(function(){var c=document.getElementById('liveStackCard');"
+            "var p=document.querySelector('.area-preview');"
+            "var cap=document.getElementById('captureCard');"
+            "var bin=document.querySelector('.area-binning');"
+            "return {parent:c.parentElement.className, closed:c.open===false,"
+            "afterPreview:!!(p.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING),"
+            "beforeCapture:!!(c.compareDocumentPosition(cap) & Node.DOCUMENT_POSITION_FOLLOWING),"
+            "beforeBinning:!!(c.compareDocumentPosition(bin) & Node.DOCUMENT_POSITION_FOLLOWING),"
+            "buttons:document.querySelectorAll('#liveStackCard button').length};})()")
+        assert placement == {'parent': 'layout', 'closed': True,
+                             'afterPreview': True, 'beforeCapture': True,
+                             'beforeBinning': True, 'buttons': 7}, placement
+        assert h.text('liveStackStateRead') == '未开启', h.text('liveStackStateRead')
+        assert h.text('liveStackFramesRead') == '—', h.text('liveStackFramesRead')
+        assert h.text('liveStackTotalRead') == '—', h.text('liveStackTotalRead')
+        assert h.text('liveStackDriftRead') == '—', h.text('liveStackDriftRead')
+        for button in ('liveStackPauseBtn', 'liveStackResumeBtn', 'liveStackAutoStretchBtn',
+                       'liveStackAutoBalanceBtn', 'liveStackSaveStackBtn',
+                       'liveStackSaveViewedBtn', 'liveStackResetBtn'):
+            assert h.evaluate("document.getElementById(%s).disabled" % json.dumps(button)) is True, button
+        assert '请先在 SharpCap 中开始 Live Stacking；TouchUI 不会启动或停止叠加。' in h.text('liveStackNote'), h.text('liveStackNote')
+        assert h.evaluate("document.querySelectorAll('#liveStackStartBtn, #liveStackStopBtn').length") == 0
+        h.click('#liveStackCard summary')
+        h.wait_js("document.getElementById('liveStackCard').open === true")
+
+        # An active stack exposes counters and explicit controls.
+        with b.lock:
+            b.livestack = fake_livestack_state(active=True)
+        h.wait_js("document.getElementById('liveStackSummary').textContent === '叠加中 · 12 帧'", timeout=8)
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is False
+        assert h.evaluate("document.getElementById('activeStackTask').hidden") is False
+        assert h.text('activeStackText') == '实时叠加 · 叠加中 · 12 帧', h.text('activeStackText')
+        assert h.evaluate("document.getElementById('activeStackToggle').textContent") == '暂停叠加'
+        assert h.evaluate("document.getElementById('activeStackToggle').disabled") is False
+        assert h.evaluate("document.getElementById('activeStackSave').disabled") is False
+        assert h.evaluate("document.getElementById('activeTasks').classList.contains('compressed')") is True
+        assert h.text('activeSecondaryText') == '叠加 12 帧', h.text('activeSecondaryText')
+        h.click('#activeTasksToggle')
+        h.wait_js("getComputedStyle(document.getElementById('activeStackTask')).display !== 'none'", timeout=3)
+        assert h.text('liveStackStateRead') == '叠加中', h.text('liveStackStateRead')
+        assert h.text('liveStackFramesRead') == '12', h.text('liveStackFramesRead')
+        assert h.text('liveStackTotalRead') == '16', h.text('liveStackTotalRead')
+        assert h.text('liveStackDriftRead') == '1.25, -0.5 px', h.text('liveStackDriftRead')
+        assert h.evaluate("document.getElementById('liveStackPauseBtn').disabled") is False
+        assert h.evaluate("document.getElementById('liveStackResumeBtn').disabled") is True
+        for button in ('liveStackAutoStretchBtn', 'liveStackAutoBalanceBtn',
+                       'liveStackSaveStackBtn', 'liveStackSaveViewedBtn', 'liveStackResetBtn'):
+            assert h.evaluate("document.getElementById(%s).disabled" % json.dumps(button)) is False, button
+        assert '仅控制已在 SharpCap 中开启的实时叠加；不会启动或停止叠加，也不会更改 Tracking 或底座。' in h.text('liveStackNote'), h.text('liveStackNote')
+
+        # Pause/resume require readback and reflect paused state.
+        h.click('#liveStackPauseBtn')
+        entry, _ = b.wait_command('livestack.action',
+                                  predicate=lambda p: p == {'action': 'pause'}, timeout=3)
+        assert entry['params'] == {'action': 'pause'}, entry
+        h.wait_js("document.getElementById('liveStackSummary').textContent === '已暂停 · 12 帧'", timeout=4)
+        h.wait_js("document.getElementById('activeStackText').textContent === '实时叠加 · 已暂停 · 12 帧'",
+                  timeout=4)
+        assert h.evaluate("document.getElementById('activeStackToggle').textContent") == '继续叠加'
+        assert h.evaluate("document.getElementById('activeStackToggle').disabled") is False
+        assert h.text('liveStackStateRead') == '已暂停', h.text('liveStackStateRead')
+        assert h.evaluate("document.getElementById('liveStackPauseBtn').disabled") is True
+        assert h.evaluate("document.getElementById('liveStackResumeBtn').disabled") is False
+        h.wait_js("document.getElementById('toast').textContent === '实时叠加已暂停'", timeout=3)
+        assert '实时叠加已暂停。' in h.text('liveStackNote'), h.text('liveStackNote')
+        h.click('#activeStackToggle')
+        b.wait_command('livestack.action', predicate=lambda p: p == {'action': 'resume'}, timeout=3)
+        h.wait_js("document.getElementById('liveStackSummary').textContent === '叠加中 · 12 帧'", timeout=4)
+        h.wait_js("document.getElementById('toast').textContent === '实时叠加已继续'", timeout=3)
+        h.wait_js("document.getElementById('activeStackText').textContent === '实时叠加 · 叠加中 · 12 帧' && "
+                  "document.getElementById('activeStackToggle').textContent === '暂停叠加'", timeout=4)
+
+        # Auto adjustments are explicit dispatched actions without fake confirmation.
+        h.click('#liveStackAutoStretchBtn')
+        b.wait_command('livestack.action',
+                       predicate=lambda p: p == {'action': 'auto_stretch'}, timeout=3)
+        h.wait_js("document.getElementById('toast').textContent === '已请求 SharpCap 自动拉伸'", timeout=3)
+        h.click('#liveStackAutoBalanceBtn')
+        b.wait_command('livestack.action',
+                       predicate=lambda p: p == {'action': 'auto_white_balance'}, timeout=3)
+        h.wait_js("document.getElementById('toast').textContent === '已请求 SharpCap 自动白平衡'", timeout=3)
+
+        # Stack save is 16-bit and sends no caller filename; viewed save uses viewed mode.
+        h.click('#activeStackSave')
+        entry, _ = b.wait_command('livestack.save',
+                                  predicate=lambda p: p.get('mode') == 'stack', timeout=3)
+        assert entry['params'] == {'mode': 'stack', 'bit_depth': 16}, entry
+        h.wait_js("document.getElementById('liveStackSaveRead').textContent === "
+                  "'已保存：/fake/captures/LiveStack_1.fits'", timeout=4)
+        h.wait_js("document.getElementById('toast').textContent === '叠加已保存：LiveStack_1.fits'", timeout=3)
+        h.click('#liveStackSaveViewedBtn')
+        entry, _ = b.wait_command('livestack.save',
+                                  predicate=lambda p: p.get('mode') == 'viewed', timeout=3)
+        assert entry['params'] == {'mode': 'viewed'}, entry
+        h.wait_js("document.getElementById('toast').textContent === '叠加已保存：LiveStackSeen_2.png'", timeout=4)
+
+        # An unconfirmed save is reported honestly, never as saved.
+        with b.lock:
+            b.livestack['_save_result'] = {'confirmed': False, 'reason': 'no_new_file'}
+        h.click('#liveStackSaveStackBtn')
+        h.wait_js("document.getElementById('liveStackSaveRead').textContent === 'SharpCap 未报告新的保存文件'", timeout=4)
+        h.wait_js("document.getElementById('toast').textContent === '实时叠加保存未确认：SharpCap 未报告新的保存文件'", timeout=4)
+        with b.lock:
+            b.livestack.pop('_save_result', None)
+
+        # Reset requires in-page confirmation; cancel/Escape send nothing.
+        action_count = b.count('livestack.action')
+        h.click('#liveStackResetBtn')
+        h.wait_js("document.getElementById('confirmDialog').hidden === false", timeout=2)
+        assert '重置实时叠加' in h.text('confirmMessage'), h.text('confirmMessage')
+        assert h.evaluate("document.activeElement.id") == 'confirmCancelBtn'
+        h.click('#confirmCancelBtn')
+        h.wait_js("document.getElementById('confirmDialog').hidden === true", timeout=2)
+        time.sleep(0.2)
+        assert b.count('livestack.action') == action_count, b.commands('livestack.action')
+        h.click('#liveStackResetBtn')
+        h.wait_js("document.getElementById('confirmDialog').hidden === false", timeout=2)
+        h.key_event('rawKeyDown', 'Escape', 'Escape', 27)
+        h.key_event('keyUp', 'Escape', 'Escape', 27)
+        h.wait_js("document.getElementById('confirmDialog').hidden === true", timeout=2)
+        time.sleep(0.2)
+        assert b.count('livestack.action') == action_count, b.commands('livestack.action')
+        h.click('#liveStackResetBtn')
+        h.wait_js("document.getElementById('confirmDialog').hidden === false", timeout=2)
+        h.click('#confirmOkBtn')
+        b.wait_command('livestack.action', predicate=lambda p: p == {'action': 'reset'}, timeout=3)
+        h.wait_js("document.getElementById('liveStackSummary').textContent === '叠加中 · 0 帧'", timeout=4)
+        assert h.text('liveStackStateRead') == '叠加中', h.text('liveStackStateRead')
+        assert h.text('liveStackFramesRead') == '0', h.text('liveStackFramesRead')
+        assert h.text('liveStackTotalRead') == '0', h.text('liveStackTotalRead')
+        assert h.evaluate("document.getElementById('liveStackSaveStackBtn').disabled") is True
+        assert h.evaluate("document.getElementById('liveStackSaveViewedBtn').disabled") is True
+        h.wait_js("document.getElementById('activeStackText').textContent === '实时叠加 · 叠加中 · 0 帧' && "
+                  "document.getElementById('activeStackSave').disabled === true", timeout=4)
+        assert '等待叠加首帧；有帧后才能保存。' in h.text('liveStackNote'), h.text('liveStackNote')
+
+        # Active session without a transform is unavailable, never guessed.
+        with b.lock:
+            b.livestack = fake_livestack_state(active=True)
+            b.livestack['transform_present'] = False
+        h.wait_js("document.getElementById('liveStackSummary').textContent === '不可用'", timeout=8)
+        assert h.evaluate("document.getElementById('activeStackTask').hidden") is True
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is True
+        assert h.text('liveStackStateRead') == '不可用', h.text('liveStackStateRead')
+        assert h.evaluate("document.getElementById('liveStackPauseBtn').disabled") is True
+        assert h.evaluate("document.getElementById('liveStackResetBtn').disabled") is True
+        assert '实时叠加对象不可用；请确认 SharpCap 正在叠加。' in h.text('liveStackNote'), h.text('liveStackNote')
+
+        # Backend refusals are surfaced; no movement, Tracking or camera commands are sent.
+        with b.lock:
+            b.livestack = fake_livestack_state(active=True)
+        h.wait_js("document.getElementById('liveStackSummary').textContent === '叠加中 · 12 帧'", timeout=8)
+        assert h.evaluate("document.getElementById('activeStackTask').hidden") is False
+        assert h.evaluate("document.getElementById('activeTasks').hidden") is False
+        def save_busy(command, params, backend):
+            raise FakeCommandError('busy', 'A capture is already active')
+        with b.lock:
+            b.hooks['livestack.save'] = save_busy
+        h.click('#liveStackSaveStackBtn')
+        h.wait_js("document.getElementById('toast').textContent === '保存实时叠加失败：当前有其他操作进行中，请稍后再试'", timeout=4)
+        forbidden = [e for e in b.commands() if e['command'] in (
+            'mount.goto', 'mount.sync', 'mount.stop', 'mount.tracking.set',
+            'mount.jog.start', 'mount.jog.stop', 'mount.jog.heartbeat',
+            'mount.connection.set', 'camera.set', 'camera.select',
+            'camera.thermal.set', 'focuser.move', 'livestack.start', 'livestack.stop')]
+        assert forbidden == [], forbidden
+        livestack_commands = sorted(set(e['command'] for e in b.commands()
+                                        if e['command'].startswith('livestack.')))
+        assert livestack_commands == ['livestack.action', 'livestack.save',
+                                      'livestack.status'], livestack_commands
+
+
+def attach_p1_scenarios(scenarios):
+    @scenarios.test('1P: P1 folds, dynamic summaries, active-task bar and sticky header offset')
+    def p1_folds_and_active_tasks():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('targetNameRead').textContent === 'Capture' && "
+                  "document.getElementById('sharpcapSummary').textContent === '深空标注不可用' && "
+                  "document.getElementById('captureSummary').textContent === '空闲'", timeout=5)
+        initial = h.evaluate("""(function(){
+          function closed(id){return document.getElementById(id).open === false;}
+          return {
+            captureClosed: closed('captureCard'),
+            sharpcapClosed: closed('sharpcapCard'),
+            targetClosed: closed('targetNameFold'),
+            previewClosed: closed('livePreviewCard'),
+            stackClosed: closed('liveStackCard'),
+            captureSummary: document.getElementById('captureSummary').textContent,
+            sharpcapSummary: document.getElementById('sharpcapSummary').textContent,
+            targetRead: document.getElementById('targetNameRead').textContent,
+            activeHidden: document.getElementById('activeTasks').hidden,
+            targetInputVisible: document.getElementById('targetNameInput').checkVisibility()
+          };
+        })()""")
+        assert initial == {
+            'captureClosed': True, 'sharpcapClosed': True, 'targetClosed': True,
+            'previewClosed': True, 'stackClosed': True,
+            'captureSummary': '空闲', 'sharpcapSummary': '深空标注不可用',
+            'targetRead': 'Capture', 'activeHidden': True, 'targetInputVisible': False
+        }, initial
+
+        # Folded SharpCap card summary follows readback without opening the card.
+        with b.lock:
+            b.annotation_status = {'available': True, 'has_plate_solve_info': True, 'active': True}
+        h.wait_js("document.getElementById('sharpcapSummary').textContent === '已解析 · 标注已打开'",
+                  timeout=8)
+        assert h.evaluate("document.getElementById('sharpcapCard').open") is False
+        h.click('#sharpcapCard summary')
+        h.wait_js("document.getElementById('sharpcapCard').open === true")
+        assert '已解析 · 标注已打开' in h.text('sharpcapStatus'), h.text('sharpcapStatus')
+        with b.lock:
+            b.annotation_status = {'available': True, 'has_plate_solve_info': False, 'active': False}
+        h.wait_js("document.getElementById('sharpcapSummary').textContent === '待解析'", timeout=8)
+
+        # Target name is folded inside the target card and opens on demand.
+        assert h.evaluate("document.getElementById('targetNameFold').open") is False
+        h.click('#targetNameFold summary')
+        h.wait_js("document.getElementById('targetNameFold').open === true")
+        assert h.evaluate("document.getElementById('targetNameInput').checkVisibility()") is True
+        assert h.text('targetNameRead') == 'Capture'
+
+        # Narrow touch layout keeps readable header pills and tracks sticky header height
+        # as the active-task bar appears and clears.
+        h.cdp.call('Emulation.setDeviceMetricsOverride', {
+            'width': 390, 'height': 844, 'deviceScaleFactor': 1, 'mobile': True})
+        try:
+            time.sleep(0.2)
+            h.wait_js("document.documentElement.style.scrollPaddingTop !== ''", timeout=3)
+            baseline = h.evaluate("""(function(){
+              var top = document.querySelector('.top');
+              var style = getComputedStyle(document.getElementById('connPill'));
+              return {
+                headerHeight: Math.ceil(top.getBoundingClientRect().height),
+                scrollPad: parseFloat(document.documentElement.style.scrollPaddingTop),
+                pillFont: style.fontSize,
+                pillPadTop: style.paddingTop,
+                pillPadLeft: style.paddingLeft,
+                scrollWidth: document.documentElement.scrollWidth,
+                clientWidth: document.documentElement.clientWidth
+              };
+            })()""")
+            assert baseline['scrollPad'] >= max(92, baseline['headerHeight'] + 8) - 1, baseline
+            assert baseline['pillFont'] == '11.5px', baseline
+            assert baseline['pillPadTop'] == '4px' and baseline['pillPadLeft'] == '8px', baseline
+            assert baseline['scrollWidth'] <= baseline['clientWidth'] + 1, baseline
+
+            h.click('#livePreviewCard summary')
+            h.wait_js("document.getElementById('livePreviewCard').open === true && "
+                      "document.getElementById('livePreviewStart').disabled === false", timeout=4)
+            h.click('#livePreviewStart')
+            h.wait_js("document.getElementById('activePreviewTask').hidden === false && "
+                      "document.getElementById('activePreviewStop').disabled === false", timeout=5)
+            scroll_expr = ("Math.abs(parseFloat(document.documentElement.style.scrollPaddingTop) - "
+                           "(Math.max(92, Math.ceil(document.querySelector('.top')"
+                           ".getBoundingClientRect().height) + 8))) <= 1")
+            h.wait_js(scroll_expr, timeout=4)
+            active = h.evaluate("""(function(){
+              var top = document.querySelector('.top');
+              return {
+                headerHeight: Math.ceil(top.getBoundingClientRect().height),
+                scrollPad: parseFloat(document.documentElement.style.scrollPaddingTop),
+                taskHidden: document.getElementById('activeTasks').hidden,
+                previewTaskHidden: document.getElementById('activePreviewTask').hidden,
+                previewText: document.getElementById('activePreviewText').textContent,
+                scrollWidth: document.documentElement.scrollWidth,
+                clientWidth: document.documentElement.clientWidth
+              };
+            })()""")
+            assert active['taskHidden'] is False and active['previewTaskHidden'] is False, active
+            assert active['previewText'].startswith('实时预览 · '), active
+            assert active['headerHeight'] > baseline['headerHeight'], (baseline, active)
+            assert active['scrollPad'] >= active['headerHeight'] + 8 - 1, active
+            assert active['scrollPad'] > baseline['scrollPad'], (baseline, active)
+            assert active['scrollWidth'] <= active['clientWidth'] + 1, active
+            assert h.evaluate("document.getElementById('activeTasks').classList.contains('compressed')") is True
+            assert h.text('activeSecondaryText').startswith('预览'), h.text('activeSecondaryText')
+            h.click('#activeTasksToggle')
+            h.wait_js("document.getElementById('activeTasksToggle').getAttribute('aria-expanded') === 'true' && "
+                      "getComputedStyle(document.getElementById('activePreviewTask')).display !== 'none'", timeout=3)
+            h.wait_js(scroll_expr, timeout=4)
+            h.click('#activePreviewStop')
+            b.wait_command('live_preview.stop', timeout=3)
+            h.wait_js("document.getElementById('activeTasks').hidden === true && "
+                      "document.getElementById('livePreviewState').textContent === '已停止'", timeout=4)
+            h.wait_js(scroll_expr, timeout=4)
+        finally:
+            h.cdp.call('Emulation.clearDeviceMetricsOverride')
+
+
+def attach_p2_scenarios(scenarios):
+    @scenarios.test('1Q: P2 demo columns, camera dependency notice and paged catalogs')
+    def p2_demo_columns_and_details():
+        h = scenarios.h
+        b = scenarios.backend
+        try:
+            h.open_fresh()
+            h.evaluate("try { localStorage.clear(); } catch (error) {}")
+            h.fresh_login()
+            h.wait_js("document.getElementById('captureSummary').textContent === '空闲' && "
+                      "document.getElementById('mountCameraNotice').hidden === true", timeout=5)
+            h.cdp.call('Emulation.setDeviceMetricsOverride', {
+                'width': 1280, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False})
+            time.sleep(0.25)
+
+            # Default remains single column even on a 1280px wide screen.
+            default_state = h.evaluate("""(function(){
+              var layout = document.querySelector('.layout');
+              var style = getComputedStyle(layout);
+              var lefts = Array.from(layout.children).map(function(e){
+                return Math.round(e.getBoundingClientRect().left);});
+              var unique = lefts.filter(function(v, i){ return lefts.indexOf(v) === i; });
+              return {
+                attr: document.documentElement.getAttribute('data-demo-columns'),
+                display: style.display,
+                columns: style.columnCount,
+                distinctLefts: unique.length,
+                layoutWidth: Math.round(layout.getBoundingClientRect().width),
+                headerWidth: Math.round(document.querySelector('.top-inner').getBoundingClientRect().width)
+              };
+            })()""")
+            assert default_state == {
+                'attr': 'false', 'display': 'grid', 'columns': 'auto',
+                'distinctLefts': 1, 'layoutWidth': 760, 'headerWidth': 760
+            }, default_state
+
+            # The three-column layout is an explicit display-sheet demo option.
+            h.click('#themeBtn')
+            h.wait_js("document.getElementById('displaySheet').hidden === false")
+            sheet = h.text('displaySheet')
+            assert '宽屏多列（演示）' in sheet and '≥1024px' in sheet, sheet
+            assert h.evaluate("document.getElementById('demoColumnsToggle').disabled") is False
+            assert h.evaluate("document.getElementById('demoColumnsToggle').checked") is False
+            h.click('#demoColumnsToggle')
+            h.wait_js("document.documentElement.getAttribute('data-demo-columns') === 'true'", timeout=2)
+            stored = h.evaluate("localStorage.getItem('sharpcap-control-display')")
+            assert '"demoColumns":true' in stored, stored
+            demo = h.evaluate("""(function(){
+              var layout = document.querySelector('.layout');
+              var style = getComputedStyle(layout);
+              var columns = {};
+              Array.from(layout.children).forEach(function(e){
+                var left = Math.round(e.getBoundingClientRect().left);
+                columns[left] = (columns[left] || 0) + 1;
+              });
+              var bad = [];
+              layout.querySelectorAll('button,input,select,summary').forEach(function(e){
+                if (e.classList.contains('sr-only')) return;
+                if (e.checkVisibility && !e.checkVisibility()) return;
+                var r = e.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) return;
+                if (r.width < 43.5 || r.height < 43.5) {
+                  bad.push({tag: e.tagName, id: e.id, w: r.width, h: r.height});
+                }
+              });
+              var breaks = Array.from(layout.children).map(function(e){
+                return getComputedStyle(e).breakInside;});
+              var order = Array.from(layout.children).map(function(e){
+                var area = Array.from(e.classList).find(function(c){
+                  return c.indexOf('area-') === 0;});
+                return area || e.id || e.tagName;
+              });
+              return {
+                display: style.display, columns: style.columnCount, columnCounts: columns,
+                breakInside: breaks, order: order,
+                layoutWidth: Math.round(layout.getBoundingClientRect().width),
+                headerWidth: Math.round(document.querySelector('.top-inner').getBoundingClientRect().width),
+                footerWidth: Math.round(document.querySelector('.focuser-footer').getBoundingClientRect().width),
+                scrollWidth: document.documentElement.scrollWidth,
+                clientWidth: document.documentElement.clientWidth,
+                bad: bad,
+                captureClosed: document.getElementById('captureCard').open === false,
+                sharpcapClosed: document.getElementById('sharpcapCard').open === false
+              };
+            })()""")
+            assert demo['display'] == 'block' and demo['columns'] == '3', demo
+            assert len(demo['columnCounts']) == 3, demo['columnCounts']
+            assert sum(demo['columnCounts'].values()) == 14, demo['columnCounts']
+            assert all(value == 'avoid' for value in demo['breakInside']), demo['breakInside']
+            assert demo['layoutWidth'] == demo['headerWidth'] == demo['footerWidth'], demo
+            assert demo['scrollWidth'] <= demo['clientWidth'] + 1, demo
+            assert demo['bad'] == [], demo['bad']
+            assert demo['captureClosed'] and demo['sharpcapClosed'], demo
+            assert demo['order'] == [
+                'area-camera', 'area-mount', 'area-camera-controls', 'area-catalog',
+                'area-preview', 'area-livestack', 'area-capture', 'area-features',
+                'area-display', 'area-binning', 'area-format', 'area-thermal',
+                'area-native', 'area-diag'
+            ], demo['order']
+            h.click('#displayClose')
+            h.wait_js("document.getElementById('displaySheet').hidden === true")
+
+            # Preference survives reload at wide width, falls back to single column
+            # below 1024px, and returns when wide again; the narrow toggle is disabled.
+            h.fresh_login()
+            h.wait_js("document.documentElement.getAttribute('data-demo-columns') === 'true' && "
+                      "getComputedStyle(document.querySelector('.layout')).columnCount === '3'", timeout=5)
+            h.cdp.call('Emulation.setDeviceMetricsOverride', {
+                'width': 640, 'height': 900, 'deviceScaleFactor': 1, 'mobile': True})
+            time.sleep(0.25)
+            narrow = h.evaluate("""(function(){
+              var layout = document.querySelector('.layout');
+              var style = getComputedStyle(layout);
+              var lefts = Array.from(layout.children).map(function(e){
+                return Math.round(e.getBoundingClientRect().left);});
+              var unique = lefts.filter(function(v, i){ return lefts.indexOf(v) === i; });
+              return {
+                attr: document.documentElement.getAttribute('data-demo-columns'),
+                display: style.display, columns: style.columnCount,
+                distinctLefts: unique.length,
+                toggleDisabled: document.getElementById('demoColumnsToggle').disabled,
+                toggleChecked: document.getElementById('demoColumnsToggle').checked,
+                rowDisabled: document.getElementById('demoColumnsRow').classList.contains('disabled'),
+                scrollWidth: document.documentElement.scrollWidth,
+                clientWidth: document.documentElement.clientWidth
+              };
+            })()""")
+            assert narrow == {
+                'attr': 'false', 'display': 'grid', 'columns': 'auto',
+                'distinctLefts': 1, 'toggleDisabled': True, 'toggleChecked': False,
+                'rowDisabled': True, 'scrollWidth': 640, 'clientWidth': 640
+            }, narrow
+            h.cdp.call('Emulation.setDeviceMetricsOverride', {
+                'width': 1280, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False})
+            time.sleep(0.25)
+            h.wait_js("document.documentElement.getAttribute('data-demo-columns') === 'true' && "
+                      "getComputedStyle(document.querySelector('.layout')).columnCount === '3' && "
+                      "document.getElementById('demoColumnsToggle').checked === true && "
+                      "document.getElementById('demoColumnsToggle').disabled === false", timeout=3)
+            h.click('#themeBtn')
+            h.wait_js("document.getElementById('displaySheet').hidden === false")
+            h.click('#demoColumnsToggle')
+            h.wait_js("document.documentElement.getAttribute('data-demo-columns') === 'false' && "
+                      "getComputedStyle(document.querySelector('.layout')).display === 'grid'", timeout=2)
+            stored = h.evaluate("localStorage.getItem('sharpcap-control-display')")
+            assert '"demoColumns":false' in stored, stored
+            h.click('#displayClose')
+            h.wait_js("document.getElementById('displaySheet').hidden === true")
+
+            # Camera dependency notice appears at the top of the mount card when
+            # SharpCap has no opened camera, and clears when the camera returns.
+            with b.lock:
+                b.camera['connected'] = False
+                b.camera['device_open'] = False
+            h.wait_js("document.getElementById('mountCameraNotice').hidden === false && "
+                      "document.getElementById('mountCameraNotice').textContent === "
+                      "'相机未连接，底座控制不可用；请先在 SharpCap 中连接相机'", timeout=8)
+            geometry = h.evaluate("""(function(){
+              var n = document.getElementById('mountCameraNotice').getBoundingClientRect();
+              var m = document.getElementById('mountName').getBoundingClientRect();
+              return {noticeTop: n.top, mountNameTop: m.top, height: n.height};
+            })()""")
+            assert geometry['noticeTop'] < geometry['mountNameTop'], geometry
+            assert geometry['height'] > 0, geometry
+            with b.lock:
+                b.camera = fake_camera()
+            h.wait_js("document.getElementById('mountCameraNotice').hidden === true && "
+                      "document.getElementById('mountCameraNotice').textContent === ''", timeout=8)
+
+            # Direct catalog lists expand page by page instead of using a nested scroller.
+            with b.lock:
+                b.catalog_targets = [
+                    {'id': 'M%d' % (i + 1), 'name': 'M%d' % (i + 1), 'type': 'nebula',
+                     'kind': 'messier', 'ra_deg': 10.0 + i, 'dec_deg': 10.0 + i,
+                     'altitude_deg': 50.0}
+                    for i in range(10)
+                ]
+            h.evaluate(
+                "(function(){var k=document.getElementById('catalogKind');"
+                "k.value='messier'; k.dispatchEvent(new Event('change',{bubbles:true}));})()")
+            h.wait_js("document.querySelectorAll('#catalogResults .result').length === 8", timeout=4)
+            paging = h.evaluate("""(function(){
+              var list = document.getElementById('catalogResults');
+              var style = getComputedStyle(list);
+              var more = document.getElementById('catalogMore');
+              return {
+                rows: list.querySelectorAll('.result').length,
+                directClass: list.classList.contains('direct-list'),
+                overflowY: style.overflowY, maxHeight: style.maxHeight,
+                scrollHeight: list.scrollHeight, clientHeight: list.clientHeight,
+                moreHidden: more.hidden, moreText: more.textContent
+              };
+            })()""")
+            assert paging['rows'] == 8 and paging['directClass'] is True, paging
+            assert paging['overflowY'] == 'visible', paging
+            assert paging['maxHeight'] == 'none', paging
+            assert paging['scrollHeight'] <= paging['clientHeight'] + 1, paging
+            assert paging['moreHidden'] is False, paging
+            assert paging['moreText'] == '显示更多（剩余 2）', paging
+            h.click('#catalogMore')
+            h.wait_js("document.querySelectorAll('#catalogResults .result').length === 10 && "
+                      "document.getElementById('catalogMore').hidden === true", timeout=3)
+        finally:
+            h.cdp.call('Emulation.clearDeviceMetricsOverride')
+            try:
+                h.evaluate("try { localStorage.clear(); } catch (error) {}")
+            except Exception:
+                pass
+
+
+    @scenarios.test('1R: mount jog rates refresh after the mount becomes ready and on mount change')
+    def mount_rates_refresh():
+        h = scenarios.h
+        b = scenarios.backend
+        try:
+            h.open_fresh()
+            b.reset()
+
+            def rates_hook(command, params, backend):
+                with backend.lock:
+                    connected = bool((backend.mount.get('state') or {}).get('connected'))
+                    prefix = backend._mount_prefix()
+                if not connected:
+                    raise FakeCommandError('not_available', 'mount not ready')
+                base = 1.0 if prefix == 'Fake' else 4.0
+                return {'available': True, 'rates': [
+                    {'index': 0, 'label': prefix + ' slow', 'rate_deg_s': base},
+                    {'index': 1, 'label': prefix + ' fast', 'rate_deg_s': base * 2},
+                ]}
+
+            # Login happens while SharpCap has not made the mount ready; the rate
+            # endpoint fails at login, mirroring the real-device stale-rate bug.
+            with b.lock:
+                b.mount = fake_mount(connected=False)
+                b.mount_connected = False
+                b.hooks['mount.jog.rates'] = rates_hook
+            h.login()
+            h.wait_js("document.getElementById('mountPill').textContent === '底座不可用' && "
+                      "document.getElementById('rateSelect').disabled === true", timeout=5)
+            initial_calls = b.count('mount.jog.rates')
+            assert initial_calls >= 1, initial_calls
+            initial = h.evaluate("""(function(){
+              return {
+                rateDisabled: document.getElementById('rateSelect').disabled,
+                rateOptions: Array.from(document.querySelectorAll('#rateSelect option'))
+                  .map(function(o){ return o.textContent; }),
+                jogDisabled: Array.from(document.querySelectorAll('.jog[data-axis]'))
+                  .every(function(b){ return b.disabled; })
+              };
+            })()""")
+            assert initial == {'rateDisabled': True, 'rateOptions': ['速度不可用'],
+                               'jogDisabled': True}, initial
+
+            # Once polling sees the ready/allowed mount, rates are re-fetched and
+            # the rate selector plus jog arrows become usable without re-login.
+            with b.lock:
+                b.mount = fake_mount()
+                b.mount_connected = True
+            h.wait_js("document.getElementById('mountPill').textContent === '底座就绪' && "
+                      "document.getElementById('rateSelect').disabled === false && "
+                      "document.querySelectorAll('#rateSelect option').length === 2 && "
+                      "Array.from(document.querySelectorAll('.jog[data-axis]'))"
+                      ".every(function(b){ return !b.disabled; })", timeout=8)
+            ready = h.evaluate("""(function(){
+              return {
+                options: Array.from(document.querySelectorAll('#rateSelect option'))
+                  .map(function(o){ return o.textContent; }),
+                selected: document.getElementById('rateSelect').value
+              };
+            })()""")
+            assert ready == {'options': ['1°/s', '2°/s'], 'selected': '0'}, ready
+            assert b.count('mount.jog.rates') > initial_calls
+
+            # A different mount identity from SharpCap refreshes the rate list too.
+            calls_before = b.count('mount.jog.rates')
+            with b.lock:
+                b.mount = fake_mount(prefix='Other')
+            h.wait_js("document.getElementById('mountName').textContent === 'OtherMount' && "
+                      "document.querySelectorAll('#rateSelect option').length === 2 && "
+                      "document.querySelector('#rateSelect option').textContent === '4°/s' && "
+                      "document.getElementById('rateSelect').disabled === false", timeout=8)
+            assert b.count('mount.jog.rates') > calls_before
+            assert b.count('mount.jog.start') == 0 and b.count('mount.jog.stop') == 0
+            allowed_commands = {
+                'camera.get', 'camera.list', 'mount.status', 'mount.jog.rates',
+                'camera.capture.status', 'scope.status', 'camera.thermal.status',
+                'focuser.status', 'livestack.status', 'display.get',
+                'sharpcap.annotation.status', 'sharpcap.reticule.status'
+            }
+            unexpected = [e for e in b.commands() if e['command'] not in allowed_commands]
+            assert unexpected == [], unexpected
+        finally:
+            try:
+                h.evaluate("try { localStorage.clear(); } catch (error) {}")
+            except Exception:
+                pass
+
+
+def attach_batch5_scenarios(scenarios):
+    @scenarios.test('1T: quick nav, preview quick focus and filtered 10s presets')
+    def quick_nav_focus_presets():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('focuserSummary').textContent === '位置 1000'", timeout=5)
+        assert h.evaluate("document.getElementById('quickNav').hidden") is True
+        assert h.evaluate("document.getElementById('quickNavToggle').getAttribute('aria-expanded')") == 'false'
+        h.click('#quickNavToggle')
+        h.wait_js("document.getElementById('quickNav').hidden === false && "
+                  "document.getElementById('quickNavToggle').getAttribute('aria-expanded') === 'true'", timeout=2)
+        labels = h.evaluate(
+            "(function(){return Array.from(document.querySelectorAll('#quickNav button')).map(function(x){return x.textContent;});})()")
+        assert labels == ['相机', '底座', '曝光', '目标', '预览', '调焦'], labels
+        assert h.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1")
+
+        forbidden = (
+            'mount.goto', 'mount.sync', 'mount.stop', 'mount.tracking.set',
+            'mount.jog.start', 'mount.jog.stop', 'mount.jog.heartbeat',
+            'mount.connection.set', 'focuser.move', 'focuser.stop', 'focuser.connect',
+            'focuser.disconnect', 'camera.set', 'camera.save_viewed', 'camera.select',
+            'camera.capture.still', 'camera.recording.start', 'live_preview.start',
+            'live_preview.stop', 'livestack.action', 'livestack.save')
+        commands_before = len(b.commands())
+
+        # Escape closes the nav without touching devices.
+        h.evaluate("document.dispatchEvent(new KeyboardEvent('keydown', {key:'Escape'}))")
+        h.wait_js("document.getElementById('quickNav').hidden === true", timeout=2)
+
+        # Preview jump opens the folded card but never starts preview.
+        h.click('#quickNavToggle')
+        h.wait_js("document.getElementById('quickNav').hidden === false", timeout=2)
+        h.click('#quickNav [data-quick-target="livePreviewCard"]')
+        h.wait_js("document.getElementById('quickNav').hidden === true && "
+                  "document.getElementById('livePreviewCard').open === true", timeout=3)
+        time.sleep(0.2)
+        assert b.count('live_preview.start') == 0, b.commands('live_preview.start')
+
+        # Focuser jump opens the footer focuser card and scrolls it into view.
+        h.click('#quickNavToggle')
+        h.wait_js("document.getElementById('quickNav').hidden === false", timeout=2)
+        h.click('#quickNav [data-quick-target="focuserCard"]')
+        h.wait_js("document.getElementById('quickNav').hidden === true && "
+                  "document.getElementById('focuserCard').open === true", timeout=3)
+        h.wait_js("document.getElementById('focuserCard').getBoundingClientRect().top < window.innerHeight", timeout=3)
+        assert h.evaluate("window.scrollY > 0") is True
+        nav_forbidden = [e['command'] for e in b.commands()[commands_before:]
+                         if e['command'] in forbidden]
+        assert nav_forbidden == [], nav_forbidden
+
+        # Quick focus uses the existing absolute move interface with latest readback.
+        assert h.evaluate("document.getElementById('previewFocus').open") is False
+        h.click('#previewFocus summary')
+        h.wait_js("document.getElementById('previewFocus').open === true && "
+                  "document.getElementById('previewFocusName').textContent === 'Fake Focuser' && "
+                  "document.getElementById('previewFocusSummary').textContent === '位置 1000'", timeout=4)
+        assert h.text('previewFocusState') == '已连接', h.text('previewFocusState')
+        assert h.evaluate("document.getElementById('previewFocusState').getAttribute('data-symbol')") == '✓'
+        plus10 = "document.querySelector('#previewFocus [data-focus-delta=\"10\"]')"
+        plus100 = "document.querySelector('#previewFocus [data-focus-delta=\"100\"]')"
+        minus10 = "document.querySelector('#previewFocus [data-focus-delta=\"-10\"]')"
+        minus100 = "document.querySelector('#previewFocus [data-focus-delta=\"-100\"]')"
+        for expr in (plus10, plus100, minus10, minus100):
+            assert h.evaluate(expr + '.disabled') is False, expr
+        h.click('#previewFocus [data-focus-delta="10"]')
+        move_entry, _ = b.wait_command('focuser.move',
+                                       predicate=lambda p: p == {'position': 1010}, timeout=3)
+        assert move_entry['params'] == {'position': 1010}, move_entry
+        h.wait_js("document.getElementById('previewFocusSummary').textContent === '移动中 → 1010'", timeout=4)
+        assert h.evaluate(plus10 + '.disabled') is True
+        assert h.evaluate(plus100 + '.disabled') is True
+        assert h.evaluate("document.getElementById('previewFocusStop').disabled") is False
+        assert h.text('previewFocusState') == '移动中', h.text('previewFocusState')
+        assert h.evaluate("document.getElementById('previewFocusState').getAttribute('data-symbol')") == '●'
+        # While moving/unconfirmed, repeated taps cannot accumulate another move.
+        moves_before = b.count('focuser.move')
+        h.evaluate(plus10 + '.click()')
+        time.sleep(0.25)
+        assert b.count('focuser.move') == moves_before, b.commands('focuser.move')
+        h.click('#previewFocusStop')
+        b.wait_command('focuser.stop', timeout=3)
+        h.wait_js("document.getElementById('previewFocusSummary').textContent === '位置 1010' && "
+                  "document.getElementById('toast').textContent === '调焦已停止：1010'", timeout=4)
+        assert h.evaluate(plus10 + '.disabled') is False
+
+        # Out-of-range quick steps are disabled from the latest position.
+        with b.lock:
+            b.focuser.update({'position': 4995, 'is_moving': False, 'raw_is_moving': False,
+                              'move_pending': False, 'target_position': None,
+                              'last_requested_position': None, 'move_unconfirmed': False})
+        h.wait_js("document.getElementById('previewFocusSummary').textContent === '位置 4995'", timeout=8)
+        assert h.evaluate(plus10 + '.disabled') is True
+        assert h.evaluate(plus100 + '.disabled') is True
+        assert h.evaluate(minus10 + '.disabled') is False
+        assert h.evaluate(minus100 + '.disabled') is False
+        for command in ('focuser.connect', 'focuser.disconnect', 'focuser.select',
+                        'camera.select', 'mount.tracking.set', 'live_preview.start',
+                        'livestack.action', 'livestack.save'):
+            assert b.count(command) == 0, (command, b.commands(command))
+
+        # 10 s exposure preset is shown and usable, while out-of-range or unsupported
+        # preset chips are not shown as actions.
+        h.click('#exposurePresets .preset-more')
+        h.wait_js("document.getElementById('exposurePresets').classList.contains('expanded')", timeout=2)
+        ten = "document.querySelector('#exposurePresets button[data-value=\"10000\"]')"
+        h.wait_js(ten + ".hidden === false && " + ten + ".checkVisibility() === true", timeout=3)
+        assert h.evaluate(ten + ".textContent") == '10 s'
+        assert h.evaluate(ten + ".disabled") is False
+        h.click('#exposurePresets button[data-value="10000"]')
+        entry, _ = b.wait_command(
+            'camera.set', predicate=lambda p: p.get('name') == 'Exposure' and
+            abs(float(p.get('value', 0)) - 10000.0) < 1e-6, timeout=3)
+        assert entry['params']['name'] == 'Exposure', entry
+        h.wait_js("document.getElementById('exposureRead').textContent.includes('10.0 s')", timeout=3)
+
+        with b.lock:
+            b.camera['controls']['Exposure']['max'] = 1000.0
+        h.wait_js("document.querySelector('#exposurePresets button[data-value=\"2000\"]').hidden === true && "
+                  "document.querySelector('#exposurePresets button[data-value=\"1000\"]').hidden === false",
+                  timeout=8)
+        with b.lock:
+            b.camera['controls']['Exposure']['available'] = False
+        h.wait_js("document.getElementById('exposurePresets').hidden === true", timeout=8)
+
+    @scenarios.test('1U: active task bar compresses secondary tasks and keeps primary stop controls')
+    def active_task_compression():
+        h = scenarios.h
+        b = scenarios.backend
+        h.fresh_login()
+        h.wait_js("document.getElementById('focuserSummary').textContent === '位置 1000'", timeout=5)
+        h.click('#livePreviewCard summary')
+        h.wait_js("document.getElementById('livePreviewCard').open === true && "
+                  "document.getElementById('livePreviewStart').disabled === false", timeout=4)
+        h.click('#livePreviewStart')
+        b.wait_command('live_preview.start', timeout=3)
+        h.wait_js("document.getElementById('livePreviewState').textContent === '实时' && "
+                  "document.getElementById('activeSecondarySummary').hidden === false", timeout=5)
+        h.wait_js("document.getElementById('activeSecondaryText').textContent.includes('预览')", timeout=3)
+        assert h.evaluate("document.getElementById('activeTasks').classList.contains('compressed')") is True
+        assert h.evaluate("getComputedStyle(document.getElementById('activePreviewTask')).display") == 'none'
+        assert h.evaluate("document.getElementById('activeTasksToggle').textContent") == '展开'
+        assert h.evaluate("document.getElementById('activeTasksToggle').getAttribute('aria-expanded')") == 'false'
+
+        # Motion/focuser is a primary task and stays visible even while secondary tasks are compressed.
+        h.click('#previewFocus summary')
+        h.wait_js("document.getElementById('previewFocus').open === true", timeout=2)
+        h.click('#previewFocus [data-focus-delta="10"]')
+        b.wait_command('focuser.move', predicate=lambda p: p == {'position': 1010}, timeout=3)
+        h.wait_js("document.getElementById('activeFocuserTask').hidden === false && "
+                  "document.getElementById('activeFocuserStop').disabled === false", timeout=3)
+        assert h.evaluate("getComputedStyle(document.getElementById('activeFocuserTask')).display") != 'none'
+        assert h.evaluate("getComputedStyle(document.getElementById('activePreviewTask')).display") == 'none'
+        h.click('#activeFocuserStop')
+        b.wait_command('focuser.stop', timeout=3)
+        h.wait_js("document.getElementById('activeFocuserTask').hidden === true", timeout=4)
+
+        # Stack + preview merge into one single-line summary.
+        with b.lock:
+            b.livestack = fake_livestack_state(active=True)
+        h.wait_js("document.getElementById('activeSecondarySummary').hidden === false && "
+                  "document.getElementById('activeSecondaryText').textContent.includes('叠加 12 帧') && "
+                  "document.getElementById('activeSecondaryText').textContent.includes('预览')", timeout=8)
+        summary_text = h.text('activeSecondaryText')
+        assert '叠加 12 帧' in summary_text and '预览' in summary_text, summary_text
+        collapsed_height = h.evaluate("Math.ceil(document.querySelector('.top').getBoundingClientRect().height)")
+        assert h.evaluate("document.getElementById('activeSecondarySummary').getBoundingClientRect().height") < 82
+
+        h.click('#activeTasksToggle')
+        h.wait_js("document.getElementById('activeTasksToggle').getAttribute('aria-expanded') === 'true' && "
+                  "document.getElementById('activeTasksToggle').textContent === '收起' && "
+                  "getComputedStyle(document.getElementById('activeStackTask')).display !== 'none' && "
+                  "getComputedStyle(document.getElementById('activePreviewTask')).display !== 'none'", timeout=3)
+        expanded_height = h.evaluate("Math.ceil(document.querySelector('.top').getBoundingClientRect().height)")
+        assert expanded_height > collapsed_height, (collapsed_height, expanded_height)
+        h.click('#activeTasksToggle')
+        h.wait_js("document.getElementById('activeTasksToggle').getAttribute('aria-expanded') === 'false' && "
+                  "getComputedStyle(document.getElementById('activePreviewTask')).display === 'none'", timeout=3)
+        collapsed_again = h.evaluate("Math.ceil(document.querySelector('.top').getBoundingClientRect().height)")
+        assert collapsed_again <= collapsed_height + 2, (collapsed_height, collapsed_again)
+
+        # Expanded stop controls remain explicit and summary reflects remaining tasks.
+        h.click('#activeTasksToggle')
+        h.wait_js("getComputedStyle(document.getElementById('activePreviewTask')).display !== 'none'", timeout=3)
+        h.click('#activePreviewStop')
+        b.wait_command('live_preview.stop', timeout=3)
+        h.wait_js("document.getElementById('activePreviewTask').hidden === true", timeout=4)
+        h.wait_js("document.getElementById('activeSecondarySummary').hidden === false && "
+                  "document.getElementById('activeSecondaryText').textContent === '叠加 12 帧' && "
+                  "!document.getElementById('activeSecondaryText').textContent.includes('预览')", timeout=4)
+        with b.lock:
+            b.livestack = fake_livestack_state(active=False)
+        h.wait_js("document.getElementById('activeTasks').hidden === true", timeout=8)
+
+
+    @scenarios.test('1V: narrow header wraps into clean rows and deep-red disabled actions stay legible')
+    def narrow_header_and_deep_red_disabled():
+        h = scenarios.h
+        browser = scenarios.browser
+        h.fresh_login()
+        h.evaluate("try { localStorage.clear(); } catch (error) {}")
+        geom_js = """(function(){
+          var inner = document.querySelector('.top-inner').getBoundingClientRect();
+          var items = [];
+          document.querySelectorAll('#captureBtn, #quickNavToggle, #themeBtn, #headerStop, .top-status .pill, .top-status .header-logo').forEach(function(e){
+            var r = e.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return;
+            items.push({id: e.id || e.className, x: r.x, y: r.y, r: r.right, b: r.bottom});
+          });
+          var overlaps = [];
+          for (var i = 0; i < items.length; i++) {
+            for (var j = i + 1; j < items.length; j++) {
+              var a = items[i], b = items[j];
+              var ox = Math.min(a.r, b.r) - Math.max(a.x, b.x);
+              var oy = Math.min(a.b, b.b) - Math.max(a.y, b.y);
+              if (ox > 1 && oy > 1) overlaps.push([a.id, b.id, Math.round(ox), Math.round(oy)]);
+            }
+          }
+          var outside = items.filter(function(e){
+            return e.x < inner.x - 1 || e.r > inner.right + 1 || e.y < inner.y - 1 || e.b > inner.bottom + 1;
+          }).map(function(e){ return e.id; });
+          return {
+            overlaps: overlaps, outside: outside,
+            scrollWidth: document.documentElement.scrollWidth,
+            clientWidth: document.documentElement.clientWidth,
+            innerHeight: Math.ceil(inner.height),
+            headerHeight: Math.ceil(document.querySelector('.top').getBoundingClientRect().height)
+          };
+        })()"""
+        for width, height, mobile in ((1280, 800, False), (760, 800, False), (759, 800, False),
+                                      (600, 800, False), (390, 844, True), (360, 740, True),
+                                      (320, 700, True)):
+            browser.cdp.call('Emulation.setDeviceMetricsOverride', {
+                'width': width, 'height': height, 'deviceScaleFactor': 1, 'mobile': mobile})
+            time.sleep(0.2)
+            geom = h.evaluate(geom_js)
+            assert not geom['overlaps'], (width, geom)
+            assert not geom['outside'], (width, geom)
+            assert geom['scrollWidth'] <= geom['clientWidth'] + 1, (width, geom)
+
+        # At phone width the status pills sit on their own full-width row beneath
+        # the primary action row, and the quick-nav menu opens below both.
+        browser.cdp.call('Emulation.setDeviceMetricsOverride', {
+            'width': 390, 'height': 844, 'deviceScaleFactor': 1, 'mobile': True})
+        time.sleep(0.2)
+        rows = h.evaluate("""(function(){
+          function r(sel){ var e = document.querySelector(sel); var x = e.getBoundingClientRect();
+            return {x: x.x, y: x.y, r: x.right, b: x.bottom}; }
+          return {capture: r('#captureBtn'), right: r('.top-right'), status: r('.top-status')};
+        })()""")
+        assert rows['status']['y'] >= max(rows['capture']['b'], rows['right']['b']) - 1, rows
+        assert rows['status']['x'] <= rows['capture']['x'] + 1, rows
+        h.click('#quickNavToggle')
+        h.wait_js("document.getElementById('quickNav').hidden === false", timeout=2)
+        nav = h.evaluate("""(function(){
+          var n = document.getElementById('quickNav').getBoundingClientRect();
+          var s = document.querySelector('.top-status').getBoundingClientRect();
+          return {x: n.x, y: n.y, r: n.right, b: n.bottom, sw: document.documentElement.scrollWidth,
+                  cw: document.documentElement.clientWidth, statusBottom: s.bottom,
+                  navHeight: Math.round(n.height)};
+        })()""")
+        assert nav['y'] >= nav['statusBottom'] - 1, nav
+        assert nav['sw'] <= nav['cw'] + 1, nav
+        assert nav['x'] >= 0 and nav['r'] <= nav['cw'] + 1, nav
+        h.click('#quickNavToggle')
+        h.wait_js("document.getElementById('quickNav').hidden === true", timeout=2)
+
+        # Deep-red night mode must keep disabled primary actions readable on
+        # their colored backgrounds (not dark --disabled text over capture/stop fill).
+        h.evaluate("document.getElementById('captureBtn').disabled = true;"
+                   "document.getElementById('headerStop').disabled = true;")
+        h.click('#themeBtn')
+        h.wait_js("document.getElementById('displaySheet').hidden === false", timeout=3)
+        h.click('[data-theme-choice="deep-red"]')
+        h.wait_js("document.documentElement.getAttribute('data-theme') === 'deep-red'", timeout=3)
+        colors = h.evaluate("""({
+          capture: getComputedStyle(document.getElementById('captureBtn')).color,
+          captureBg: getComputedStyle(document.getElementById('captureBtn')).backgroundColor,
+          stop: getComputedStyle(document.getElementById('headerStop')).color,
+          stopBg: getComputedStyle(document.getElementById('headerStop')).backgroundColor
+        })""")
+        assert colors['capture'] == 'rgb(255, 231, 226)', colors
+        assert colors['stop'] == 'rgb(24, 0, 0)', colors
+        assert colors['capture'] != colors['captureBg'], colors
+        assert colors['stop'] != colors['stopBg'], colors
+        h.click('#displayClose')
+        h.wait_js("document.getElementById('displaySheet').hidden === true", timeout=3)
+        h.evaluate("document.getElementById('captureBtn').disabled = false;"
+                   "document.getElementById('headerStop').disabled = false;"
+                   "try { localStorage.clear(); } catch (error) {}")
+        browser.cdp.call('Emulation.clearDeviceMetricsOverride')
+        h.fresh_login()
 
 
 def attach_plain_login_scenarios(scenarios):
@@ -2679,6 +5322,49 @@ def attach_pairing_scenarios(scenarios):
             timeout=6, timeout_message='Reused pairing code was not rejected')
         h.wait_js("location.hash === '' && !location.href.includes('pair=')", timeout=3)
         assert b.pair_redemptions == 1, b.pair_redemptions
+
+    @scenarios.test('1N: local auto-login fragment signs in once, strips the address and keeps memory-only')
+    def local_auto_login():
+        h = scenarios.h
+        b = scenarios.backend
+        h.open_fresh()
+        b.reset()
+        code = 'LOCALLOGIN_test_0123456789'
+        with b.lock:
+            b.local_login_codes.add(code)
+        h.run_number += 1
+        search = '?run=%d' % h.run_number
+        h.cdp.call('Page.navigate', {
+            'url': h.server.base_url + '/control' + search + '#local=' + code})
+        h.wait_js(
+            "!document.getElementById('app').hidden && "
+            "document.getElementById('login').hidden === true",
+            timeout=6, timeout_message='Local automatic login did not complete')
+        h.wait_js("location.hash === '' && !location.href.includes('local=') && "
+                  "location.search === %s" % json.dumps(search), timeout=3,
+                  timeout_message='Local login fragment was not stripped')
+        assert b.local_login_redemptions == 1, b.local_login_redemptions
+        assert b.count('camera.get') >= 1, b.commands()
+        stored = h.evaluate(
+            "(function(){var out=[];try{for(var i=0;i<localStorage.length;i++){"
+            "var k=localStorage.key(i);out.push(k+'='+localStorage.getItem(k));}}"
+            "catch(e){out.push('error:'+e.name);}return {items:out, session:sessionStorage.length};})()")
+        joined = ' '.join(stored.get('items') or [])
+        assert FAKE_TOKEN not in joined and code not in joined and 'fake-local-session' not in joined, stored
+        assert stored.get('session') == 0, stored
+
+        # The same link cannot sign in twice; the login screen reports expiry.
+        h.run_number += 1
+        search = '?run=%d' % h.run_number
+        h.cdp.call('Page.navigate', {
+            'url': h.server.base_url + '/control' + search + '#local=' + code})
+        h.wait_js(
+            "document.getElementById('app').hidden === true && "
+            "document.getElementById('login').hidden === false && "
+            "document.getElementById('loginError').textContent.indexOf('本机自动登录已失效') >= 0",
+            timeout=6, timeout_message='Reused local login code was not rejected')
+        h.wait_js("location.hash === '' && !location.href.includes('local=')", timeout=3)
+        assert b.local_login_redemptions == 1, b.local_login_redemptions
 
 
 def main():

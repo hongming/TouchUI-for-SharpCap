@@ -107,6 +107,32 @@ def _flag(obj, name):
         return False
 
 
+def _flag_optional(obj, name):
+    """Return (bool, readable).  Unknown state is never treated as False."""
+    if obj is None:
+        return None, False
+    try:
+        return bool(getattr(obj, name)), True
+    except Exception:
+        return None, False
+
+
+def _callable_optional(obj, name):
+    try:
+        return callable(getattr(obj, name, None))
+    except Exception:
+        return False
+
+
+def _ascom_mount(mount):
+    if mount is None:
+        return None
+    try:
+        return getattr(mount, 'AscomMount', None)
+    except Exception:
+        return None
+
+
 def _number(obj, name):
     try:
         value = getattr(obj, name)
@@ -172,10 +198,7 @@ def selected_mount(application):
 
 
 def mount_identity(mount):
-    try:
-        ascom = getattr(mount, 'AscomMount', None) if mount is not None else None
-    except Exception:
-        ascom = None
+    ascom = _ascom_mount(mount)
     identity = {
         'mount_name': _text(mount, 'Name'),
         'mount_type': _text(mount, 'MountType'),
@@ -243,6 +266,127 @@ def guarded_mount(application):
     return mount, identity
 
 
+def _connection_readback(mount):
+    """Read mount connection and motion flags without guessing on errors."""
+    ascom = _ascom_mount(mount)
+    connected, connected_ok = _flag_optional(mount, 'Connected')
+    is_connected, is_ok = _flag_optional(mount, 'IsConnected')
+    ascom_connected, ascom_ok = _flag_optional(ascom, 'Connected')
+    slewing, slewing_ok = _flag_optional(mount, 'Slewing')
+    tracking, tracking_ok = _flag_optional(mount, 'Tracking')
+    connected_confirmed = bool(
+        connected_ok and connected is True and
+        (not is_ok or is_connected is True) and
+        (not ascom_ok or ascom_connected is True))
+    disconnected_confirmed = bool(
+        connected_ok and connected is False and
+        (not is_ok or is_connected is False) and
+        (not ascom_ok or ascom_connected is False))
+    return {
+        'connected': connected, 'connected_readable': connected_ok,
+        'is_connected': is_connected, 'is_connected_readable': is_ok,
+        'ascom_connected': ascom_connected, 'ascom_connected_readable': ascom_ok,
+        'slewing': slewing, 'slewing_readable': slewing_ok,
+        'tracking': tracking, 'tracking_readable': tracking_ok,
+        'connected_confirmed': connected_confirmed,
+        'disconnected_confirmed': disconnected_confirmed,
+    }
+
+
+def _mount_list_name(mount):
+    if mount is None:
+        return ''
+    for attr in ('Name', 'Description'):
+        value = _text(mount, attr)
+        if value is not None and value.strip():
+            return value.strip()
+    try:
+        return str(mount)
+    except Exception:
+        return ''
+
+
+def _mount_collection_items(application):
+    try:
+        mounts = getattr(application, 'Mounts', None)
+    except Exception:
+        return None, None
+    if mounts is None:
+        return None, None
+    items = None
+    try:
+        count = int(mounts.Count)
+    except Exception:
+        count = None
+    if count is not None:
+        if count < 0 or count > MAX_MOUNTS:
+            return [], mounts
+        items = []
+        for index in range(count):
+            try:
+                item = mounts[index]
+            except Exception:
+                try:
+                    item = mounts.get_Item(index)
+                except Exception:
+                    item = None
+            if item is not None:
+                items.append(item)
+        return items, mounts
+    try:
+        items = []
+        for item in mounts:
+            if item is not None and len(items) < MAX_MOUNTS:
+                items.append(item)
+        return items, mounts
+    except Exception:
+        return None, mounts
+
+
+MAX_MOUNTS = 64
+
+
+def read_mount_list(application):
+    """Read SharpCap's mount collection and selected mount without changing it."""
+    items, mounts = _mount_collection_items(application)
+    if items is None:
+        return {'available': False, 'mounts': [], 'selected': None,
+                'selected_index': None}
+    try:
+        selected = getattr(mounts, 'SelectedMount', None)
+    except Exception:
+        selected = None
+    selected_index = None
+    if selected is not None:
+        for index, item in enumerate(items):
+            if item is selected:
+                selected_index = index
+                break
+        if selected_index is None:
+            selected_name = _mount_list_name(selected)
+            if selected_name:
+                for index, item in enumerate(items):
+                    if _mount_list_name(item) == selected_name:
+                        selected_index = index
+                        break
+    entries = []
+    for index, item in enumerate(items):
+        connected, readable = _flag_optional(item, 'Connected')
+        entries.append({
+            'index': index,
+            'name': _mount_list_name(item),
+            'selected': index == selected_index,
+            'connected': connected if readable else None,
+            'ascom': _ascom_mount(item) is not None,
+        })
+    return {
+        'available': True,
+        'mounts': entries,
+        'selected': _mount_list_name(selected) if selected is not None else None,
+        'selected_index': selected_index,
+    }
+
+
 def _epoch_type():
     from SharpCap.Base import Epoch
     return Epoch
@@ -303,7 +447,7 @@ def _finite_property(obj, name):
 
 def _read_site_position(mount):
     """Read only the mount's site coordinates and their origin."""
-    ascom = getattr(mount, 'AscomMount', None)
+    ascom = _ascom_mount(mount)
     latitude = _finite_property(ascom, 'SiteLatitude')
     longitude = _finite_property(ascom, 'SiteLongitude')
     site_source = 'ascom-mount'
@@ -507,7 +651,7 @@ def _property_text(obj, name):
 
 
 def _mount_state(mount, identity):
-    ascom = getattr(mount, 'AscomMount', None)
+    ascom = _ascom_mount(mount)
     alignment_mode, alignment_error = _property_text(ascom, 'AlignmentMode')
     return {
         'identity': identity,
@@ -526,7 +670,7 @@ def _mount_state(mount, identity):
         'can_slew_async': _flag(ascom, 'CanSlewAsync'),
         'can_park': _flag(mount, 'CanParkUnpark'),
         'can_move_axis': _flag(mount, 'CanMoveAxis'),
-        'can_stop': callable(getattr(mount, 'Stop', None)),
+        'can_stop': _callable_optional(mount, 'Stop'),
         'can_set_tracking': _flag(ascom, 'CanSetTracking'),
         'connected': _flag(mount, 'Connected'),
     }
@@ -537,10 +681,12 @@ def read_mount_snapshot(application):
     mount = selected_mount(application)
     if mount is None:
         return {'selected': False, 'identity': mount_identity(None), 'state': None,
+                'connection': None,
                 'site': {'selected': False, 'available': False,
                          'error': 'mount_not_selected'}}
     identity = mount_identity(mount)
     return {'selected': True, 'identity': identity, 'state': _mount_state(mount, identity),
+            'connection': _connection_readback(mount),
             'site': read_mount_site(application, mount)}
 
 
@@ -693,6 +839,24 @@ class MountController(object):
     def _read_mount(self):
         return read_mount_snapshot(self.application)
 
+    def _camera_capture_active(self):
+        """Read SharpCap's native capture flags on the UI thread.
+
+        This is deliberately independent of CaptureController state so an
+        externally started SharpCap recording is still a hard barrier for
+        mount motion.  Unreadable capture state is conservative (busy).
+        """
+        camera = getattr(self.application, 'SelectedCamera', None)
+        if camera is None:
+            return False
+        for name in ('Capturing', 'CapturingSingleFrame'):
+            try:
+                if bool(getattr(camera, name, False)):
+                    return True
+            except Exception:
+                return True
+        return False
+
     def _public(self):
         jog = self._jog_public(include_mount=False)
         if self.current is None:
@@ -790,6 +954,11 @@ class MountController(object):
                                                requested))
             return result
 
+    def list_mounts(self, params):
+        if params:
+            raise BridgeError('invalid_params', 'mount.list takes no parameters')
+        return self.invoke(lambda: read_mount_list(self.application))
+
     def start(self, params):
         self._validate(params, ('ra_hours', 'dec_deg', 'epoch', 'timeout_seconds'))
         if 'ra_hours' not in params or 'dec_deg' not in params:
@@ -811,6 +980,9 @@ class MountController(object):
                 raise BridgeError('busy', 'A mount task is already active')
 
             def begin():
+                if self._camera_capture_active():
+                    raise BridgeError(
+                        'busy', 'Stop the active capture or recording before moving the mount')
                 mount, identity = guarded_mount(self.application)
                 ascom = getattr(mount, 'AscomMount', None)
                 if not bool(getattr(ascom, 'CanSlewAsync', False)):
@@ -1219,6 +1391,9 @@ class MountController(object):
                 raise BridgeError('invalid_params', 'lease_seconds must be 0.5..5.0')
 
             def begin():
+                if self._camera_capture_active():
+                    raise BridgeError(
+                        'busy', 'Stop the active capture or recording before moving the mount')
                 mount, identity = guarded_mount(self.application)
                 if not _flag(mount, 'CanMoveAxis'):
                     raise BridgeError('capability_unavailable', 'Mount does not support MoveAxis')

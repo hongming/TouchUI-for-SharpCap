@@ -28,6 +28,12 @@ Please report security issues privately to the project maintainer rather than po
 - **Advanced connection option:** the login page lets an operator enter the full long-term credential manually. This is intended for deliberate advanced use; entering it on an untrusted device or network is not recommended.
 - **Browser storage:** the credential/session stays in page JavaScript memory (`state.token`) and is not written to `localStorage`, `sessionStorage` or cookies. Only display preferences (theme and night-mode settings) are stored in `localStorage`.
 
+## Local automatic sign-in
+- When the launcher opens **This PC**, it requests a one-time local login code from the Gateway over loopback with the full long-term credential (`POST /api/local/create`, loopback + same-origin + full credential required) and opens `http://127.0.0.1:<port>/control#local=<one-time-code>`.
+- The local login code is high-entropy, valid for 5 minutes, single-use and kept only in Gateway memory; it is never the long-term credential and is never logged. The long-term credential never enters any URL.
+- The login page reads the `#local=` fragment, removes it from the address bar immediately, and redeems it via a same-origin JSON `POST /api/local/redeem` (loopback client and same-origin required). Redeeming creates a temporary random session credential (up to 2 hours, Gateway memory only) that is accepted only from loopback clients; Gateway restart invalidates it. Local sessions cannot create further local login codes or LAN pairing codes.
+- This local auto-login mechanism is independent of LAN pairing; LAN pairing endpoints remain disabled unless LAN access is enabled. If automatic sign-in is unavailable or expired, the manual 6-digit code or advanced full credential login remains available on loopback.
+
 ## QR pairing for phones
 
 - The launcher requests a pairing code from the Gateway over loopback, authenticated with the full long-term credential (`POST /api/pair/create`). Non-loopback clients cannot create pairing codes. The response also carries an opaque, non-secret `flow_id` used only to confirm redemption.
@@ -44,7 +50,7 @@ Please report security issues privately to the project maintainer rather than po
 - `/control` serves the self-contained control page; all command actions go through JSON `POST /api/command` with a whitelist of Control commands.
 - Observing commands, preview-session internals and annotation routes are not registered on the Control Gateway; excluded routes return 404.
 - The optional live preview endpoint `/api/live/frame` requires authentication and a preview session header; frames are bounded and never saved by the Control page.
-- `/api/pair/redeem` requires a valid one-time code and same-origin request. `/api/pair/create` and `/api/pair/status` require a loopback client, same-origin request and the full long-term credential; status is available only while LAN access is enabled.
+- `/api/local/create` requires a loopback client, same-origin request and the full long-term credential; `/api/local/redeem` requires a loopback client, same-origin request and a valid one-time code. Local sessions are accepted only from loopback clients. `/api/pair/redeem` requires a valid one-time code and same-origin request. `/api/pair/create` and `/api/pair/status` require a loopback client, same-origin request and the full long-term credential; status is available only while LAN access is enabled.
 - Health information (`/health`) exposes build, edition, capabilities, feature flags and `lan_enabled`; it does not expose credentials.
 - Static catalogs and documentation are bundled; no external network requests are required by the control page.
 
@@ -65,4 +71,6 @@ Observing ships in the same package but is disabled by default, is not started b
 
 - Physical iPhone Safari pairing and direction controls passed in the field. Background, lock-screen, offline stop and preview recovery checks remain open. See [compatibility](COMPATIBILITY.md).
 - The local server is plain HTTP; there is no account system or multi-user isolation beyond the credential and pairing model.
+- Real still capture and recording write only to SharpCap's configured `CaptureFolder` using bridge-generated `TouchUI_*` filenames; they never upload files or accept a caller-supplied filesystem path. Field validation of real camera/writer behavior remains pending.
+- Live Stacking saves accept only `mode` (`stack` or `viewed`) and an optional 8/16 `bit_depth` for the stack; no caller-supplied filename or path is accepted, so SharpCap writes to its own default naming/location. The controls use only SharpCap's public Live Stacking interface, never UI automation, and never start or stop stacking.
 - Do not expose the service to the public internet or run it on untrusted networks.

@@ -24,11 +24,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MANIFEST = ROOT / 'packaging' / 'package-files.txt'
 PACKAGE_NAME = 'TouchUI-for-SharpCap'
 PACKAGE_DISPLAY_NAME = 'TouchUI for SharpCap'
-PACKAGE_VERSION = '0.1.0-preview-20261217'
+PACKAGE_VERSION = '0.1.0-preview-20261220'
 ZIP_TIMESTAMP = (2026, 12, 15, 0, 0, 0)
 DISTRIBUTION_STATUS = 'public-preview'
 KNOWN_LIMITATIONS = [
-    'Public preview known limitations: broader mount models/modes/firmware and disconnect edge cases, long-running camera, explicit Solve + Sync on real sky and broader optics, physical iPhone Safari background/lock-screen/offline-stop and preview recovery, and unsigned Windows installer (SmartScreen warning).',
+    'Public preview known limitations: real-camera PNG/FITS still capture and AVI/SER recording, temperature/cooling, electric-focuser, Live Stacking active-session and SharpCap shortcut (target name, night mode, keep-awake, native live view) field validation, broader mount models/modes/firmware and connection/reconnection edge cases, long-running camera, explicit Solve + Sync on real sky and broader optics, physical iPhone Safari background/lock-screen/offline-stop and preview recovery, and unsigned Windows installer (SmartScreen warning).',
 ]
 FORBIDDEN_SUFFIXES = ('.pyc', '.pyo', '.png', '.jpg', '.jpeg', '.gif', '.bmp',
                       '.webp', '.pdf', '.log', '.pem', '.key', '.pfx', '.p12',

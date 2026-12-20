@@ -79,7 +79,7 @@ def serialize_result(result):
 
 class SolveController(object):
     def __init__(self, application, invoke, snapshot, starter=None, trace=None,
-                 require_test_camera=True, require_no_mount=True):
+                 require_test_camera=True, require_no_mount=True, extra_busy=None):
         self.application = application
         self.invoke = invoke
         self.snapshot = snapshot
@@ -90,6 +90,7 @@ class SolveController(object):
         self.trace = trace or (lambda stage: None)
         self.require_test_camera = require_test_camera
         self.require_no_mount = require_no_mount
+        self.extra_busy = extra_busy
 
     def has_active_snapshot(self):
         # Nonblocking check for manual script reload on the SharpCap UI thread.
@@ -180,8 +181,11 @@ class SolveController(object):
                     raise BridgeError('no_camera', 'No camera selected')
                 if self.require_test_camera and not camera.IsTestCamera:
                     raise BridgeError('trial_restricted', 'Solve trial requires Test Camera')
-                if camera.Capturing:
-                    raise BridgeError('busy', 'Camera is recording')
+                if bool(getattr(camera, 'Capturing', False)) or bool(
+                        getattr(camera, 'CapturingSingleFrame', False)):
+                    raise BridgeError('busy', 'Camera is recording or capturing a frame')
+                if self.extra_busy is not None and self.extra_busy():
+                    raise BridgeError('busy', 'Wait for the active capture or recording to finish')
                 if self.require_no_mount and self.application.Mounts.SelectedMount is not None:
                     raise BridgeError('trial_restricted', 'Disconnect the selected mount before a solve trial')
                 solver = self.application.BlindSolver

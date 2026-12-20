@@ -12,7 +12,7 @@ def control_metadata(name, control):
     if name == 'Exposure':
         metadata.update(value=float(control.ExposureMs), min=float(control.MinExposureMs),
                         max=float(control.MaxExposureMs), unit='ms', resolution=float(control.ResolutionMs))
-    elif name in ('Binning', 'ColourSpace'):
+    elif name in ('Binning', 'ColourSpace', 'OutputFormat'):
         # Camera drivers may expose a discrete string property whose proxy
         # advertises Minimum/Maximum but cannot implement those accessors.
         choices = [str(value) for value in control.AvailableValues]
@@ -29,17 +29,47 @@ def control_metadata(name, control):
     return metadata
 
 
+DISCRETE_MANUAL_CONTROLS = frozenset(('Binning', 'ColourSpace', 'OutputFormat'))
+
+
+def _leave_automatic_for_explicit_value(name, control, metadata):
+    """Honour an explicit manual value for discrete capture-format controls.
+
+    SharpCap can leave OutputFormat/ColourSpace/Binning in automatic mode
+    (for example ``Output Format=SER file (*.ser)(Auto)`` in the saved camera
+    profile).  An explicit operator write to one of these discrete controls is
+    a manual selection: turn automatic mode off first, then let the normal
+    manual-available/range checks and the value write proceed.  Exposure,
+    Gain and thermal controls keep the strict automatic-mode refusal.
+    """
+    if not metadata['automatic']:
+        return metadata
+    if name not in DISCRETE_MANUAL_CONTROLS:
+        raise BridgeError('auto_enabled', 'Disable automatic mode in SharpCap before writing')
+    try:
+        control.Automatic = False
+    except Exception:
+        raise BridgeError('auto_enabled', 'Disable automatic mode in SharpCap before writing')
+    updated = control_metadata(name, control)
+    if updated['automatic']:
+        raise BridgeError('auto_enabled', 'Disable automatic mode in SharpCap before writing')
+    if not updated['available'] or not updated['connected']:
+        raise BridgeError('unsupported', 'Control is unavailable or disconnected')
+    if updated['read_only'] or not updated['manual_available']:
+        raise BridgeError('read_only', 'Manual writes are unavailable')
+    return updated
+
+
 def write_control(name, control, value):
     metadata = control_metadata(name, control)
     if not metadata['available'] or not metadata['connected']:
         raise BridgeError('unsupported', 'Control is unavailable or disconnected')
     if metadata['read_only'] or not metadata['manual_available']:
         raise BridgeError('read_only', 'Manual writes are unavailable')
-    if metadata['automatic']:
-        raise BridgeError('auto_enabled', 'Disable automatic mode in SharpCap before writing')
-    if name == 'ColourSpace':
+    metadata = _leave_automatic_for_explicit_value(name, control, metadata)
+    if name in ('ColourSpace', 'OutputFormat'):
         if not isinstance(value, str) or value not in metadata['available_values']:
-            raise BridgeError('invalid_params', 'Colour space must match an advertised option')
+            raise BridgeError('invalid_params', '%s must match an advertised option' % name)
         control.Value = value
         return
     if name == 'Binning' and metadata['numeric_write_supported']:

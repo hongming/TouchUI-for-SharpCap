@@ -245,10 +245,53 @@ def find_sharpcap_exe():
     return None
 
 
-def bridge_ping(token, host=DEFAULT_HOST, port=BRIDGE_PORT, timeout=1.5):
-    """Probe the Bridge protocol, not just a TCP listener."""
+def _bridge_ui_probe(token, host, port, timeout):
+    """Ask the adapter for one tiny UI-thread command after ping.
+
+    A Bridge listener thread can stay alive while SharpCap's UI dispatcher is
+    frozen (for example after a direct-deadlock or modal dialog).  ``ping`` is
+    answered by the bridge listener and does not prove the UI thread can run;
+    ``display.get`` goes through the adapter's dispatcher invoke.  Returns
+    ``(responsive, error_code_or_type)``.
+    """
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout) as conn:
+            conn.settimeout(timeout)
+            request = {'id': str(uuid.uuid4()), 'token': token,
+                       'command': 'display.get', 'params': {}}
+            conn.sendall((json.dumps(request) + '\n').encode('utf-8'))
+            data = conn.makefile('rb').readline(1024 * 1024)
+            if not data:
+                return False, 'closed'
+            body = json.loads(data.decode('utf-8'))
+            if not isinstance(body, dict):
+                return False, 'invalid_response'
+            if body.get('ok') is True:
+                return True, None
+            error = body.get('error')
+            code = error.get('code') if isinstance(error, dict) else None
+            # display.get is always dispatched to the SharpCap UI thread, so a
+            # structured refusal produced inside that callback proves the UI
+            # is responsive even when the request itself cannot succeed.  A
+            # fresh SharpCap with no camera selected returns "unsupported"
+            # (for example BlackLevelControl unavailable); that must not be
+            # reported as an unresponsive UI.  Listener-level errors such as
+            # unknown_command or unauthorized never reach the UI dispatcher.
+            if code in ('unsupported', 'backend_error'):
+                return True, None
+            return False, code or 'bridge_error'
+    except socket.timeout:
+        return False, 'timeout'
+    except (OSError, ValueError, UnicodeError) as error:
+        return False, type(error).__name__
+
+
+def bridge_ping(token, host=DEFAULT_HOST, port=BRIDGE_PORT, timeout=1.5,
+               ui_timeout=3.0):
+    """Probe the Bridge protocol and its SharpCap UI dispatcher."""
     result = {'reachable': False, 'ping_ok': False, 'protocol': None,
-              'backend': None, 'adapter_commands': None, 'error': None}
+              'backend': None, 'adapter_commands': None, 'error': None,
+              'ui_ok': False, 'ui_error': None}
     if not token:
         result['error'] = 'token_unavailable'
         return result
@@ -274,6 +317,10 @@ def bridge_ping(token, host=DEFAULT_HOST, port=BRIDGE_PORT, timeout=1.5):
                 result['error'] = error.get('code') or 'bridge_error'
     except (OSError, ValueError, UnicodeError) as error:
         result['error'] = type(error).__name__
+    if result['ping_ok']:
+        ui_ok, ui_error = _bridge_ui_probe(token, host, port, ui_timeout)
+        result['ui_ok'] = ui_ok
+        result['ui_error'] = ui_error
     return result
 
 
@@ -325,6 +372,17 @@ def http_post_json(host, port, path, payload, token=None, timeout=3.0):
 
 def create_pair_request(host, port, token, timeout=4.0):
     return http_post_json(host, port, '/api/pair/create', {}, token=token,
+                          timeout=timeout)
+
+
+def create_local_login_request(host, port, token, timeout=4.0):
+    """Mint a one-time loopback login code with the full local credential.
+
+    The returned code is only placed in the page URL fragment by the launcher
+    and is redeemed once for an in-memory loopback session.  It is never the
+    long-term credential and must not be logged.
+    """
+    return http_post_json(host, port, '/api/local/create', {}, token=token,
                           timeout=timeout)
 
 
@@ -834,9 +892,13 @@ class LauncherBackend(object):
         if running:
             emit('bridge')
             bridge = self._probe_bridge()
-            if bridge.get('ping_ok'):
+            if bridge.get('ping_ok') and bridge.get('ui_ok', True):
                 return {'ok': True, 'action': 'reused', 'processes': running,
                         'message': self._t('SharpCap 已在运行，Bridge 在线，复用现有实例。')}
+            if bridge.get('ping_ok'):
+                return {'ok': False, 'action': 'unresponsive', 'processes': running,
+                        'bridge': bridge,
+                        'message': self._t('SharpCap 进程存在，但界面没有响应（可能已卡住或残留后台进程）。请在任务管理器中结束 SharpCap.exe 后点“重新检查”；启动器不会自动结束它。')}
             return {'ok': False, 'action': 'already_running_no_bridge',
                     'processes': running,
                     'message': self._t('SharpCap 已在运行，但 Bridge 未加载。启动器不会向已运行的 SharpCap 注入脚本，也不会再启动第二个实例；请在 SharpCap 中运行 Scripting → Run Script → {path}，或关闭 SharpCap 后使用一键启动。', path=self.sharpcap_script)}
@@ -855,7 +917,7 @@ class LauncherBackend(object):
                         'returncode': process.returncode,
                         'message': self._t('SharpCap 已退出（返回码 {code}），未检测到 Bridge。', code=process.returncode)}
             bridge = self._probe_bridge()
-            if bridge.get('ping_ok'):
+            if bridge.get('ping_ok') and bridge.get('ui_ok', True):
                 return {'ok': True, 'action': 'started', 'pid': process.pid,
                         'bridge': bridge,
                         'message': self._t('SharpCap 已启动并加载 Bridge 脚本（PID {pid}）。', pid=process.pid)}
@@ -900,6 +962,36 @@ class LauncherBackend(object):
 
     def page_url(self):
         return 'http://%s:%d/control' % (self.host, self.port)
+
+    def local_console_url(self):
+        """Return a local console URL with a one-time auto-login fragment.
+
+        Falls back to the plain login page when the Gateway does not support
+        local auto-login or the code request fails.  The long-term token is
+        sent only in the loopback Authorization header and never enters URL.
+        """
+        base = self.page_url()
+        result = {'url': base, 'auto_login': False, 'error': None}
+        if not self.token or not host_is_loopback(self.host):
+            result['error'] = 'unavailable'
+            return result
+        try:
+            response = create_local_login_request(self.host, self.port, self.token)
+        except Exception as error:
+            result['error'] = type(error).__name__
+            return result
+        body = response.get('json') if isinstance(response, dict) else None
+        code = body.get('login_token') if isinstance(body, dict) else None
+        if (isinstance(response, dict) and response.get('status') == 200 and
+                isinstance(body, dict) and body.get('ok') is True and
+                isinstance(code, str) and 16 <= len(code) <= 128 and
+                not any(ch.isspace() for ch in code)):
+            result['url'] = base + '#local=' + code
+            result['auto_login'] = True
+            return result
+        result['error'] = ((response or {}).get('error') if isinstance(response, dict)
+                           else None) or 'local_login_unavailable'
+        return result
 
     def observing_page_url(self):
         return 'http://%s:%d/observing' % (self.host, self.port)
@@ -978,6 +1070,7 @@ def derive_launcher_view(snapshot, busy=False, busy_kind='probe', last_failure=N
     gateway = snapshot.get('gateway') or {}
     running = bool(sharpcap.get('running'))
     bridge_ok = bool(bridge.get('ping_ok'))
+    bridge_ui_ok = bridge.get('ui_ok', True) is not False
     gateway_ok = bool(gateway.get('health_ok'))
     build_matches = bool(gateway.get('build_matches'))
     capability_matches = bool(gateway.get('capability_matches', True))
@@ -998,6 +1091,11 @@ def derive_launcher_view(snapshot, busy=False, busy_kind='probe', last_failure=N
         return view('capability_mismatch', '服务能力不匹配', 'warn',
                     '查看处理方法', 'show_guidance', True,
                     '运行中的服务能力与当前版本不一致；请由操作者停止不匹配的服务，启动器不会自动结束它。',
+                    abnormal=True)
+    if bridge_ok and not bridge_ui_ok:
+        return view('sharpcap_unresponsive', 'SharpCap 未响应', 'warn',
+                    '查看处理方法', 'show_guidance', True,
+                    'SharpCap 进程存在，但界面没有响应（可能已卡住或残留后台进程）。请在任务管理器中结束 SharpCap.exe 后点“重新检查”；启动器不会自动结束它。',
                     abnormal=True)
     if gateway_ok and not build_matches:
         return view('version_mismatch', '版本不匹配', 'warn',
@@ -1031,6 +1129,7 @@ def classify_runtime_state(snapshot):
     gateway = snapshot.get('gateway') or {}
     running = bool(sharpcap.get('running'))
     bridge_ok = bool(bridge.get('ping_ok'))
+    bridge_ui_ok = bridge.get('ui_ok', True) is not False
     gateway_ok = bool(gateway.get('health_ok'))
     build_matches = bool(gateway.get('build_matches'))
     capability_matches = bool(gateway.get('capability_matches', True))
@@ -1043,6 +1142,8 @@ def classify_runtime_state(snapshot):
     if ((gateway_ok and not capability_matches) or
             (bridge_ok and not bridge_capability_matches)):
         return 'capability_mismatch'
+    if bridge_ok and not bridge_ui_ok:
+        return 'sharpcap_unresponsive'
     if gateway_ok and not build_matches:
         return 'version_mismatch'
     if running and not bridge_ok:
@@ -1077,6 +1178,7 @@ class LauncherApp(object):
             backend.language = self.language
         except Exception:
             pass
+        self.local_auto_login = False
         try:
             from bridge.config import short_code
             self.short_code = short_code(backend.token) if backend.token else None
@@ -1343,9 +1445,12 @@ class LauncherApp(object):
         sharpcap = snapshot.get('sharpcap') or {}
         bridge = snapshot.get('bridge') or {}
         gateway = snapshot.get('gateway') or {}
+        bridge_state = ('unresponsive' if (bridge.get('ping_ok') and
+                                           bridge.get('ui_ok', True) is False)
+                        else ('ok' if bridge.get('ping_ok') else 'down'))
         self.log_key('状态刷新：SharpCap={sharpcap} Bridge={bridge} Gateway={gateway}',
                      sharpcap='up' if sharpcap.get('running') else 'down',
-                     bridge='ok' if bridge.get('ping_ok') else 'down',
+                     bridge=bridge_state,
                      gateway=((gateway.get('build') or 'down')
                               if gateway.get('health_ok') else 'down'))
 
@@ -1378,6 +1483,11 @@ class LauncherApp(object):
                                       getattr(self.backend, 'expected_build', '?')),
                    'retry_label': self._t('重新检查'),
                    'retry_action': 'refresh', 'origin': 'runtime'}
+        elif state == 'sharpcap_unresponsive':
+            err = {'title': self._t('SharpCap 未响应'),
+                   'message': self._t('SharpCap 进程存在，但界面没有响应（可能已卡住或残留后台进程）。请在任务管理器中结束 SharpCap.exe 后点“重新检查”；启动器不会自动结束它。'),
+                   'retry_label': self._t('重新检查'),
+                   'retry_action': 'refresh', 'origin': 'runtime'}
         else:
             err = {'title': self._t('服务能力不匹配'),
                    'message': self._t('运行中的服务能力与当前版本不一致；请由操作者停止不匹配的服务，启动器不会自动结束它。'),
@@ -1400,7 +1510,8 @@ class LauncherApp(object):
         elif state == 'gateway_stopped':
             self._enter_root('gateway_stopped')
         elif state in ('credentials_unavailable', 'port_occupied',
-                       'version_mismatch', 'capability_mismatch'):
+                       'version_mismatch', 'capability_mismatch',
+                       'sharpcap_unresponsive'):
             self._set_runtime_error(state)
         else:
             self._enter_root('idle')
@@ -1693,7 +1804,12 @@ class LauncherApp(object):
             self.error_state = None
             self._render()
             return
-        if action in ('sharpcap_sharpcap_not_found', 'sharpcap_not_found'):
+        if 'unresponsive' in action:
+            title = self._t('SharpCap 未响应')
+            msg = self._t('SharpCap 进程存在，但界面没有响应（可能已卡住或残留后台进程）。请在任务管理器中结束 SharpCap.exe 后点“重新检查”；启动器不会自动结束它。')
+            retry = 'refresh'
+            label = self._t('重新检查')
+        elif action in ('sharpcap_sharpcap_not_found', 'sharpcap_not_found'):
             title = self._t('未找到 SharpCap')
             msg = self._t('请确认 SharpCap 已安装并可以正常打开。')
             retry = 'start_all'
@@ -2417,9 +2533,23 @@ class LauncherApp(object):
                             retry_action='refresh', back_target='local',
                             origin='action')
             return
-        url = self.backend.page_url()
-        self.log_key('打开控制页：{url}（短码/token 仍在页面内手动输入）',
-                     url=url)
+        base_url = self.backend.page_url()
+        url = base_url
+        auto_login = False
+        try:
+            login_info = self.backend.local_console_url()
+        except Exception:
+            login_info = None
+        if isinstance(login_info, dict):
+            candidate = login_info.get('url')
+            if (isinstance(candidate, str) and
+                    candidate.startswith(base_url + '#local=')):
+                url = candidate
+                auto_login = bool(login_info.get('auto_login'))
+        self.local_auto_login = auto_login
+        self.log_key('打开控制页：{url}（本机自动登录）' if auto_login else
+                     '打开控制页：{url}（短码/token 仍在页面内手动输入）',
+                     url=base_url)
         self.pin_opening = True
         try:
             ok = webbrowser.open(url)
@@ -2503,7 +2633,11 @@ class LauncherApp(object):
             lines.append((self._t('SharpCap'), value, 'ok'))
         else:
             lines.append((self._t('SharpCap'), self._t('未运行'), 'warn'))
-        if bridge.get('ping_ok'):
+        if bridge.get('ping_ok') and bridge.get('ui_ok', True) is False:
+            value = self._t('ping 正常，但 SharpCap 界面无响应（{error}）',
+                            error=bridge.get('ui_error') or 'unknown')
+            lines.append(('Bridge', value, 'warn'))
+        elif bridge.get('ping_ok'):
             value = self._t('在线 · ping 正常（protocol {protocol}）',
                             protocol=bridge.get('protocol') or '?')
             lines.append(('Bridge', value, 'ok'))

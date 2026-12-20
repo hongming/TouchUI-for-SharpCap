@@ -234,6 +234,262 @@ class ControlPageTranslationTests(unittest.TestCase):
             self.assertEqual(self.table['en'].get(key), en_value)
             self.assertTrue(self.table['zh-TW'].get(key))
 
+    def test_electric_focuser_translations_present(self):
+        expected = {
+            '电动调焦': ('Electric focuser', '電動調焦'),
+            '调焦器': ('Focuser', '調焦器'),
+            '当前位置': ('Current position', '目前位置'),
+            '调焦器温度': ('Focuser temperature', '調焦器溫度'),
+            '步进': ('Step', '步進'),
+            '目标位置': ('Target position', '目標位置'),
+            '移动': ('Move', '移動'),
+            '停止调焦': ('Stop focuser', '停止調焦'),
+            '未选择': ('Not selected', '未選擇'),
+            '调焦器未连接': ('Focuser is not connected', '調焦器未連線'),
+            '目标位置超出调焦器范围': (
+                'Target position is outside the focuser range',
+                '目標位置超出調焦器範圍'),
+            '调焦移动已发送：{position}（等待读回确认）': (
+                'Focuser move sent: {position} (waiting for readback)',
+                '調焦移動已傳送：{position}（等待讀回確認）'),
+            '调焦已停止：{position}': (
+                'Focuser stop confirmed at {position}',
+                '調焦已停止：{position}'),
+            '停止调焦未确认，请检查调焦器状态': (
+                'Focuser stop not confirmed; check the focuser state',
+                '停止調焦未確認，請檢查調焦器狀態'),
+            '未在 SharpCap 中选择电动调焦器；请在 SharpCap 中选择并连接（本页不提供选择、连接或断开）。': (
+                'No electric focuser is selected in SharpCap; select and connect one in SharpCap (this page does not select, connect or disconnect focusers).',
+                '未在 SharpCap 中選擇電動調焦器；請在 SharpCap 中選擇並連線（本頁不提供選擇、連線或斷開）。'),
+        }
+        for key, (en, tw) in expected.items():
+            self.assertEqual(self.table['en'].get(key), en)
+            self.assertEqual(self.table['zh-TW'].get(key), tw)
+
+    def test_live_stacking_translations_present(self):
+        expected = {
+            '实时叠加': ('Live stacking', '即時疊加'),
+            '叠加状态': ('Stacking state', '疊加狀態'),
+            '已叠加帧数': ('Stacked frames', '已疊加幀數'),
+            '暂停叠加': ('Pause stacking', '暫停疊加'),
+            '继续叠加': ('Resume stacking', '繼續疊加'),
+            '保存叠加（16 位）': ('Save stack (16-bit)', '儲存疊加（16 位元）'),
+            '保存为所见画面': ('Save as viewed', '儲存為所見畫面'),
+            '重置叠加': ('Reset stack', '重設疊加'),
+            '叠加中 · {frames} 帧': ('Stacking · {frames} frames', '疊加中 · {frames} 幀'),
+            '请先在 SharpCap 中开始 Live Stacking；TouchUI 不会启动或停止叠加。': (
+                'Start Live Stacking in SharpCap first; TouchUI does not start or stop it.',
+                '請先在 SharpCap 中開始 Live Stacking；TouchUI 不會啟動或停止疊加。'),
+            '仅控制已在 SharpCap 中开启的实时叠加；不会启动或停止叠加，也不会更改 Tracking 或底座。': (
+                'Controls only a live stack already started in SharpCap; it does not start or stop stacking, and never changes Tracking or the mount.',
+                '僅控制已在 SharpCap 中開啟的即時疊加；不會啟動或停止疊加，也不會變更 Tracking 或底座。'),
+            '叠加已保存：{file}': ('Stack saved: {file}', '疊加已儲存：{file}'),
+        }
+        for key, (en, tw) in expected.items():
+            self.assertEqual(self.table['en'].get(key), en)
+            self.assertEqual(self.table['zh-TW'].get(key), tw)
+
+    def test_camera_selection_translations_present(self):
+        expected = {
+            '摄像头选择': ('Camera selection', '相機選擇'),
+            '当前': ('Current', '目前'),
+            '切换': ('Switch', '切換'),
+            '未发现摄像头': ('No cameras found', '找不到相機'),
+            '摄像头已切换：{name}': ('Camera selected: {name}', '相機已切換：{name}'),
+            '摄像头切换失败：{message}': ('Camera switch failed: {message}', '相機切換失敗：{message}'),
+        }
+        for key, (en, tw) in expected.items():
+            self.assertEqual(self.table['en'][key], en)
+            self.assertEqual(self.table['zh-TW'][key], tw)
+        for key in ('摄像头列表不可用', '摄像头列表读取失败：{message}',
+                    '切换前请先停止实时预览、解析、标注、拍摄和底座运动。'):
+            self.assertIn(key, self.table['en'])
+            self.assertIn(key, self.table['zh-TW'])
+
+    def test_single_column_camera_card_translations_present(self):
+        self.assertEqual(self.table['en']['曝光与增益'], 'Exposure & gain')
+        self.assertEqual(self.table['zh-TW']['曝光与增益'], '曝光與增益')
+        self.assertEqual(self.table['en']['活跃任务'], 'Active tasks')
+        self.assertEqual(self.table['zh-TW']['活跃任务'], '活躍任務')
+        self.assertEqual(self.table['en']['保存叠加'], 'Save stack')
+        self.assertEqual(self.table['zh-TW']['保存叠加'], '儲存疊加')
+
+    def test_p2_display_and_mount_notice_translations_present(self):
+        expected = {
+            '宽屏多列（演示）': ('Wide multi-column (demo)', '寬螢幕多列（示範）'),
+            '仅宽屏（≥1024px）可用；显式开启后以三列展示，默认关闭，不会按窗口宽度自动开启': (
+                'Wide screens only (≥1024px). Turn on explicitly for a three-column demo; off by default and never enabled by window width.',
+                '僅寬螢幕（≥1024px）可用；明確開啟後以三欄顯示，預設關閉，不會依視窗寬度自動開啟。'),
+            '相机未连接，底座控制不可用；请先在 SharpCap 中连接相机': (
+                'Camera is not connected; mount controls are unavailable. Connect the camera in SharpCap first.',
+                '相機未連線，底座控制不可用；請先在 SharpCap 中連線相機。'),
+        }
+        for key, (en, tw) in expected.items():
+            self.assertEqual(self.table['en'].get(key), en)
+            self.assertEqual(self.table['zh-TW'].get(key), tw)
+
+    def test_camera_format_and_zoom_translations_present(self):
+        expected = {
+            '显示与缩放': ('Display & zoom', '顯示與縮放'),
+            '位深与保存格式': ('Bit depth & save format', '位深與儲存格式'),
+            '位深 / 色彩空间': ('Bit depth / colour space', '位深 / 色彩空間'),
+            '保存格式': ('Save format', '儲存格式'),
+            '自动适应': ('Auto fit', '自動適應'),
+            '缩放已设置：{value}': ('Zoom set: {value}', '縮放已設定：{value}'),
+        }
+        for key, (en, tw) in expected.items():
+            self.assertEqual(self.table['en'][key], en)
+            self.assertEqual(self.table['zh-TW'][key], tw)
+        for key in ('位深已设置：{value}', '保存格式设置失败：{message}',
+                    '缩放设置失败：{message}', 'SharpCap 缩放'):
+            self.assertIn(key, self.table['en'])
+            self.assertIn(key, self.table['zh-TW'])
+
+    def test_mount_and_focuser_connection_translations_are_absent(self):
+        for removed in ('底座连接', '连接底座', '断开底座',
+                        'SharpCap 未选择底座',
+                        '无法读取底座连接状态',
+                        '仅支持连接 ASCOM / ASCOM Alpaca 底座',
+                        '断开前请先关闭 Tracking（本页不会自动修改 Tracking）。',
+                        '无法确认 Tracking 已关闭，不能断开。',
+                        '无法确认底座已静止，不能断开。',
+                        '底座正在运动或停止尚未确认；请先停止并确认空闲。',
+                        '无法确认底座已完全断开，请检查 SharpCap。',
+                        '正在请求 SharpCap 连接或断开底座…',
+                        '连接底座？\n\n{mount}\n将请求 SharpCap 连接当前选中的底座。\n\n本页不会自动开启 Tracking、Park/Unpark、GoTo 或 Sync。',
+                        '断开底座？\n\n{mount}\n将请求 SharpCap 断开当前选中的底座。\n\n本页不会自动停止移动或修改 Tracking；仅在 Tracking 已关闭且底座空闲时才能断开。',
+                        '底座已连接：{name}', '底座已断开：{name}',
+                        '底座连接请求已发送，等待 SharpCap 确认…',
+                        '底座断开请求已发送，等待 SharpCap 确认…',
+                        '请求已发送，但 SharpCap 尚未确认；请检查 SharpCap 中的底座连接状态。',
+                        '底座连接失败：{message}', '底座断开失败：{message}',
+                        '底座忙或正在运动；请先停止并确认空闲。',
+                        '底座连接状态已变化，请刷新后重试。',
+                        '连接 SharpCap 当前选中的底座',
+                        '断开 SharpCap 当前选中的底座', '未命名底座',
+                        '刷新底座列表', '底座列表不可用', '未发现底座',
+                        '底座列表读取失败：{message}',
+                        '连接调焦器', '断开调焦器'):
+            self.assertNotIn(removed, self.table['en'], removed)
+            self.assertNotIn(removed, self.table['zh-TW'], removed)
+        for key in ('底座不可用', '已选底座', '未连接底座', '调焦器未连接；请在 SharpCap 中连接（本页不提供连接或断开）。'):
+            self.assertIn(key, self.table['en'], key)
+            self.assertIn(key, self.table['zh-TW'], key)
+
+    def test_real_capture_and_recording_translations_present(self):
+        expected = {
+            '真实拍摄与录制': ('Real capture & recording', '真實拍攝與錄製'),
+            '真实单帧': ('Raw still', '真實單幀'),
+            '视频录制': ('Video recording', '影片錄製'),
+            '拍摄真实单帧': ('Capture raw still', '拍攝真實單幀'),
+            '开始录制': ('Start recording', '開始錄製'),
+            '停止录制': ('Stop recording', '停止錄製'),
+            '单帧采集中': ('Capturing still', '單幀採集中'),
+            '录制中': ('Recording', '錄製中'),
+            '停止中': ('Stopping', '停止中'),
+            '已停止': ('Stopped', '已停止'),
+            '真实单帧已保存：{path}（{size} 字节）': (
+                'Raw still saved: {path} ({size} bytes)',
+                '真實單幀已儲存：{path}（{size} 位元組）'),
+            '录制已停止 · 文件：{path}': (
+                'Recording stopped · File: {path}', '錄製已停止 · 檔案：{path}'),
+            '停止请求已发送，等待 SharpCap 确认…': (
+                'Stop requested; waiting for SharpCap confirmation…',
+                '停止請求已傳送，等待 SharpCap 確認…'),
+        }
+        for key, (en, tw) in expected.items():
+            self.assertEqual(self.table['en'][key], en)
+            self.assertEqual(self.table['zh-TW'][key], tw)
+        for key in ('最长时长（秒）', '空闲', '取消', '失败', '已保存',
+                    '已取消', '正在取消', '未录制', '启动中',
+                    '保存画面', '含显示拉伸', '已保存显示画面', '保存画面失败：{message}',
+                    '原始拍摄', '尚未进行原始拍摄', '原始拍摄已保存：{path}（{size} 字节）',
+                    '原始拍摄失败：{message}', '原始拍摄已取消；未保存文件', '原始拍摄已开始',
+                    '原始帧采集中', '启动未确认',
+                    '录制启动未确认，仍在等待 SharpCap 读回；可先停止录制',
+                    '等待 SharpCap 读回；可先停止录制',
+                    '深红夜视', '实时预览深红滤镜',
+                    '仅改变浏览器内的预览颜色，不修改保存文件或 SharpCap 原始画面',
+                    '请确认', '确认', '停底座', '停止底座移动和 GoTo', '停止底座移动 / GoTo',
+                    '正在请求停止…', '正在等待设备确认停止…', '已确认停止',
+                    '停止调焦未确认；请检查调焦器状态后重新确认停止。',
+                    '请选择 PNG 或 FITS 输出格式后再进行原始拍摄',
+                    '视频录制需要 AVI 或 SER 输出格式', '底座移动中，请先停止',
+                    '跳转', '快捷跳转', '预览', '调焦', '快捷对焦', '电调焦', '展开',
+                    '位置不可用', '叠加 {frames} 帧', '叠加已暂停',
+                    '叠加已暂停 · {frames} 帧', '预览 {fps} fps', '预览启动中',
+                    '移动中；未确认到达前不能连续累积移动。',
+                    '调焦移动仍在等待 SharpCap 响应；若驱动 Move 阻塞，停止命令需等待 SharpCap 恢复。',
+                    '调焦命令仍在等待 SharpCap 响应；若驱动阻塞，停止需等待 SharpCap 恢复',
+                    '每次点击基于最新读回位置移动 ±10 / ±100 步；超出范围或状态未知时禁用。',
+                    '输出格式未知', '未知错误', '未知路径',
+                    '{format}：真实单帧将保存为原始帧；顶栏“拍摄”保存显示拉伸画面；开始录制时会自动切换到 AVI 或 SER。',
+                    '{format}：用于真实视频录制；点“拍摄”或真实单帧时会自动切换到 PNG 或 FITS。',
+                    '保存格式已切换为 {format}',
+                    '当前相机没有可用的 PNG 或 FITS 保存格式',
+                    '当前相机没有可用的 AVI 或 SER 保存格式',
+                    '正在本机自动登录…',
+                    '本机自动登录已失效，请输入启动器上显示的 6 位连接码。',
+                    '当前输出格式不受支持；请选择 PNG、FITS、AVI 或 SER。',
+                    '请选择 PNG 或 FITS 输出格式后再拍摄真实单帧',
+                    '请选择 AVI 或 SER 输出格式后再开始录制',
+                    '请输入 1 到 3600 秒的录制时长',
+                    '当前输出格式不能使用顶栏“拍摄”；请切换到 PNG 或 FITS',
+                    '录制中 · 剩余 {seconds}s · 帧数 {frames}',
+                    '录制失败：{message}', '录制启动失败：{message}',
+                    '录制停止失败：{message}', '真实单帧失败：{message}',
+                    'SharpCap 正在采集（由 SharpCap 启动）'):
+            self.assertIn(key, self.table['en'])
+            self.assertIn(key, self.table['zh-TW'])
+            self.assertTrue(self.table['en'][key].strip())
+            self.assertTrue(self.table['zh-TW'][key].strip())
+            self.assertNotEqual(self.table['en'][key], key)
+            fields = set(re.findall(r'\{[^}]+\}', key))
+            self.assertEqual(fields, set(re.findall(r'\{[^}]+\}', self.table['en'][key])), key)
+            self.assertEqual(fields, set(re.findall(r'\{[^}]+\}', self.table['zh-TW'][key])), key)
+
+    def test_scope_shortcut_and_thermal_translations_present(self):
+        expected = {
+            'SharpCap 目标名称': ('SharpCap target name', 'SharpCap 目標名稱'),
+            '输入目标名称': ('Enter target name', '輸入目標名稱'),
+            '使用所选目标': ('Use selected target', '使用所選目標'),
+            '温度与制冷': ('Temperature & cooling', '溫度與製冷'),
+            '传感器温度': ('Sensor temperature', '感測器溫度'),
+            '制冷器': ('Cooler', '製冷器'),
+            '制冷功率': ('Cooler power', '製冷功率'),
+            '目标温度': ('Target temperature', '目標溫度'),
+            'SharpCap 原生快捷项': ('SharpCap native shortcuts', 'SharpCap 原生快捷項目'),
+            'SharpCap 夜视模式': ('SharpCap night mode', 'SharpCap 夜視模式'),
+            '保持电脑唤醒': ('Keep computer awake', '保持電腦喚醒'),
+            'SharpCap 原生实时画面': ('SharpCap native live view', 'SharpCap 原生即時畫面'),
+            '恢复实时画面': ('Restore live view', '恢復即時畫面'),
+            '不支持制冷': ('Cooling not supported', '不支援製冷'),
+            '目标名称已设置：{name}': ('Target name set: {name}', '目標名稱已設定：{name}'),
+            '目标温度已设置：{value}': ('Target temperature set: {value}', '目標溫度已設定：{value}'),
+            '实时画面已恢复': ('Live view restored', '即時畫面已恢復'),
+        }
+        for key, (en, tw) in expected.items():
+            self.assertEqual(self.table['en'][key], en)
+            self.assertEqual(self.table['zh-TW'][key], tw)
+        for key in ('当前相机不支持制冷；只读取温度，不会发送制冷指令。',
+                    '当前驱动未提供可写的制冷开关；不会强行开启或关闭制冷。',
+                    '当前相机未提供温度或制冷控件。',
+                    '当前相机不支持该项制冷操作',
+                    '目标名称不能包含路径或保留字符',
+                    '目标名称写入未确认，当前读回：{name}',
+                    '目标温度写入未确认，当前读回：{value}',
+                    '制冷状态写入未确认，当前读回：{state}',
+                    '实时画面恢复未确认，请检查 SharpCap',
+                    '当前 SharpCap 版本不支持该快捷项',
+                    '夜视模式仅切换 SharpCap 自身的界面；保持唤醒是 SharpCap 的系统设置；恢复实时画面不会更改 Tracking 或底座。'):
+            self.assertIn(key, self.table['en'])
+            self.assertIn(key, self.table['zh-TW'])
+            self.assertTrue(self.table['en'][key].strip())
+            self.assertTrue(self.table['zh-TW'][key].strip())
+            fields = set(re.findall(r'\{[^}]+\}', key))
+            self.assertEqual(fields, set(re.findall(r'\{[^}]+\}', self.table['en'][key])), key)
+            self.assertEqual(fields, set(re.findall(r'\{[^}]+\}', self.table['zh-TW'][key])), key)
+
     def test_english_copy_avoids_chinese_in_dictionary(self):
         # Technical UI tokens may appear, but translated English values should be English.
         for key, value in self.table['en'].items():

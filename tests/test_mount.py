@@ -188,8 +188,60 @@ class FakeMount(object):
 
 
 class FakeMounts(object):
-    def __init__(self, mount):
+    def __init__(self, mount, items=None):
         self.SelectedMount = mount
+        self._items = list(items) if items is not None else None
+
+    @property
+    def Count(self):
+        if self._items is None:
+            raise AttributeError('Count')
+        return len(self._items)
+
+    def __getitem__(self, index):
+        if self._items is None:
+            raise TypeError('Mount collection is not indexable')
+        return self._items[index]
+
+
+class ConnectableMount(FakeMount):
+    """Mount proxy whose Connected setter updates both proxy and driver flags."""
+
+    def __init__(self, name='ASCOM OmniSim Telescope', connected=True,
+                 tracking=False, slewing=False, ascom=None):
+        self._connected = bool(connected)
+        self._initialized = False
+        self.connect_calls = []
+        self.fail_on_set = None
+        self.apply_on_set = True
+        self.connected_readable = True
+        super(ConnectableMount, self).__init__(
+            name=name, ascom=ascom or FakeAscom(Connected=connected))
+        self._connected = bool(connected)
+        self.AscomMount.Connected = bool(connected)
+        self.Tracking = bool(tracking)
+        self.Slewing = bool(slewing)
+        self.connect_calls = []
+        self._initialized = True
+
+    @property
+    def Connected(self):
+        if not self.connected_readable:
+            raise RuntimeError('Connected state is unreadable')
+        return self._connected
+
+    @Connected.setter
+    def Connected(self, value):
+        if not getattr(self, '_initialized', False):
+            self._connected = bool(value)
+            return
+        self.connect_calls.append(bool(value))
+        if self.fail_on_set is not None:
+            raise self.fail_on_set
+        if self.apply_on_set:
+            self._connected = bool(value)
+            if self.AscomMount is not None:
+                self.AscomMount.Connected = bool(value)
 
 
 class FakeApplication(object):
@@ -1174,6 +1226,31 @@ class MountTests(unittest.TestCase):
         finally:
             controller.close()
             dispatcher.shutdown()
+
+
+    def test_mount_list_is_read_only_and_reports_selection(self):
+        first = ConnectableMount(name='Mount A')
+        second = ConnectableMount(name='Mount B', connected=False)
+        controller, _ = self.controller(first)
+        controller.application.Mounts = FakeMounts(second, [first, second])
+        result = controller.list_mounts({})
+        self.assertTrue(result['available'])
+        self.assertEqual(result['selected_index'], 1)
+        self.assertEqual([entry['name'] for entry in result['mounts']],
+                         ['Mount A', 'Mount B'])
+        self.assertEqual([entry['connected'] for entry in result['mounts']],
+                         [True, False])
+        self.assertEqual([entry['selected'] for entry in result['mounts']],
+                         [False, True])
+        self.assertTrue(all(entry['ascom'] for entry in result['mounts']))
+        self.assertEqual(controller.list_mounts.__self__, controller)
+        with self.assertRaises(BridgeError) as raised:
+            controller.list_mounts({'x': 1})
+        self.assertEqual(raised.exception.code, 'invalid_params')
+        del controller.application.Mounts
+        self.assertFalse(controller.list_mounts({})['available'])
+        self.assertFalse(hasattr(controller, 'connection_set'))
+        self.assertFalse(hasattr(mount_module, 'CONNECTION_IDENTITY_FIELDS'))
 
 
 if __name__ == '__main__':

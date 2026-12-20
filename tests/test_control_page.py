@@ -32,11 +32,12 @@ class ControlPageContractTests(unittest.TestCase):
         for line in storage_lines:
             self.assertNotIn('token', line.lower())
 
-    def test_page_has_landscape_layout_and_theme_toggle(self):
+    def test_page_uses_single_column_layout_and_theme_toggle(self):
         self.assertIn('id="themeBtn"', self.text)
         self.assertIn('data-theme="light"', self.text)
-        self.assertIn('grid-template-columns: repeat(3, minmax(0, 1fr))', self.text)
-        self.assertIn('@media (max-width: 999px)', self.text)
+        self.assertIn('--content-width: 760px;', self.text)
+        self.assertIn('grid-template-columns: minmax(0, 1fr);', self.text)
+        self.assertIn('max-width: var(--content-width);', self.text)
         self.assertIn('justify-content: center', self.text)
         self.assertNotIn('ScopeSidecar', self.text)
         self.assertNotIn('class="brand"', self.text)
@@ -51,9 +52,11 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertLess(header.index('id="mountPill"'), header.index('id="headerStop"'))
         self.assertIn('id="captureText1"', header)
         self.assertIn('id="captureText2"', header)
-        self.assertIn('>拍摄<', header)
-        self.assertIn('>停止<', header)
-        self.assertIn('aria-label="停止移动和 GoTo"', header)
+        self.assertIn('>保存画面<', header)
+        self.assertIn('>含显示拉伸<', header)
+        self.assertIn('>停底座<', header)
+        self.assertIn('aria-label="停止底座移动和 GoTo"', header)
+        self.assertIn('title="停止底座移动 / GoTo"', header)
         self.assertNotIn('quick-capture', self.text)
         self.assertNotIn('header-stop', self.text)
         top_start = self.text.index('  .top {')
@@ -94,13 +97,17 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertNotIn(' open', binning[:120])
         self.assertIn('id="binningSelect"', binning)
         self.assertIn('id="binningApply"', binning)
-        features = self.text[self.text.index('<section class="card area-features">'):
-                             self.text.index('<details class="card diag area-diag">')]
+        features_start = self.text.index(
+            '<details class="card area-features fold-card" id="sharpcapCard">')
+        features_end = self.text.index('</details>', features_start) + len('</details>')
+        features = self.text[features_start:features_end]
+        self.assertNotIn(' open', features[:180])
+        self.assertIn('id="sharpcapSummary"', features)
         self.assertIn('<button id="annotateBtn" class="btn primary"', features)
         self.assertLess(features.index('id="annotateBtn"'),
                         features.index('id="solveBtn"'))
-        self.assertLess(self.text.index('class="card area-features"'),
-                        self.text.index('class="card area-catalog"'))
+        self.assertLess(self.text.index('class="card area-catalog"'), features_start)
+        self.assertLess(features_start, self.text.index('<details class="card diag area-diag">'))
 
     def test_sticky_header_keeps_capture_and_stop_visible(self):
         top_start = self.text.index('  .top {')
@@ -130,7 +137,11 @@ class ControlPageContractTests(unittest.TestCase):
     def test_commands_are_the_control_set(self):
         for needle in ("camera.get", "cmd('camera.set'", "cmd('display.get'",
                        "cmd('display.set'", "cmd('display.stretch'",
-                       "cmd('mount.status'", "mount.jog.rates",
+                       "cmd('display.zoom.set'", "'camera.format.set'",
+                       "'camera.output_format.set'",
+                       "cmd('camera.list'", "cmd('camera.select'",
+                       "cmd('mount.status'",
+                       "mount.jog.rates",
                        "cmd('mount.jog.start'", "cmd('mount.jog.heartbeat'",
                        "cmd('mount.jog.stop'", "cmd('mount.stop'",
                        "cmdRetryRead('catalog.query'",
@@ -144,6 +155,13 @@ class ControlPageContractTests(unittest.TestCase):
                        "cmd('sharpcap.reticule.set'",
                        "cmd('mount.goto'", "cmd('mount.sync'",
                        "cmd('mount.tracking.set'", "cmd('camera.save_viewed'",
+                       "cmdRetryRead('camera.capture.status'", "cmd('camera.capture.still'",
+                       "cmd('camera.capture.cancel'", "cmd('camera.recording.start'",
+                       "cmd('camera.recording.stop'",
+                       "cmdRetryRead('scope.status'", "cmd('scope.target_name.set'",
+                       "cmd('scope.night_mode.set'", "cmd('scope.keep_awake.set'",
+                       "cmd('scope.live_view.restore'",
+                       "cmdRetryRead('camera.thermal.status'", "cmd('camera.thermal.set'",
                        "cmd('live_preview.start'", "cmd('live_preview.stop'"):
             self.assertIn(needle, self.text)
 
@@ -164,8 +182,11 @@ class ControlPageContractTests(unittest.TestCase):
                        'above_min_altitude !== true', 'button.disabled = true',
                        'id="catalogVisibility"', '目标低于高度角阈值，不能选中',
                        '低于 {min}° 的目标不可选', 'results.direct-list',
-                       'const pageSize = isDirectListKind'):
+                       'const CATALOG_PAGE_SIZE = 8',
+                       'const pageSize = CATALOG_PAGE_SIZE'):
             self.assertIn(needle, self.text)
+        self.assertNotIn('Math.max(8, targets.length)', self.text)
+        self.assertNotIn('.results.direct-list { max-height: 360px; overflow-y: auto;', self.text)
         query = self.text[self.text.index('async function queryCatalogSearch('):
                           self.text.index('async function catalogSearch()')]
         self.assertIn("{limit: 200, kinds: ['messier'], with_altitude: true}",
@@ -222,6 +243,361 @@ class ControlPageContractTests(unittest.TestCase):
         block = self.text[start:end]
         self.assertIn('mount.identity.allowed', block)
         self.assertIn("cmd('mount.jog.stop'", block)
+
+    def test_camera_picker_is_explicit_and_guarded(self):
+        for needle in ('id="cameraPicker"', 'id="cameraList"',
+                       'id="cameraListRead"', 'id="cameraListRefresh"',
+                       '摄像头选择', '切换前请先停止实时预览、解析、标注、拍摄和底座运动。',
+                       '刷新列表'):
+            self.assertIn(needle, self.text)
+        start = self.text.index('async function selectCamera(')
+        end = self.text.index('function stillFormatKind(', start)
+        block = self.text[start:end]
+        self.assertIn("cmd('camera.select'", block)
+        self.assertIn('state.cameraSelectBusy', block)
+        self.assertNotIn("cmd('mount.", block)
+        self.assertNotIn("cmd('camera.set'", block)
+        poll = self.text[self.text.index('function startPolling()'):
+                         self.text.index('async function enterWithCredential(')]
+        self.assertIn("cmdRetryRead('camera.list'", poll)
+        self.assertIn('!state.cameraSelectBusy', poll)
+
+    def test_mount_and_focuser_connection_controls_are_absent(self):
+        for removed in ('id="mountConnection"', 'id="mountConnectionRead"',
+                        'id="mountConnectionNote"', 'id="mountConnectionApply"',
+                        'mount.connection.set', 'mountConnectionBusy',
+                        'mountConnectedState', 'mountConnectionTarget',
+                        'renderMountConnection', 'waitForMountConnection',
+                        'changeMountConnection', '>连接底座<', '>断开底座<',
+                        '底座连接', 'focuser.connection', 'focuser.connect',
+                        'focuser.disconnect', '连接调焦器', '断开调焦器'):
+            self.assertNotIn(removed, self.text, removed)
+        for removed in ('id="mountList"', 'id="mountListRefresh"',
+                        'mount.list', '刷新底座列表', '底座列表不可用',
+                        '未发现底座', '底座列表读取失败'):
+            self.assertNotIn(removed, self.text, removed)
+        # Both devices are selected and connected by SharpCap; TouchUI only
+        # reads status and sends motion/tracking actions for the selected mount
+        # and explicit move/stop for the selected focuser.
+        for needle in ("cmdRetryRead('mount.status'", "cmdRetryRead('focuser.status'",
+                       "cmd('focuser.move'", "cmd('focuser.stop'",
+                       "cmd('mount.tracking.set'", "cmd('mount.goto'"):
+            self.assertIn(needle, self.text)
+        self.assertNotIn('mount.connection', self.text)
+        self.assertNotIn('focuser.connection', self.text)
+        poll = self.text[self.text.index('function startPolling()'):
+                         self.text.index('async function enterWithCredential(')]
+        self.assertIn("cmdRetryRead('mount.status'", poll)
+        self.assertIn("cmdRetryRead('focuser.status'", poll)
+        self.assertNotIn('mount.list', poll)
+        self.assertNotIn('mountList', poll)
+        self.assertNotIn('refreshMountList', self.text)
+        self.assertNotIn('renderMountList', self.text)
+
+    def test_p1_fold_defaults_and_active_task_bar(self):
+        fold_start = self.text.index(
+            '<details class="camera-picker target-name-fold" id="targetNameFold">')
+        fold_end = self.text.index('</details>', fold_start) + len('</details>')
+        fold = self.text[fold_start:fold_end]
+        self.assertNotIn(' open', fold[:180])
+        for needle in ('id="targetNameRead"', 'id="targetNameInput"',
+                       'id="targetNameApply"', 'id="targetNameUseSelected"',
+                       'id="targetNameNote"', 'SharpCap 目标名称'):
+            self.assertIn(needle, fold)
+        target_card_start = self.text.index('<section class="card area-catalog">')
+        target_card_end = self.text.index('</section>', target_card_start)
+        target_card = self.text[target_card_start:target_card_end]
+        self.assertIn('id="targetNameFold"', target_card)
+
+        capture_start = self.text.index('<details class="card area-capture fold-card" id="captureCard">')
+        capture_end = self.text.index('</details>', capture_start)
+        capture = self.text[capture_start:capture_end]
+        self.assertNotIn(' open', capture[:200])
+        self.assertIn('id="captureSummary"', capture)
+        features_start = self.text.index('<details class="card area-features fold-card" id="sharpcapCard">')
+        features_end = self.text.index('</details>', features_start)
+        features = self.text[features_start:features_end]
+        self.assertNotIn(' open', features[:200])
+        self.assertIn('id="sharpcapSummary"', features)
+
+        header_start = self.text.index('<header class="top">')
+        header_end = self.text.index('</header>', header_start)
+        header = self.text[header_start:header_end]
+        self.assertIn('id="activeTasks"', header)
+        self.assertIn('role="region" aria-label="活跃任务" hidden', header)
+        for needle in ('id="activeRecordTask"', 'id="activeRecordText"',
+                       'id="activeRecordStop"', 'id="activeStillTask"',
+                       'id="activeStillText"', 'id="activeStillCancel"',
+                       'id="activeStackTask"', 'id="activeStackText"',
+                       'id="activeStackToggle"', 'id="activeStackSave"',
+                       'id="activePreviewTask"', 'id="activePreviewText"',
+                       'id="activePreviewStop"'):
+            self.assertIn(needle, header)
+        self.assertIn('停止录制', header)
+        self.assertIn('暂停叠加', header)
+        self.assertIn('保存叠加', header)
+        self.assertIn('停止预览', header)
+        self.assertIn('.active-tasks {', self.text)
+        self.assertIn('.active-task {', self.text)
+        self.assertIn('function renderActiveTasks()', self.text)
+        self.assertIn('function captureSummaryText(parts)', self.text)
+        self.assertIn('function syncHeaderScrollOffset()', self.text)
+        self.assertIn('ResizeObserver', self.text)
+        for binding in ("$('activeRecordStop').addEventListener('click', () => { stopNativeRecording(); })",
+                        "$('activeStillCancel').addEventListener('click', () => { cancelRawStill(); })",
+                        "$('activeStackToggle').addEventListener('click', () => {",
+                        "$('activeStackSave').addEventListener('click', () => { saveLiveStack('stack'); })",
+                        "$('activePreviewStop').addEventListener('click', () => { stopLivePreview(true); })"):
+            self.assertIn(binding, self.text)
+        self.assertIn("t('录制中 · 帧数 {frames}', {frames: frames})", self.text)
+        self.assertIn("t('实时预览') + ' · '", self.text)
+        self.assertIn("t('实时叠加') + ' · '", self.text)
+        self.assertIn("summaryEl.textContent = t('深空标注不可用')", self.text)
+        self.assertIn('top-status', self.text)
+        self.assertIn('.pill { font-size: 11.5px; padding: 4px 8px; }', self.text)
+
+    def test_p2_demo_columns_camera_notice_and_catalog_paging(self):
+        # Explicit wide-screen demo multi-column mode: off by default, never width-driven.
+        row_start = self.text.index('<label class="display-toggle" id="demoColumnsRow">')
+        row_end = self.text.index('</label>', row_start) + len('</label>')
+        row = self.text[row_start:row_end]
+        self.assertIn('id="demoColumnsToggle"', row)
+        self.assertIn('type="checkbox"', row)
+        self.assertNotIn(' checked', row)
+        self.assertIn('宽屏多列（演示）', row)
+        self.assertIn('仅宽屏（≥1024px）可用；显式开启后以三列展示，默认关闭，不会按窗口宽度自动开启', row)
+        for needle in ('@media (min-width: 1024px)',
+                       ':root[data-demo-columns="true"] { --content-width: 1440px; }',
+                       ':root[data-demo-columns="true"] .layout',
+                       'column-count: 3;',
+                       'break-inside: avoid;',
+                       'WIDE_DEMO_QUERY = \'(min-width: 1024px)\'',
+                       'const displaySettings = { contrast: false, compact: false, demoColumns: false, previewRedFilter: false, brightness: 100 };',
+                       'displaySettings.demoColumns = true',
+                       "root.setAttribute('data-demo-columns',",
+                       'demoColumns: displaySettings.demoColumns',
+                       "$('demoColumnsToggle').addEventListener('change'",
+                       'window.addEventListener(\'resize\', applyDisplaySettings)'):
+            self.assertIn(needle, self.text)
+        self.assertIn("if (prefs && prefs.demoColumns === true) document.documentElement.setAttribute('data-demo-columns', 'true')",
+                      self.text)
+        self.assertIn("if (prefs && prefs.previewRedFilter === true) document.documentElement.setAttribute('data-preview-red', 'true')",
+                      self.text)
+        self.assertIn("root.setAttribute('data-preview-red', displaySettings.previewRedFilter ? 'true' : 'false')",
+                      self.text)
+
+        # Mount card camera dependency notice sits above the mount controls.
+        mount_start = self.text.index('<section class="card area-mount">')
+        mount_end = self.text.index('</section>', mount_start)
+        mount = self.text[mount_start:mount_end]
+        self.assertLess(mount.index('id="mountCameraNotice"'), mount.index('class="mount-head"'))
+        self.assertIn('id="mountCameraNotice" class="notice warn-text mount-camera-notice" hidden', mount)
+        for needle in ('function syncMountCameraNotice()',
+                       'const show = Boolean(state.connected && !cameraOpened());',
+                       "t('相机未连接，底座控制不可用；请先在 SharpCap 中连接相机')",
+                       '    syncMountCameraNotice();'):
+            self.assertIn(needle, self.text)
+
+        # Catalog results use page-by-page expansion instead of a nested 360px scroller.
+        self.assertNotIn('.results.direct-list { max-height: 360px; overflow-y: auto; padding-right: 4px; }', self.text)
+        self.assertIn('const CATALOG_PAGE_SIZE = 8;', self.text)
+        self.assertIn('const pageSize = CATALOG_PAGE_SIZE;', self.text)
+
+        # Stale mount jog rates are retried once polling sees a ready/allowed mount
+        # and refreshed when SharpCap reports a different mount identity.
+        for needle in ('function currentMountRatesKey()',
+                       'function ensureMountRates(snapshot)',
+                       "if (state.rates.length && state.ratesKey === key) return;",
+                       "if (state.ratesAttemptKey === key && now - state.ratesAttemptAt < 5000) return;",
+                       "if (applyMountStatus(mount, mountMeta)) ensureMountRates(mount);",
+                       "cmdRetryRead('mount.jog.rates', {}, 1).then((result) => {",
+                       "state.ratesKey = (values.rates.available && state.rates.length) ? currentMountRatesKey() : '';"):
+            self.assertIn(needle, self.text)
+
+    def test_bit_depth_output_format_and_zoom_controls_are_explicit(self):
+        for needle in ('id="formatCard"', 'id="colourSpaceSelect"',
+                       'id="colourSpaceApply"', 'id="outputFormatSelect"',
+                       'id="outputFormatApply"', '位深与保存格式',
+                       'id="zoomRange"', 'id="zoomAuto"', 'id="zoomReset"',
+                       'SharpCap 缩放', '自动适应'):
+            self.assertIn(needle, self.text)
+        format_start = self.text.index('id="formatCard"')
+        format_end = self.text.index('</details>', format_start)
+        block = self.text[format_start:format_end]
+        self.assertIn('id="colourSpaceSelect"', block)
+        self.assertIn('id="outputFormatSelect"', block)
+        self.assertIn('function captureFormatInfo(value)', self.text)
+        self.assertIn("return {raw: raw, kind: 'video', format: 'AVI'}", self.text)
+        self.assertIn("return {raw: raw, kind: 'video', format: 'SER'}", self.text)
+        self.assertIn('outputChoices = advertised.filter((value) => Boolean(captureFormatInfo(value).kind))',
+                      self.text)
+
+    def test_real_capture_and_recording_controls_are_explicit_and_guarded(self):
+        for needle in ('id="captureCard"', 'id="captureFormatNote"',
+                       'id="stillStateRead"', 'id="stillCaptureBtn"',
+                       'id="stillCancelBtn"', 'id="stillInfo"',
+                       'id="recordStateRead"', 'id="recordDuration"',
+                       'id="recordStartBtn"', 'id="recordStopBtn"',
+                       'id="recordInfo"', '真实拍摄与录制', '真实单帧',
+                       '视频录制', '最长时长（秒）'):
+            self.assertIn(needle, self.text)
+        card_start = self.text.index('<details class="card area-capture fold-card" id="captureCard">')
+        card_end = self.text.index('</details>', card_start) + len('</details>')
+        card = self.text[card_start:card_end]
+        self.assertNotIn(' open', card[:200])
+        self.assertIn('id="captureSummary"', card)
+        self.assertIn('id="recordDuration"', card)
+        self.assertIn('min="1" max="3600"', card)
+        self.assertIn('原始拍摄', card)
+        self.assertIn('开始录制', card)
+        self.assertIn('停止录制', card)
+        self.assertIn('id="stillDisabledReason"', card)
+        self.assertIn('id="recordDisabledReason"', card)
+        self.assertIn('点“原始拍摄”或“保存画面”时会按需切换到 PNG/FITS，点“开始录制”时会按需切换到 AVI/SER。', card)
+        capture_fn = self.text[self.text.index('async function captureViewedImage()'):
+                               self.text.index('const LIVE_PREVIEW_TARGET_INTERVAL_MS', self.text.index('async function captureViewedImage()'))]
+        self.assertIn("ensureCaptureFormat('still')", capture_fn)
+        self.assertIn('captureJobActive()', capture_fn)
+        self.assertIn("cmd('camera.save_viewed'", capture_fn)
+        self.assertNotIn("captureFormat.kind === 'video'", capture_fn)
+        self.assertIn('function ensureCaptureFormat(kind)', self.text)
+        self.assertIn("cmd('camera.output_format.set', {value: value})", self.text)
+        self.assertIn("hasCaptureFormatKind('still')", self.text)
+        self.assertIn("hasCaptureFormatKind('video')", self.text)
+        self.assertIn("preferredCaptureFormat(kind)", self.text)
+        self.assertIn("['SER', 'AVI']", self.text)
+        self.assertIn("['PNG', 'FITS']", self.text)
+        actions = self.text[self.text.index('async function captureRawStill()'):
+                            self.text.index('async function applyZoom(', self.text.index('async function captureRawStill()'))]
+        for forbidden in ("cmd('mount.", "cmd('camera.set'", "mount.tracking.set",
+                          'mount.goto', 'mount.sync', 'mount.connection.set'):
+            self.assertNotIn(forbidden, actions, forbidden)
+        self.assertIn("cmd('camera.capture.still', {}, 45000)", actions)
+        self.assertIn("cmd('camera.capture.cancel', {capture_id: still.capture_id}, 20000)", actions)
+        self.assertIn("cmd('camera.recording.start', {duration_seconds: seconds}, 45000)", actions)
+        self.assertIn("cmd('camera.recording.stop', {}, 45000)", actions)
+        self.assertIn("const STILL_STATE_KEYS", self.text)
+        self.assertIn("const RECORDING_STATE_KEYS", self.text)
+        self.assertIn('parts.recordingActive || parts.nativeCapturing', self.text)
+        self.assertIn('applyMountStatus(mount, mountMeta)', self.text)
+        self.assertGreaterEqual(self.text.count("camera.capture.status"), 2)
+        self.assertIn('renderCaptureStatus(captureResult.value)', self.text)
+        self.assertIn("state.captureStatus = null", self.text)
+
+    def test_thermal_and_sharpcap_shortcut_controls_are_explicit_and_guarded(self):
+        for needle in ('id="thermalCard"', 'id="thermalSummary"', 'id="thermalTempRead"',
+                       'id="thermalCoolerRead"', 'id="thermalPowerRead"',
+                       'id="thermalTargetInput"', 'id="thermalTargetApply"',
+                       'id="thermalCoolerBtn"', 'id="thermalNote"',
+                       'id="nativeCard"', 'id="nativeSummary"', 'id="nightModeRead"',
+                       'id="nightModeBtn"', 'id="keepAwakeRead"', 'id="keepAwakeBtn"',
+                       'id="nativeLiveViewRead"', 'id="nativeLiveViewBtn"',
+                       'id="nativeNote"', 'id="targetNameRead"', 'id="targetNameInput"',
+                       'id="targetNameApply"', 'id="targetNameUseSelected"',
+                       'id="targetNameNote"', '温度与制冷', 'SharpCap 原生快捷项',
+                       'SharpCap 目标名称', '目标温度', '传感器温度', '制冷器',
+                       '制冷功率', 'SharpCap 夜视模式', '保持电脑唤醒',
+                       'SharpCap 原生实时画面', '恢复实时画面', '使用所选目标'):
+            self.assertIn(needle, self.text)
+        thermal_card = self.text[self.text.index('id="thermalCard"'):
+                                 self.text.index('</details>', self.text.index('id="thermalCard"'))]
+        self.assertIn('开启制冷', thermal_card)
+        self.assertIn('不会强行', self.text)
+        self.assertIn('不支持制冷', self.text)
+        native_card = self.text[self.text.index('id="nativeCard"'):
+                                self.text.index('</details>', self.text.index('id="nativeCard"'))]
+        self.assertIn('nightModeBtn', native_card)
+        self.assertIn('keepAwakeBtn', native_card)
+        self.assertIn('nativeLiveViewBtn', native_card)
+        target_card = self.text[self.text.index('<section class="card area-catalog">'):
+                                self.text.index('</section>', self.text.index('<section class="card area-catalog">'))]
+        self.assertIn('id="targetNameInput"', target_card)
+        self.assertIn('id="targetNameUseSelected"', target_card)
+        start = self.text.index('function syncScopeControls()')
+        end = self.text.index('async function applyZoom(', start)
+        block = self.text[start:end]
+        for needle in ("cmd('scope.target_name.set'", "cmd('scope.night_mode.set'",
+                       "cmd('scope.keep_awake.set'", "cmd('scope.live_view.restore'",
+                       "cmd('camera.thermal.set'", 'target_temperature: value',
+                       'cooler_on: next', 'targetNameProblem', 'scope.live_view.restore',
+                       'cooling_supported', 'target_temperature_controllable',
+                       'cooler_on_controllable', '不会强行开启或关闭制冷。',
+                       '当前相机不支持制冷；只读取温度，不会发送制冷指令。'):
+            self.assertIn(needle, block)
+        for forbidden in ("cmd('mount.", "cmd('camera.set'", "mount.tracking.set",
+                          'mount.goto', 'mount.sync', 'mount.connection.set'):
+            self.assertNotIn(forbidden, block, forbidden)
+        actions = self.text[self.text.index('async function applyTargetName('):
+                            self.text.index('async function applyZoom(', self.text.index('async function applyTargetName('))]
+        for needle in ("cmd('scope.target_name.set'", "cmd('scope.night_mode.set'",
+                       "cmd('scope.keep_awake.set'", "cmd('scope.live_view.restore'",
+                       "cmd('camera.thermal.set'", 'state.thermalBusy',
+                       'state.targetNameBusy', 'state.liveViewBusy'):
+            self.assertIn(needle, actions)
+        for forbidden in ("cmd('mount.", "cmd('camera.set'", 'mount.tracking.set',
+                          'mount.goto', 'mount.sync', 'mount.connection.set'):
+            self.assertNotIn(forbidden, actions, forbidden)
+        self.assertIn('state.scopeStatus = null', self.text)
+        self.assertIn('state.thermalStatus = null', self.text)
+        self.assertIn('renderScope(null)', self.text)
+        self.assertIn('renderThermal(null)', self.text)
+        poll = self.text[self.text.index('function startPolling()'):
+                         self.text.index('async function enterWithCredential(')]
+        self.assertIn("cmdRetryRead('scope.status'", poll)
+        self.assertIn("cmdRetryRead('camera.thermal.status'", poll)
+        self.assertNotIn('preview', poll)
+        self.assertNotIn('session', poll)
+
+    def test_electric_focuser_footer_is_folded_and_capability_gated(self):
+        for needle in ('id="focuserCard"', 'id="focuserSummary"', 'id="focuserNameRead"',
+                       'id="focuserPositionRead"', 'id="focuserTempRead"',
+                       'id="focuserStepInput"', 'id="focuserStepRead"',
+                       'id="focuserMinusBtn"', 'id="focuserPlusBtn"',
+                       'id="focuserTargetInput"', 'id="focuserMoveBtn"',
+                       'id="focuserStopBtn"', 'id="focuserRangeRead"',
+                       'id="focuserNote"', '电动调焦', '调焦器', '当前位置',
+                       '调焦器温度', '步进', '目标位置', '移动', '停止调焦',
+                       '− 步进', '＋ 步进'):
+            self.assertIn(needle, self.text)
+        footer_start = self.text.index('<footer class="focuser-footer">')
+        footer_end = self.text.index('</footer>', footer_start)
+        footer = self.text[footer_start:footer_end + len('</footer>')]
+        card_start = footer.index('id="focuserCard"')
+        self.assertNotIn(' open', footer[footer.rfind('<details', 0, card_start):
+                                       footer.index('>', card_start) + 1])
+        self.assertLess(self.text.index('</main>'), footer_start)
+        self.assertIn('.focuser-footer {', self.text)
+        self.assertIn('.focuser-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }', self.text)
+        self.assertIn('.focuser-grid { grid-template-columns: 1fr; }', self.text)
+        self.assertIn("'focuser', cmdRetryRead('focuser.status', {}, 1)", self.text)
+        self.assertIn('state.focuserStatus = null', self.text)
+        self.assertIn('renderFocuser(null)', self.text)
+        poll = self.text[self.text.index('function startPolling()'):
+                         self.text.index('async function enterWithCredential(')]
+        self.assertIn("cmdRetryRead('focuser.status'", poll)
+        self.assertIn('renderFocuser(focuser.value)', poll)
+        self.assertNotIn('preview', poll)
+        self.assertNotIn('session', poll)
+        sync = self.text[self.text.index('function focuserErrorMessage('):
+                         self.text.index('async function applyTargetName(')]
+        for needle in ('status.can_move', 'status.can_stop', 'status.connected === true',
+                       'status.move_unconfirmed', 'status.move_reason',
+                       '本页不提供选择、连接或断开）。', '本页不提供连接或断开）。',
+                       '当前调焦器不支持绝对位置移动。',
+                       '当前驱动未提供停止接口；移动中无法从本页停止。',
+                       '拍摄、录制、解析、标注或底座移动期间会被拒绝'):
+            self.assertIn(needle, sync)
+        actions = self.text[self.text.index('async function moveFocuserTo('):
+                            self.text.index('async function captureRawStill(', self.text.index('async function moveFocuserTo('))]
+        for needle in ("cmd('focuser.move', {position: targetPosition}, 45000)",
+                       "cmd('focuser.stop', {}, 20000)", 'state.focuserBusy',
+                       'state.focuserStopBusy', 'captureJobActive()', 'state.solveJob',
+                       'mountMotionActive()', 'Number.isInteger(targetPosition)',
+                       'result.confirmed === true', '等待读回确认'):
+            self.assertIn(needle, actions)
+        for forbidden in ("cmd('mount.", "cmd('camera.", 'mount.tracking.set',
+                          'mount.goto', 'mount.sync', 'mount.jog.start', 'mount.connection.set'):
+            self.assertNotIn(forbidden, actions, forbidden)
 
     def test_sliders_and_presets_present(self):
         for needle in ('id="exposureRange"', 'id="gainRange"', 'id="blackRange"',
@@ -288,8 +664,10 @@ class ControlPageContractTests(unittest.TestCase):
                        'aria-label="减少曝光"', 'aria-label="增加曝光"',
                        'aria-label="减少增益"', 'aria-label="增加增益"'):
             self.assertIn(needle, self.text)
-        header = self.text[self.text.index('<section class="card area-camera">'):
-                           self.text.index('<details class="card area-binning')]
+        controls_start = self.text.index(
+            '<section class="card area-camera-controls" id="cameraControlsCard">')
+        controls_end = self.text.index('</section>', controls_start) + len('</section>')
+        header = self.text[controls_start:controls_end]
         self.assertIn('id="exposureRead"', header)
         self.assertIn('id="exposureInput"', header)
         self.assertIn('<span class="unit">ms</span>', header)
@@ -313,33 +691,107 @@ class ControlPageContractTests(unittest.TestCase):
             self.assertIn("params: {Exposure: paramState(), Gain: paramState()}", self.text)
         self.assertIn('100 : current >= 100 ? 10', self.text)
         self.assertIn('Math.max(delta, res)', self.text)
-        for preset in ('10, 50, 100, 250, 500, 1000, 2000, 5000',
+        for preset in ('10, 50, 100, 250, 500, 1000, 2000, 5000, 10000',
                        '0, 50, 100, 200, 300, 400, 600'):
             self.assertIn(preset, self.text)
         self.assertIn('preset-extra', self.text)
         self.assertIn('更多', self.text)
 
-    def test_touch_layout_breakpoints_and_card_order(self):
-        self.assertIn('grid-template-columns: minmax(0, 46fr) minmax(0, 54fr)', self.text)
-        self.assertIn('.column { display: contents; }', self.text)
-        for area in ('area-preview', 'area-mount', 'area-camera', 'area-catalog',
-                     'area-features', 'area-display', 'area-binning', 'area-diag'):
-            self.assertIn('.' + area + ' {', self.text)
-        self.assertIn('<details class="card area-binning fold-card">', self.text)
-        camera = self.text.index('class="card area-camera"')
-        features = self.text.index('class="card area-features"')
-        binning = self.text.index('class="card area-binning fold-card"')
-        feature_column = self.text.index('<div class="column col-feature">')
-        self.assertLess(camera, features)
-        self.assertLess(features, binning)
-        self.assertLess(features, feature_column)
-        self.assertIn('.area-features { order: 4; grid-column: 1 / -1; }', self.text)
-        self.assertIn('.area-catalog { order: 5; grid-column: 1 / -1; }', self.text)
-        self.assertIn('.area-features { order: 4; }', self.text)
-        self.assertIn('.area-catalog { order: 5; }', self.text)
+    def test_live_stacking_controls_active_session_only(self):
+        start = self.text.index('<details class="card area-livestack fold-card" id="liveStackCard">')
+        end = self.text.index('</details>', start) + len('</details>')
+        card = self.text[start:end]
+        self.assertNotIn(' open', card[:200])
+        for needle in ('id="liveStackSummary"', 'id="liveStackStateRead"',
+                       'id="liveStackFramesRead"', 'id="liveStackTotalRead"',
+                       'id="liveStackDriftRead"', 'id="liveStackPauseBtn"',
+                       'id="liveStackResumeBtn"', 'id="liveStackAutoStretchBtn"',
+                       'id="liveStackAutoBalanceBtn"', 'id="liveStackSaveStackBtn"',
+                       'id="liveStackSaveViewedBtn"', 'id="liveStackSaveRead"',
+                       'id="liveStackResetBtn"', 'id="liveStackNote"'):
+            self.assertIn(needle, card)
+        for forbidden in ('开始叠加', '停止叠加', 'liveStackStart', 'liveStackStop'):
+            self.assertNotIn(forbidden, card)
+        for forbidden in ('startLiveStack', 'stopLiveStack',
+                          'livestack.start', 'livestack.stop'):
+            self.assertNotIn(forbidden, self.text)
+        # In the single-column flow the card sits after preview and before capture/features.
+        self.assertLess(self.text.index('class="card area-preview'), start)
+        self.assertLess(start, self.text.index('<details class="card area-capture fold-card" id="captureCard">'))
+        self.assertLess(start, self.text.index('<details class="card area-features fold-card" id="sharpcapCard">'))
+        self.assertLess(start, self.text.index('<details class="card area-binning fold-card">'))
+        # The page polls status, dispatches explicit actions and saves 16-bit stack by default.
+        self.assertIn("cmdRetryRead('livestack.status', {}, 1)", self.text)
+        self.assertIn("cmd('livestack.action', {action: action}, 45000)", self.text)
+        self.assertIn("cmd('livestack.save', params, 45000)", self.text)
+        self.assertIn("{mode: 'stack', bit_depth: 16}", self.text)
+        self.assertIn("{mode: 'viewed'}", self.text)
+        self.assertNotIn('filename', card)
+        self.assertIn("await uiConfirm(t('重置实时叠加？", self.text)
+        self.assertNotIn('window.confirm(', self.text)
+        self.assertIn("不会启动或停止叠加", self.text)
+
+    def test_single_column_layout_and_card_order(self):
+        self.assertNotIn('<div class="column', self.text)
+        self.assertNotIn('.column { display: contents; }', self.text)
+        self.assertNotIn('@media (max-width: 999px)', self.text)
+        self.assertNotIn('grid-template-columns: minmax(0, 46fr) minmax(0, 54fr)', self.text)
+        self.assertNotIn('.area-preview { order:', self.text)
+        self.assertIn('--content-width: 760px;', self.text)
+        self.assertIn('grid-template-columns: minmax(0, 1fr);', self.text)
+        self.assertIn('max-width: var(--content-width);', self.text)
+        self.assertIn('.top-inner {', self.text)
+        self.assertIn('max-width: var(--content-width);', self.text)
+        markers = (
+            '<section class="card area-camera" id="cameraCard">',
+            '<section class="card area-mount">',
+            '<section class="card area-camera-controls" id="cameraControlsCard">',
+            '<section class="card area-catalog">',
+            '<details class="card area-preview fold-card" id="livePreviewCard">',
+            '<details class="card area-livestack fold-card" id="liveStackCard">',
+            '<details class="card area-capture fold-card" id="captureCard">',
+            '<details class="card area-features fold-card" id="sharpcapCard">',
+            '<details class="card area-display fold-card">',
+            '<details class="card area-binning fold-card">',
+            '<details class="card area-format fold-card" id="formatCard">',
+            '<details class="card area-thermal fold-card" id="thermalCard">',
+            '<details class="card area-native fold-card" id="nativeCard">',
+            '<details class="card diag area-diag">',
+        )
+        positions = [self.text.index(marker) for marker in markers]
+        self.assertEqual(positions, sorted(positions))
+        main_start = self.text.index('<main class="layout">')
+        main_end = self.text.index('</main>', main_start)
+        self.assertLess(main_start, positions[0])
+        self.assertLess(positions[-1], main_end)
+
+        camera_start = positions[0]
+        mount_start = positions[1]
+        controls_start = positions[2]
+        catalog_start = positions[3]
+        camera_card = self.text[camera_start:mount_start]
+        for needle in ('id="cameraName"', 'id="cameraState"', 'id="cameraPicker"',
+                       'id="cameraListRead"', 'id="captureInfo"'):
+            self.assertIn(needle, camera_card)
+        for needle in ('id="exposureRange"', 'id="gainRange"', 'id="cameraNote"'):
+            self.assertNotIn(needle, camera_card)
+        controls_card = self.text[controls_start:catalog_start]
+        self.assertIn('曝光与增益', controls_card)
+        for needle in ('id="exposureRead"', 'id="exposureInput"', 'id="exposureRange"',
+                       'id="exposureMinus"', 'id="exposurePlus"', 'id="exposurePresets"',
+                       'id="gainRead"', 'id="gainInput"', 'id="gainRange"',
+                       'id="gainMinus"', 'id="gainPlus"', 'id="gainPresets"',
+                       'id="cameraNote"'):
+            self.assertIn(needle, controls_card)
+        for needle in ('id="cameraName"', 'id="cameraPicker"', 'id="cameraList"'):
+            self.assertNotIn(needle, controls_card)
+
         self.assertIn('@media (max-width: 599px)', self.text)
-        self.assertIn('.layout { display: flex; flex-direction: column;', self.text)
-        self.assertIn('.stretch-grid { grid-template-columns: 1fr; }', self.text)
+        mobile_start = self.text.index('@media (max-width: 599px)')
+        mobile_end = self.text.index('@media (max-width: 359px)', mobile_start)
+        mobile = self.text[mobile_start:mobile_end]
+        self.assertIn('.layout { padding: 4px 8px 8px; gap: 6px; }', mobile)
+        self.assertIn('.stretch-grid { grid-template-columns: 1fr; }', mobile)
         for needle in ('min-height: 48px', 'min-height: 64px', 'font-size: 16px',
                        'touch-action: pan-y', 'touch-action: none',
                        'width: 32px; height: 32px'):
@@ -394,8 +846,10 @@ class ControlPageContractTests(unittest.TestCase):
     def test_overscroll_and_theme_color_metadata(self):
         self.assertIn('<meta name="theme-color" content="#070b12">', self.text)
         self.assertIn('html, body { min-height: 100%; overscroll-behavior: contain; }', self.text)
-        self.assertIn("const THEME_COLORS = { dark: '#070b12', light: '#eef4fa', red: '#030000' };",
+        self.assertIn("const THEME_COLORS = { dark: '#070b12', light: '#eef4fa', red: '#030000', 'deep-red': '#080000' };",
                       self.text)
+        self.assertIn('[data-theme="deep-red"]', self.text)
+        self.assertIn('data-theme-choice="deep-red"', self.text)
         self.assertIn("document.querySelector('meta[name=\"theme-color\"]')", self.text)
         self.assertIn("meta.setAttribute('content', THEME_COLORS[normalizeTheme(theme)]);",
                       self.text)
@@ -406,6 +860,7 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn('syncThemeColor(next);', theme_fn)
         bootstrap = self.text[self.text.index('<script>'):
                                self.text.index("var storedBrightness")]
+        self.assertIn("theme === 'deep-red' ? '#080000'", bootstrap)
         self.assertIn("theme === 'red' ? '#030000'", bootstrap)
         self.assertIn("theme === 'light' ? '#eef4fa' : '#070b12'", bootstrap)
 
@@ -554,7 +1009,8 @@ class ControlPageContractTests(unittest.TestCase):
     def test_sync_confirms_but_goto_requires_tracking_without_dialog(self):
         start = self.text.index("cmd('mount.sync'")
         before = self.text[max(0, start - 1200):start]
-        self.assertIn('window.confirm', before)
+        self.assertIn('await uiConfirm(', before)
+        self.assertNotIn('window.confirm(', self.text)
         start = self.text.index('async function gotoSelectedTarget()')
         end = self.text.index('function pollGoto(', start)
         block = self.text[start:end]
@@ -570,8 +1026,8 @@ class ControlPageContractTests(unittest.TestCase):
         start = self.text.index('async function toggleTracking()')
         end = self.text.index('async function stopJog()', start)
         block = self.text[start:end]
-        self.assertIn('window.confirm', block)
-        self.assertLess(block.index('window.confirm'),
+        self.assertIn('await uiConfirm(', block)
+        self.assertLess(block.index('await uiConfirm('),
                         block.index("cmd('mount.tracking.set'"))
         self.assertIn('m.can_set_tracking', block)
         self.assertIn('m.slewing', block)
@@ -766,6 +1222,21 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn('正在通过二维码配对…', self.text)
 
 
+    def test_local_auto_login_reads_fragment_once_and_uses_temporary_session(self):
+        self.assertIn("'/api/local/redeem'", self.text)
+        self.assertIn(r"/^#local=([A-Za-z0-9_-]{16,128})$/", self.text)
+        start = self.text.index('async function redeemLocalLogin(')
+        end = self.text.index('async function captureViewedImage()', start)
+        block = self.text[start:end]
+        self.assertIn("login_token: localToken", block)
+        self.assertIn("data.session_token", block)
+        self.assertNotIn('localStorage', block)
+        self.assertNotIn('sessionStorage', block)
+        self.assertLess(self.text.index('history.replaceState'),
+                        self.text.index('redeemLocalLogin(localMatch[1])'))
+        self.assertIn('本机自动登录已失效，请输入启动器上显示的 6 位连接码。', self.text)
+        self.assertIn('正在本机自动登录…', self.text)
+
     def test_rate_labels_are_compact_and_toolbar_keeps_select_wide(self):
         start = self.text.index('  function rateOptionLabel(rate)')
         end = self.text.index('  function toast(', start)
@@ -778,9 +1249,7 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn("select.title = selectedRate && selectedRate.label ? selectedRate.label : ''", self.text)
         self.assertIn("$('rateSelect').addEventListener('change'", self.text)
         self.assertIn('grid-template-columns: minmax(112px, 0.85fr) minmax(0, 1.5fr)', self.text)
-        start = self.text.index('@media (max-width: 999px)')
-        end = self.text.index('@media (max-width: 599px)', start)
-        self.assertIn('.mount-toolbar { grid-template-columns: 1fr; }', self.text[start:end])
+        self.assertNotIn('@media (max-width: 999px)', self.text)
         start = self.text.index('@media (max-width: 599px)')
         end = self.text.index('@media (max-width: 359px)', start)
         mobile = self.text[start:end]
@@ -922,6 +1391,164 @@ class ControlPageContractTests(unittest.TestCase):
         self.assertIn('cameraRequestMeta()', apply)
         self.assertIn('serverSnapshot: true', apply)
         self.assertNotIn("'preview.", self.text)
+
+    def test_batch4_save_labels_night_mode_confirm_stop_and_reasons(self):
+        # Save semantics: header saves the display-stretched view; raw capture is separate.
+        header_start = self.text.index('<header class="top">')
+        header_end = self.text.index('</header>', header_start)
+        header = self.text[header_start:header_end]
+        self.assertIn('id="captureText1">保存画面<', header)
+        self.assertIn('id="captureText2" class="sr-only">含显示拉伸<', header)
+        self.assertIn('aria-label="保存当前显示画面（含显示拉伸）"', header)
+        self.assertIn('>原始拍摄<', self.text)
+        self.assertIn('>停底座<', header)
+        self.assertIn('id="activeFocuserTask"', header)
+        self.assertIn('id="activeFocuserStop"', header)
+        self.assertIn("$('activeFocuserStop').addEventListener('click', stopFocuser)", self.text)
+        self.assertIn("state.focuserStopUnconfirmed = true", self.text)
+        self.assertIn("停止调焦未确认；请检查调焦器状态后重新确认停止。", self.text)
+        for stop_id in ('#headerStop', '#recordStopBtn', '#focuserStopBtn',
+                        '#activeRecordStop', '#activeFocuserStop', '#activeStillCancel',
+                        '#activePreviewStop', '#livePreviewStop', '#stillCancelBtn'):
+            self.assertIn(stop_id, self.text)
+        self.assertIn('min-height: 56px;', self.text)
+
+        # Deep-red night preset and display-only live preview filter.
+        self.assertIn(':root[data-theme="deep-red"]', self.text)
+        self.assertIn('data-theme-choice="deep-red"', self.text)
+        self.assertIn('id="previewRedFilterToggle"', self.text)
+        self.assertIn(':root[data-preview-red="true"] .live-preview-stage img', self.text)
+        self.assertIn("previewRedFilter: false", self.text)
+        self.assertIn("root.setAttribute('data-preview-red'", self.text)
+        self.assertIn("displaySettings.previewRedFilter = Boolean(previewRed.checked)", self.text)
+
+        # Themed in-page confirmation replaces native confirm for destructive/motion actions.
+        dialog_start = self.text.index('<div id="confirmDialog" class="confirm-dialog" hidden>')
+        dialog_end = self.text.index('</div>', self.text.index('confirm-actions', dialog_start))
+        dialog = self.text[dialog_start:dialog_end + len('</div>')]
+        for needle in ('id="confirmTitle"', 'id="confirmMessage"',
+                       'id="confirmCancelBtn"', 'id="confirmOkBtn"', 'role="dialog"',
+                       'aria-modal="true"'):
+            self.assertIn(needle, dialog)
+        self.assertIn('function uiConfirm(message)', self.text)
+        self.assertIn("if (confirmResolver) closeConfirm(false)", self.text)
+        self.assertIn("if (event.key === 'Escape' && confirmResolver)", self.text)
+        self.assertNotIn('window.confirm(', self.text)
+        self.assertGreaterEqual(self.text.count('await uiConfirm('), 3)
+
+        # Four-state stop notice, status glyphs and visible disabled reasons.
+        self.assertIn('stop.phase === \'ready\'', self.text)
+        self.assertIn("t('已确认停止')", self.text)
+        self.assertIn('state.stopState.readyTimer = setTimeout(', self.text)
+        self.assertIn('content: attr(data-symbol);', self.text)
+        self.assertIn("if (kind === 'ok') return '✓';", self.text)
+        self.assertIn("if (kind === 'moving') return '●';", self.text)
+        self.assertIn("if (kind === 'pending' || kind === 'warn') return '◷';", self.text)
+        self.assertIn("if (kind === 'alert') return '⚠';", self.text)
+        self.assertIn("if (kind === 'bad') return '×';", self.text)
+        self.assertIn('el.setAttribute(\'data-symbol\', pillSymbol(kind))', self.text)
+        self.assertIn('id="stillDisabledReason"', self.text)
+        self.assertIn('id="recordDisabledReason"', self.text)
+        self.assertIn('id="gotoDisabledReason"', self.text)
+        self.assertIn("stillReasonEl.textContent = stillReason", self.text)
+        self.assertIn("recordReasonEl.textContent = recordReason", self.text)
+        self.assertIn("gotoReasonEl.textContent = gotoReason", self.text)
+        self.assertIn("start_unconfirmed: '启动未确认'", self.text)
+        self.assertIn("recording.state === 'start_unconfirmed'", self.text)
+
+    def test_batch6_header_wraps_cleanly_on_narrow_screens_and_deep_red_disabled_actions(self):
+        # The 3-column desktop header (capture + status pills + actions) cannot fit
+        # below the 760px single-column content width; it must wrap into clean rows
+        # instead of letting the narrow middle column spill pills over its neighbors.
+        self.assertIn('@media (max-width: 759px) {', self.text)
+        block_start = self.text.index('@media (max-width: 759px) {')
+        block_end = self.text.index('@media (max-width: 599px) {', block_start)
+        block = self.text[block_start:block_end]
+        for needle in ('.top-inner { display: flex; flex-wrap: wrap;',
+                       '#captureBtn { order: 1; }',
+                       '.top-right { order: 2; margin-left: auto;',
+                       '.top-status { order: 3; flex: 1 1 100%; justify-content: center; }',
+                       '.quick-nav, .toast, .stop-notice, .active-tasks { order: 4; flex: 1 1 100%; }'):
+            self.assertIn(needle, block)
+        # Deep-red night mode keeps disabled primary actions legible on their
+        # colored backgrounds instead of painting dark --disabled text over them.
+        self.assertIn(':root[data-theme="deep-red"] .capture-btn:disabled { color: var(--capture-fg); }',
+                      self.text)
+        self.assertIn(':root[data-theme="deep-red"] .stop-btn:disabled { color: var(--stop-fg); }',
+                      self.text)
+
+    def test_batch5_quick_nav_preview_focus_task_compression_and_presets(self):
+        header_start = self.text.index('<header class="top">')
+        header_end = self.text.index('</header>', header_start)
+        header = self.text[header_start:header_end]
+        for needle in ('id="quickNavToggle"', 'aria-controls="quickNav"',
+                       'id="quickNav" class="quick-nav" aria-label="快捷跳转" hidden',
+                       'data-quick-target="cameraCard"',
+                       'data-quick-target=".area-mount"',
+                       'data-quick-target="cameraControlsCard"',
+                       'data-quick-target=".area-catalog"',
+                       'data-quick-target="livePreviewCard"',
+                       'data-quick-target="focuserCard"'):
+            self.assertIn(needle, header)
+        self.assertIn('function setQuickNavOpen(open)', self.text)
+        jump = self.text[self.text.index('function jumpToQuickTarget(id)'):
+                         self.text.index('  function renderStopNotice()', self.text.index('function jumpToQuickTarget(id)'))]
+        self.assertIn("target.scrollIntoView({block: 'start'})", jump)
+        self.assertIn('setQuickNavOpen(false)', jump)
+        self.assertNotIn('cmd(', jump)
+        self.assertNotIn('fetch(', jump)
+        self.assertIn("$('quickNavToggle').addEventListener('click'", self.text)
+        self.assertIn("event.key === 'Escape' && $('quickNav') && !$('quickNav').hidden", self.text)
+
+        preview_start = self.text.index('<details class="card area-preview fold-card" id="livePreviewCard">')
+        preview_end = self.text.index('</details>', preview_start)
+        preview = self.text[preview_start:preview_end]
+        for needle in ('id="previewFocus" class="preview-focus"', 'id="previewFocusSummary"',
+                       'id="previewFocusName"', 'id="previewFocusState"',
+                       'data-focus-delta="-100"', 'data-focus-delta="-10"',
+                       'data-focus-delta="10"', 'data-focus-delta="100"',
+                       'id="previewFocusStop"', 'id="previewFocusNote"'):
+            self.assertIn(needle, preview)
+        self.assertNotIn(' open', preview[:220])
+        self.assertIn('function syncPreviewFocusControls()', self.text)
+        self.assertIn('function previewFocusStep(delta)', self.text)
+        self.assertIn('focuserSlowWarning: false', self.text)
+        self.assertIn('const slowTimer = setTimeout(() => {', self.text)
+        self.assertIn('调焦移动仍在等待 SharpCap 响应；若驱动 Move 阻塞，停止命令需等待 SharpCap 恢复。', self.text)
+        self.assertIn('syncPreviewFocusControls();', self.text)
+        self.assertIn("button.addEventListener('click', () => previewFocusStep(Number(button.dataset.focusDelta)))",
+                      self.text)
+        self.assertIn("$('previewFocusStop').addEventListener('click', stopFocuser)", self.text)
+        step_fn = self.text[self.text.index('function previewFocusStep(delta)'):
+                            self.text.index('function liveStackDriftText(', self.text.index('function previewFocusStep(delta)'))]
+        self.assertIn("status.connected !== true", step_fn)
+        self.assertIn("status.is_moving === true || status.move_pending === true", step_fn)
+        self.assertIn("finite(status.position)", step_fn)
+        self.assertIn('moveFocuserTo(target)', step_fn)
+        for forbidden in ('focuser.connect', 'focuser.disconnect', 'focuser.select'):
+            self.assertNotIn(forbidden, step_fn)
+
+        for needle in ('id="activeSecondarySummary"', 'id="activeSecondaryText"',
+                       'id="activeTasksToggle"', 'class="active-task secondary" id="activeStackTask"',
+                       'class="active-task secondary" id="activePreviewTask"',
+                       '.active-tasks.compressed .active-task.secondary { display: none; }',
+                       'function activeSecondarySummaryText(',
+                       'container.classList.toggle(\'compressed\', !state.activeTasksExpanded)',
+                       "toggle.textContent = state.activeTasksExpanded ? t('收起') : t('展开')",
+                       "$('activeTasksToggle').addEventListener('click'",
+                       "state.activeTasksExpanded = !state.activeTasksExpanded"):
+            self.assertIn(needle, self.text)
+        self.assertIn('stopNotice', header)
+        self.assertLess(header.index('id="stopNotice"'), header.index('id="activeTasks"'))
+
+        sync = self.text[self.text.index('function syncParamUi(name) {'):
+                         self.text.index('function renderParamControl(name, control, opened)')]
+        self.assertIn('button.hidden = !inRange;', sync)
+        self.assertIn('els.presets.hidden = !usable || visiblePresetCount === 0;', sync)
+        self.assertIn('moreBtn.hidden = extraPresetCount === 0;', sync)
+        self.assertIn('10, 50, 100, 250, 500, 1000, 2000, 5000, 10000', self.text)
+        self.assertIn('min-height: 56px;', self.text)
+        self.assertIn('#previewFocusStop,', self.text)
 
 
 if __name__ == '__main__':

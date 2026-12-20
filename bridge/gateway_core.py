@@ -23,13 +23,27 @@ from bridge.catalog import KINDS as STATIC_CATALOG_KINDS
 from bridge.catalog import query as catalog_query
 from bridge.mount import GOTO_MIN_ALTITUDE_DEG, MAX_VISIBILITY_TARGETS
 
+
+class GatewayHTTPServer(ThreadingHTTPServer):
+    # The browser opens several parallel command requests for one snapshot
+    # refresh (camera, mount, display, capture status...).  The stdlib
+    # ThreadingHTTPServer default listen backlog of 5 can drop connections
+    # from one browser origin when the burst reaches its connection limit.
+    request_queue_size = 64
+    daemon_threads = True
+
 # Camera control writes can be slow on proxied cameras: a binning change may
 # restart the driver preview, and restoring the full capture area can take
 # another driver round-trip.  Measured on the linked Sky Simulator: 17 s for
 # Binning 2 and 29.5 s for Binning 1 (including the capture-area reset), so the
 # old 20 s ceiling cut off a successful switch.
-CONTROL_COMMANDS = {'camera.set', 'camera.format.set', 'display.set', 'display.stretch',
-                    'camera.mode.start', 'camera.mode.confirm', 'mount.jog.start'}
+CONTROL_COMMANDS = {'camera.set', 'camera.format.set', 'camera.output_format.set',
+                    'camera.capture.still', 'camera.capture.cancel',
+                    'camera.recording.start', 'camera.recording.stop',
+                    'camera.select', 'camera.thermal.set', 'display.set', 'display.stretch',
+                    'focuser.move', 'livestack.action', 'livestack.save',
+                    'camera.mode.start', 'camera.mode.confirm',
+                    'mount.jog.start', 'scope.live_view.restore'}
 CONTROL_TIMEOUT = 45.0
 COMMAND_TIMEOUT = 20.0
 
@@ -195,7 +209,8 @@ class GatewayEventLog:
 def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
                 build='unknown', features=(), edition=None, capabilities=None,
                 allowed_commands=None, exchange_fn=None, extension=None,
-                default_directory=None, allow_lan=False, pairing_manager=None):
+                default_directory=None, allow_lan=False, pairing_manager=None,
+                local_login_manager=None):
     if events is None:
         directory = artifact_directory or default_directory or (
             Path(__file__).resolve().parents[1] / 'artifacts')
@@ -274,6 +289,9 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
             if (lan_enabled and pairing_manager is not None and
                     pairing_manager.session_valid(candidate)):
                 return True
+            if (local_login_manager is not None and self.client_is_loopback() and
+                    local_login_manager.session_valid(candidate)):
+                return True
             return (self.client_allows_short_code() and self.short_code_origin_ok()
                     and token_matches(candidate, token))
 
@@ -325,6 +343,53 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
             return self.reply(200, {'ok': True, 'state': status.get('state'),
                                     'flow_id': status.get('flow_id'),
                                     'expires_in': status.get('expires_in')})
+
+        def handle_local_login_create(self):
+            if local_login_manager is None:
+                return self.reply(403, {'ok': False, 'code': 'local_login_disabled',
+                                        'error': 'Local automatic login is not available'})
+            if not self.client_is_loopback():
+                return self.reply(403, {'ok': False, 'code': 'loopback_required',
+                                        'error': 'Local login codes can only be created locally'})
+            if not self.same_origin_ok():
+                return self.reply(403, {'ok': False, 'code': 'cross_origin',
+                                        'error': 'Cross-origin local login creation refused'})
+            if not self.full_token_authorized():
+                return self.reply(401, {'ok': False, 'error': 'Unauthorized'})
+            issued = local_login_manager.issue()
+            events.log('local_login_code_issued', expires_in=issued['expires_in'])
+            return self.reply(200, {'ok': True, 'login_token': issued['pairing_token'],
+                                    'expires_in': issued['expires_in']})
+
+        def handle_local_login_redeem(self):
+            if local_login_manager is None:
+                return self.reply(403, {'ok': False, 'code': 'local_login_disabled',
+                                        'error': 'Local automatic login is not available'})
+            if not self.client_is_loopback():
+                return self.reply(403, {'ok': False, 'code': 'loopback_required',
+                                        'error': 'Local login is loopback-only'})
+            if not self.same_origin_ok():
+                return self.reply(403, {'ok': False, 'code': 'cross_origin',
+                                        'error': 'Cross-origin local login refused'})
+            try:
+                length = int(self.headers.get('Content-Length', '0'))
+                if not 0 < length <= 4096:
+                    return self.reply(413, {'ok': False, 'error': 'Invalid request size'})
+                request = json.loads(self.rfile.read(length).decode('utf-8'))
+                if not isinstance(request, dict):
+                    raise ValueError('Request must be an object')
+            except (ValueError, UnicodeError):
+                return self.reply(400, {'ok': False, 'error': 'Invalid JSON'})
+            redeemed = local_login_manager.redeem(request.get('login_token'))
+            if redeemed is None:
+                events.log('local_login_failed')
+                return self.reply(401, {'ok': False, 'error': {
+                    'code': 'local_login_invalid',
+                    'message': 'Local login code is invalid or expired'}})
+            events.log('local_login_redeemed', expires_in=redeemed['expires_in'])
+            return self.reply(200, {'ok': True,
+                                    'session_token': redeemed['session_token'],
+                                    'expires_in': redeemed['expires_in']})
 
         def handle_pair_redeem(self):
             if not lan_enabled or pairing_manager is None:
@@ -426,6 +491,10 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, *,
 
         def do_POST(self):
             self.connection.settimeout(15)
+            if self.path == '/api/local/create':
+                return self.handle_local_login_create()
+            if self.path == '/api/local/redeem':
+                return self.handle_local_login_redeem()
             if self.path == '/api/pair/create':
                 return self.handle_pair_create()
             if self.path == '/api/pair/redeem':

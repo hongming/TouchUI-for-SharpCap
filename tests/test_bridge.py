@@ -353,11 +353,16 @@ class BridgeTests(unittest.TestCase):
 
 class CommandTimeoutTests(unittest.TestCase):
     def test_control_writes_get_the_longer_camera_budget(self):
-        for command in ('camera.set', 'camera.format.set', 'display.set', 'display.stretch'):
+        for command in ('camera.set', 'camera.format.set', 'camera.output_format.set',
+                        'camera.capture.still', 'camera.capture.cancel',
+                        'camera.recording.start', 'camera.recording.stop',
+                        'camera.select', 'display.set', 'display.stretch'):
             self.assertEqual(command_timeout(command), 45.0, command)
+        self.assertEqual(command_timeout('mount.connection.set'), 20.0)
 
     def test_other_commands_and_invalid_names_keep_the_short_budget(self):
-        for command in ('camera.get', 'preview.snapshot', None, ['solve.start']):
+        for command in ('camera.get', 'preview.snapshot', 'mount.connection.set',
+                        None, ['solve.start']):
             self.assertEqual(command_timeout(command), 20.0, command)
 
 

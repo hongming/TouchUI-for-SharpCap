@@ -52,6 +52,10 @@ class FakeAdapter(object):
         self.solves = FakeSolves()
         self._device_state = {'open': True, 'camera': 'Test Camera', 'generation': 1}
         self.camera_obj = FakeCamera()
+        self.capture_busy_flag = False
+
+    def capture_busy(self):
+        return self.capture_busy_flag
 
     def camera(self):
         if self.camera_obj is None:
@@ -187,6 +191,12 @@ class ControllerTests(unittest.TestCase):
         with self.assertRaises(BridgeError) as caught:
             self.controller.start({})
         self.assertEqual(caught.exception.code, 'busy')
+        self.adapter.camera_obj.Capturing = False
+        self.adapter.capture_busy_flag = True
+        with self.assertRaises(BridgeError) as caught:
+            self.controller.start({})
+        self.assertEqual(caught.exception.code, 'busy')
+        self.adapter.capture_busy_flag = False
 
     def test_join_is_camera_and_generation_scoped(self):
         first = self.controller.start({})

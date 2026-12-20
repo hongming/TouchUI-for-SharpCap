@@ -26,11 +26,18 @@ English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 *2026-12-17 · Under the stars with SharpCap plate solving on Surface Go 3 and night mode in iPhone Safari · ZWO ASI585MC · iOptron HAE 29C EC (AA)*
 
+## What's new in 0.1.0-preview-20261220
+
+- **Real capture & recording:** take raw PNG/FITS stills and bounded AVI/SER recordings, with a clear split between **Save view** and **Raw capture**, automatic format switching and stop confirmation bound to the selected camera.
+- **More controls, safely gated:** electric focuser and Quick focus (±10/±100), camera temperature and cooling, Live Stacking pause/resume/reset/save for a stack already running in SharpCap, plus SharpCap target-name, native night-mode, keep-awake and live-view shortcuts.
+- **Touch-first console refinements:** single-column layout by default (optional wide-screen demo), folded cards with live summaries, a priority active-task bar, header **Jump** navigation, deep-red night mode, a display-only preview red filter, in-page confirmations, visible disabled reasons and a cleaner narrow-screen header.
+- **Reliability and safety:** capture, GoTo, Jog and focuser admission are serialized and checked, pending GoTos are invalidated on Stop, and camera/focuser stop and arrival require matching identity and readback. SharpCap still owns the devices; TouchUI never changes Tracking automatically.
+
 ## At the telescope
 
-- **Frame the shot.** Browse offline Messier, NGC, IC and bright star catalogs. Use GoTo on a connected ASCOM or Alpaca mount, then hold an arrow to fine-tune and release to stop.
-- **Adjust the view.** Drag the exposure and gain sliders. Switch to red night mode and dim the screen.
-- **Capture the moment.** Check framing with the optional low-rate preview. SharpCap saves the image on your PC.
+- **Frame the shot.** Browse offline Messier, NGC, IC and bright star catalogs. Expand **SharpCap target name** in the target card to write a chosen name into SharpCap, use GoTo on the connected ASCOM or Alpaca mount selected in SharpCap (select and connect the mount in SharpCap; TouchUI does not list, switch, connect or disconnect mounts), then hold an arrow to fine-tune and release to stop.
+- **Adjust the view.** Drag the exposure and gain sliders, switch between cameras detected by SharpCap, choose a supported bit depth and PNG, FITS, AVI or SER output, and zoom SharpCap's view. On cameras that expose temperature and cooling controls, read the sensor temperature and explicitly set the target temperature or cooler switch; uncooled cameras stay read-only and never receive cooling commands. Expand the folded SharpCap shortcuts card to toggle SharpCap's own night mode and keep-awake setting or restore native live view. After starting Live Stacking in SharpCap, expand the folded **Live stacking** card to watch stacked/total frames and alignment drift, pause/resume, reset with confirmation, request auto stretch or auto white balance, and save the 16-bit stack or displayed view; TouchUI only controls an active SharpCap stack and never starts or stops stacking. Switch to red or deep-red night mode and dim the screen, optionally apply a display-only red filter to the live preview, or explicitly opt into the wide-screen multi-column demo in Night settings. Use the header **Jump** menu to move around the long page without sending device commands. For visual focusing, a folded **Quick focus** area inside the live-preview card and the folded **Electric focuser** footer control SharpCap's selected ASCOM focuser with explicit absolute moves, step buttons and stop readback; focusers without proven absolute movement stay read-only.
+- **Capture the moment.** Check framing with the optional low-rate preview. The header **Save view** button saves the stretched view you see on screen; if SharpCap is set to a video format, the page switches to PNG/FITS automatically. For real raw PNG/FITS still frames (**Raw capture**) or bounded AVI/SER video recording, expand the folded **Real capture & recording** card; SharpCap writes the files on your PC. While a still, recording, preview or live stack is running, the top bar shows a priority active-task bar: recording, capture and focuser motion stay expanded, while stack and preview merge into one expandable summary line.
 
 <p align="center">
   <img src="assets/readme/control-desktop.png" width="68%" alt="Desktop console">
@@ -41,11 +48,11 @@ English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 ## Try it locally
 
-Windows 10/11 and SharpCap 4.1 (both 64-bit) with scripting enabled. No cloud account or phone app required.
+Windows 10/11 and SharpCap 4.1 (both 64-bit) with scripting enabled. **SharpCap Pro is required** — SharpCap lists Python Scripting as a Pro feature, and TouchUI runs as a SharpCap Python script. Some SharpCap features are also Pro-only. No cloud account or phone app required.
 
 1. [Download Windows preview](https://github.com/hongming/TouchUI-for-SharpCap/releases). Run the setup .exe and open TouchUI. Python is bundled.
 2. With SharpCap closed, click **Start**. If it is already open, follow the launcher prompts.
-3. Choose **This PC** and enter the six-digit code in your browser. For **Phone or tablet**, enable LAN access only on a trusted private network and scan the QR code.
+3. Choose **This PC** to open the console in your browser; the local launcher signs it in automatically without a connection code. For **Phone or tablet**, enable LAN access only on a trusted private network and scan the QR code.
 
 Try SharpCap’s Test Camera first. Move the exposure slider and watch SharpCap update.
 

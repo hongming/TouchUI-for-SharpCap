@@ -68,6 +68,55 @@ class ControlTests(unittest.TestCase):
                 write_control('Binning', control, value)
         self.assertEqual(control.Value, '2')
 
+    def test_output_format_is_a_discrete_advertised_string(self):
+        control = Control()
+        control.AvailableValues = ['PNG files (*.png)', 'FITS files (*.fits)']
+        control.Value = 'PNG files (*.png)'
+        metadata = control_metadata('OutputFormat', control)
+        self.assertEqual(metadata['value'], 'PNG files (*.png)')
+        self.assertEqual(metadata['available_values'],
+                         ['PNG files (*.png)', 'FITS files (*.fits)'])
+        write_control('OutputFormat', control, 'FITS files (*.fits)')
+        self.assertEqual(control.Value, 'FITS files (*.fits)')
+        for value in ('AVI files (*.avi)', 'unknown', 1, None):
+            with self.assertRaises(BridgeError):
+                write_control('OutputFormat', control, value)
+        self.assertEqual(control.Value, 'FITS files (*.fits)')
+
+    def test_manual_discrete_format_writes_disable_sharpcap_automatic_mode(self):
+        # Live ZWO ASI585MC state: OutputFormat saved as "SER file (*.ser)(Auto)".
+        for name, values, target in (
+                ('OutputFormat',
+                 ['SER file (*.ser)', 'PNG files (*.png)', 'FITS files (*.fits)'],
+                 'PNG files (*.png)'),
+                ('ColourSpace', ['RAW8', 'RAW16'], 'RAW16'),
+                ('Binning', ['1', '2', '4'], 2)):
+            control = Control()
+            control.AutoAvailable = True
+            control.Automatic = True
+            control.AvailableValues = values
+            control.Value = values[0]
+            self.assertTrue(control_metadata(name, control)['automatic'])
+            write_control(name, control, target)
+            self.assertFalse(control.Automatic, name)
+            self.assertEqual(control.Value, str(target), name)
+
+    def test_discrete_format_still_refuses_when_automatic_cannot_be_disabled(self):
+        class Stuck(Control):
+            AutoAvailable = True
+            AvailableValues = ['SER file (*.ser)', 'PNG files (*.png)']
+            Value = 'SER file (*.ser)'
+            @property
+            def Automatic(self):
+                return True
+            @Automatic.setter
+            def Automatic(self, value):
+                if not value:
+                    raise RuntimeError('driver refused manual override')
+        with self.assertRaises(BridgeError) as error:
+            write_control('OutputFormat', Stuck(), 'PNG files (*.png)')
+        self.assertEqual(error.exception.code, 'auto_enabled')
+
     def test_colour_space_requires_an_advertised_string(self):
         control = Control()
         control.AvailableValues = ['RAW8', 'RAW16', 'RGB24']

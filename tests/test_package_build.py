@@ -30,6 +30,7 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 'docs/SECURITY.md', 'docs/ARCHITECTURE.md', 'docs/DEVELOPMENT.md',
                 'docs/OBSERVING_EXPERIMENTAL.md', 'docs/RELEASE_REVIEW.md',
                 'bridge/edition.py', 'bridge/gateway_control.py', 'bridge/gateway.py',
+                'bridge/livestack.py', 'tests/test_livestack.py',
                 'bridge/sharpcap_control.py', 'bridge/sharpcap.py',
                 'bridge/observing.py', 'bridge/observing_panel.html',
                 'bridge/live_annotation.html', 'scripts/sharpcap_start.py',
@@ -57,8 +58,8 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 'experimental': True, 'supported': False,
                 'manual_entry': 'scripts/start_observing_gateway.ps1'})
             self.assertEqual(manifest['build_markers'], {
-                'gateway': 'touchui-control-20261217b',
-                'adapter': 'touchui-adapter-20261217c',
+                'gateway': 'touchui-control-20261220g',
+                'adapter': 'touchui-adapter-20261220b',
                 'observing_gateway': 'internal-observing-20261216e',
                 'observing_adapter': 'sharpcap-features-20261216f'})
             self.assertEqual(manifest['source_manifest'], 'packaging/package-files.txt')

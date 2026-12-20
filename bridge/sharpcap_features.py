@@ -196,6 +196,9 @@ class SharpCapFeatureController(object):
             camera = getattr(self.application, 'SelectedCamera', None)
             if camera is None:
                 raise BridgeError('no_camera', 'No camera selected in SharpCap')
+            if bool(getattr(camera, 'Capturing', False)) or bool(
+                    getattr(camera, 'CapturingSingleFrame', False)):
+                raise BridgeError('busy', 'Stop capture before starting annotation')
             annotation = getattr(self.application, 'DeepSkyAnnotation', None)
             if annotation is None:
                 raise BridgeError('annotation_unavailable',

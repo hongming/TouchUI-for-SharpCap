@@ -41,12 +41,17 @@ COLORS = {
     'scrim': '#172538',
 }
 
-# Prototype base window content size (logical pixels at 100% DPI).
-WINDOW_WIDTH = 560
-WINDOW_HEIGHT = 540
+# Tall narrow launcher window (logical pixels at 100% DPI): the launcher only
+# starts SharpCap and offers local/QR entry, so it must not open large or
+# maximized.  The portrait strip keeps settings and diagnostics comfortable
+# without a wide window covering SharpCap.  Operators can still resize it.
+WINDOW_WIDTH = 360
+WINDOW_HEIGHT = 720
+WINDOW_MIN_WIDTH = 340
+WINDOW_MIN_HEIGHT = 600
 HEADER_HEIGHT = 56
-PAGE_PAD_X = 28
-PAGE_PAD_Y = 22
+PAGE_PAD_X = 18
+PAGE_PAD_Y = 18
 PRIMARY_HEIGHT = 62
 BUTTON_HEIGHT = 52
 ROW_HEIGHT = 58

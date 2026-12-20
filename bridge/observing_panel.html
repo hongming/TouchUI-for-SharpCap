@@ -1335,7 +1335,7 @@
     button.classList.toggle('primary', selected && Boolean(m.tracking));
     button.disabled = !canSet || Boolean(m.slewing) || jogActive ||
       Boolean(state.gotoJob) || state.trackingBusy;
-    button.title = !selected ? '请先选择并连接底座'
+    button.title = !selected ? '请先在 SharpCap 中选择并连接底座'
       : (!canSet ? (identity.reason || '驱动不支持修改 Tracking')
         : (m.tracking ? '当前跟踪中；点击关闭 Tracking' : '当前未跟踪；点击开启 Tracking'));
   }

@@ -7,22 +7,22 @@ producer is registered or imported.
 """
 import argparse
 from pathlib import Path
-from http.server import ThreadingHTTPServer
 
 from bridge.config import load_token
 from bridge.control_api import CONTROL_ALLOWED_COMMANDS
 from bridge.control_preview import ControlLivePreviewHTTPExtension
 from bridge.edition import PRODUCT_NAME, TOKEN_ENV_VAR
-from bridge.pairing import PairingManager
-from bridge.gateway_core import GatewayEventLog, exchange
+from bridge.pairing import LOCAL_LOGIN_CODE_TTL, PairingManager
+from bridge.gateway_core import GatewayEventLog, GatewayHTTPServer, exchange
 from bridge.gateway_core import handler_for as core_handler_for
 
-GATEWAY_BUILD = 'touchui-control-20261217b'
+GATEWAY_BUILD = 'touchui-control-20261220g'
 GATEWAY_EDITION = 'control'
 GATEWAY_CAPABILITIES = {'control': True, 'observing': False}
 GATEWAY_FEATURES = ['control-panel', 'static-catalog', 'solar-system-catalog', 'catalog-altitude', 'catalog-numbered-lists',
                     'short-login-code', 'i18n-ui', 'control-only', 'mount-jog-lease', 'live-preview',
-                    'lan-pairing', 'pairing-status']
+                    'lan-pairing', 'pairing-status', 'local-auto-login',
+                    'live-stacking']
 
 
 def _public_exchange(host, port, request, timeout=None):
@@ -43,7 +43,8 @@ def handler_for(token, bridge_port, artifact_directory=None, events=None, allow_
         build=GATEWAY_BUILD, features=GATEWAY_FEATURES, edition=GATEWAY_EDITION,
         capabilities=GATEWAY_CAPABILITIES, allowed_commands=CONTROL_ALLOWED_COMMANDS,
         exchange_fn=_public_exchange, extension=extension, allow_lan=allow_lan,
-        pairing_manager=PairingManager() if allow_lan else None)
+        pairing_manager=PairingManager() if allow_lan else None,
+        local_login_manager=PairingManager(pairing_ttl=LOCAL_LOGIN_CODE_TTL))
 
 
 if __name__ == '__main__':
@@ -63,7 +64,7 @@ if __name__ == '__main__':
         parser.error('Set %s or run scripts/windows_prepare.py' % TOKEN_ENV_VAR)
     artifact_directory = Path(__file__).resolve().parents[1] / 'artifacts'
     events = GatewayEventLog(artifact_directory, build=GATEWAY_BUILD)
-    server = ThreadingHTTPServer(
+    server = GatewayHTTPServer(
         (args.host, args.port),
         handler_for(token, args.bridge_port, artifact_directory, events=events,
                     allow_lan=pair_lan))

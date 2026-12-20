@@ -510,6 +510,52 @@ class BackendTests(unittest.TestCase):
         self.assertEqual(backend.page_url(), 'http://127.0.0.1:8080/control')
         self.assertEqual(backend.observing_page_url(), 'http://127.0.0.1:8080/observing')
 
+    def test_local_console_url_requests_one_time_loopback_login_code(self):
+        import threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        seen = []
+        code = 'LOCALCODE_0123456789abcdef'
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                seen.append((self.path, self.headers.get('Authorization')))
+                if self.path != '/api/local/create':
+                    self.send_response(404)
+                    self.end_headers()
+                    return
+                if self.headers.get('Authorization') != 'Bearer ' + TOKEN:
+                    self.send_response(401)
+                    self.end_headers()
+                    return
+                data = json.dumps({'ok': True, 'login_token': code,
+                                   'expires_in': 300}).encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            def log_message(self, *args):
+                pass
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            port = server.server_address[1]
+            backend = launcher.LauncherBackend(root=self.root, port=port, token=TOKEN)
+            info = backend.local_console_url()
+            self.assertTrue(info['auto_login'])
+            self.assertEqual(info['url'], 'http://127.0.0.1:%d/control#local=%s' % (port, code))
+            self.assertEqual(seen, [('/api/local/create', 'Bearer ' + TOKEN)])
+            self.assertNotIn(TOKEN, info['url'])
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+        # Unsupported/older Gateway falls back to the plain login page.
+        backend = launcher.LauncherBackend(root=self.root, port=9, token=TOKEN)
+        fallback = backend.local_console_url()
+        self.assertFalse(fallback['auto_login'])
+        self.assertEqual(fallback['url'], 'http://127.0.0.1:9/control')
+
     def test_ui_offers_control_and_observing_pages(self):
         launcher_text = Path(launcher.__file__).read_text(encoding='utf-8')
         ui_text = (ROOT / 'scripts' / 'launcher_ui.py').read_text(encoding='utf-8')
@@ -596,6 +642,38 @@ class BackendTests(unittest.TestCase):
             spawn_factory=lambda *a, **k: calls.append((a, k)))
         result = backend.start_sharpcap(timeout=1)
         self.assertEqual(result['action'], 'reused')
+        self.assertEqual(calls, [])
+
+    def test_start_sharpcap_refuses_unresponsive_existing_instance(self):
+        exe, script = self.make_sharpcap_files()
+        calls = []
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            bridge_probe_fn=lambda *args: {
+                'reachable': True, 'ping_ok': True, 'ui_ok': False,
+                'ui_error': 'timeout', 'protocol': '0.2', 'backend': 'fake',
+                'adapter_commands': None, 'error': None},
+            spawn_factory=lambda *a, **k: calls.append((a, k)))
+        result = backend.start_sharpcap(timeout=1)
+        self.assertFalse(result['ok'], result)
+        self.assertEqual(result['action'], 'unresponsive')
+        self.assertIn('Task Manager', result['message'])
+        self.assertEqual(calls, [])
+        self.assertEqual(backend.probe()['sharpcap']['running'], True)
+
+    def test_start_all_does_not_reuse_unresponsive_sharpcap(self):
+        exe, script = self.make_sharpcap_files()
+        calls = []
+        backend = self.backend(
+            sharpcap_exe=exe, sharpcap_script=script,
+            bridge_probe_fn=lambda *args: {
+                'reachable': True, 'ping_ok': True, 'ui_ok': False,
+                'ui_error': 'timeout', 'protocol': '0.2', 'backend': 'fake',
+                'adapter_commands': None, 'error': None},
+            spawn_factory=lambda *a, **k: calls.append((a, k)))
+        result = backend.start_all(timeout=1)
+        self.assertFalse(result['ok'], result)
+        self.assertEqual(result['action'], 'sharpcap_unresponsive')
         self.assertEqual(calls, [])
 
     def test_start_sharpcap_refuses_running_without_bridge(self):
@@ -781,11 +859,14 @@ class PairingBackendTests(BackendTests):
 
 
 def make_snapshot(sharpcap=False, bridge=False, gateway=False, build_matches=True,
-                  occupied=False, token=True, owned=False, build='test-build'):
+                  occupied=False, token=True, owned=False, build='test-build',
+                  bridge_ui_ok=True):
     return {
         'sharpcap': {'running': bool(sharpcap),
                      'processes': [{'pid': 2222, 'name': 'sharpcap.exe'}] if sharpcap else []},
         'bridge': {'ping_ok': bool(bridge), 'reachable': bool(bridge),
+                   'ui_ok': bool(bridge) and bool(bridge_ui_ok),
+                   'ui_error': None if (bridge and bridge_ui_ok) else ('timeout' if bridge else None),
                    'protocol': '0.2' if bridge else None, 'error': None if bridge else 'refused'},
         'gateway': {'health_ok': bool(gateway), 'build_matches': bool(build_matches),
                     'build': build if gateway else None, 'expected_build': 'test-build',
@@ -824,6 +905,17 @@ class PrimaryViewTests(unittest.TestCase):
         ready = launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True, gateway=True))
         self.assertEqual((ready['state'], ready['action'], ready['button_key']),
                          ('ready', 'open_page', '打开控制台'))
+
+    def test_unresponsive_sharpcap_is_not_reported_ready(self):
+        snapshot = make_snapshot(sharpcap=True, bridge=True, gateway=True,
+                                 bridge_ui_ok=False)
+        view = launcher.derive_launcher_view(snapshot)
+        self.assertEqual(view['state'], 'sharpcap_unresponsive')
+        self.assertEqual(view['action'], 'show_guidance')
+        self.assertTrue(view['abnormal'])
+        self.assertEqual(view['status_key'], 'SharpCap 未响应')
+        self.assertEqual(launcher.classify_runtime_state(snapshot),
+                         'sharpcap_unresponsive')
 
     def test_error_guidance_priorities_do_not_start_or_stop_external_services(self):
         occupied = launcher.derive_launcher_view(make_snapshot(occupied=True))
@@ -871,6 +963,8 @@ class PrimaryViewTests(unittest.TestCase):
             launcher.derive_launcher_view(make_snapshot(sharpcap=True)),
             launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True)),
             launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True, gateway=True)),
+            launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True, gateway=True,
+                                                        bridge_ui_ok=False)),
             launcher.derive_launcher_view(make_snapshot(sharpcap=True, bridge=True, gateway=True,
                                                         build_matches=False)),
             launcher.derive_launcher_view(make_snapshot(occupied=True)),
@@ -929,6 +1023,7 @@ class FakeLauncherBackend(object):
         self.set_allow_lan_result = None
         self.pairing_create_result = None
         self.pairing_status_result = None
+        self.local_login_result = None
         self.pairing_status_fn = None
         self.pair_expires_in = 600
         self.pairing_flow_id = 'flow_0123456789abcdef'
@@ -1027,6 +1122,12 @@ class FakeLauncherBackend(object):
 
     def page_url(self):
         return 'http://127.0.0.1:8080/control'
+
+    def local_console_url(self):
+        self.calls.append('local_console_url')
+        if isinstance(self.local_login_result, dict):
+            return dict(self.local_login_result)
+        return {'url': self.page_url(), 'auto_login': False, 'error': 'test'}
 
     def observing_page_url(self):
         return 'http://127.0.0.1:8080/observing'
@@ -1142,6 +1243,225 @@ class LauncherUiTests(unittest.TestCase):
     def make_ready_lan_app(self, lan=True):
         app, backend = self.new_app(make_ready_snapshot(lan=lan))
         return app, backend
+
+    def test_window_setup_is_compact_normal_and_resizable(self):
+        from scripts import launcher_theme
+        from scripts.launcher_ui import LauncherUI
+        self.assertLessEqual(launcher_theme.WINDOW_WIDTH, 380)
+        self.assertGreaterEqual(launcher_theme.WINDOW_HEIGHT, 600)
+        self.assertLessEqual(launcher_theme.WINDOW_HEIGHT, 760)
+        self.assertGreaterEqual(
+            launcher_theme.WINDOW_HEIGHT - launcher_theme.WINDOW_WIDTH, 260)
+        self.assertLessEqual(launcher_theme.WINDOW_MIN_WIDTH,
+                             launcher_theme.WINDOW_WIDTH)
+        self.assertLessEqual(launcher_theme.WINDOW_MIN_HEIGHT,
+                             launcher_theme.WINDOW_HEIGHT)
+
+        class FakeTheme(object):
+            def __init__(self, scale):
+                self.scale = scale
+            def color(self, name):
+                return '#000000'
+            def px(self, logical):
+                return int(round(logical * self.scale))
+
+        class FakeRoot(object):
+            def __init__(self, state='zoomed', screen=(2560, 1600)):
+                self.current_state = state
+                self.screen = screen
+                self.geometry_value = None
+                self.minsize_value = None
+                self.resizable_value = None
+                self.state_sets = []
+            def configure(self, **kwargs):
+                pass
+            def winfo_screenwidth(self):
+                return self.screen[0]
+            def winfo_screenheight(self):
+                return self.screen[1]
+            def state(self, value=None):
+                if value is None:
+                    return self.current_state
+                self.state_sets.append(value)
+                self.current_state = value
+                return value
+            def geometry(self, value=None):
+                self.geometry_value = value
+            def minsize(self, width, height):
+                self.minsize_value = (width, height)
+            def resizable(self, width, height):
+                self.resizable_value = (width, height)
+
+        for scale in (1.0, 1.5):
+            root = FakeRoot(state='zoomed')
+            ui = object.__new__(LauncherUI)
+            ui.root = root
+            ui.theme = FakeTheme(scale)
+            ui._setup_window()
+            expected_w = int(round(launcher_theme.WINDOW_WIDTH * scale))
+            expected_h = int(round(launcher_theme.WINDOW_HEIGHT * scale))
+            self.assertEqual(root.geometry_value,
+                             '%dx%d' % (expected_w, expected_h))
+            self.assertEqual(root.state_sets, ['normal'])
+            self.assertEqual(root.minsize_value, (
+                int(round(launcher_theme.WINDOW_MIN_WIDTH * scale)),
+                int(round(launcher_theme.WINDOW_MIN_HEIGHT * scale))))
+            self.assertEqual(root.resizable_value, (True, True))
+
+        # A background/withdrawn window keeps its visibility state.
+        root = FakeRoot(state='withdrawn')
+        ui = object.__new__(LauncherUI)
+        ui.root = root
+        ui.theme = FakeTheme(1.0)
+        ui._setup_window()
+        self.assertEqual(root.state_sets, [])
+
+    def test_deferred_guard_reclaims_compact_window_after_maximized_mapping(self):
+        from scripts import launcher_theme
+        from scripts.launcher_ui import LauncherUI
+
+        class FakeTheme(object):
+            scale = 1.0
+            def color(self, name):
+                return '#000000'
+            def px(self, logical):
+                return int(logical)
+
+        class MapRoot(object):
+            def __init__(self):
+                self.current_state = 'normal'
+                self.width = 1
+                self.height = 1
+                self.geometry_value = None
+                self.state_sets = []
+                self.idle = []
+                self.timers = []
+                self.cancelled = []
+            def configure(self, **kwargs):
+                pass
+            def winfo_screenwidth(self):
+                return 1920
+            def winfo_screenheight(self):
+                return 1280
+            def state(self, value=None):
+                if value is None:
+                    return self.current_state
+                self.state_sets.append(value)
+                self.current_state = value
+                return value
+            def geometry(self, value=None):
+                self.geometry_value = value
+                if value:
+                    w, h = value.split('+', 1)[0].split('x')
+                    self.width, self.height = int(w), int(h)
+            def minsize(self, width, height):
+                pass
+            def resizable(self, width, height):
+                pass
+            def winfo_width(self):
+                return self.width
+            def winfo_height(self):
+                return self.height
+            def after_idle(self, fn):
+                self.idle.append(fn)
+                return 'idle-1'
+            def after(self, delay, fn):
+                self.timers.append((delay, fn))
+                return 'after-%d' % len(self.timers)
+            def after_cancel(self, handle):
+                self.cancelled.append(handle)
+            def unbind_all(self, sequence):
+                pass
+
+        root = MapRoot()
+        ui = object.__new__(LauncherUI)
+        ui.root = root
+        ui.theme = FakeTheme()
+        ui.app = mock.Mock(closed=False)
+        ui.cleanup = []
+        ui.language_menu = None
+        ui._setup_window()
+        self.assertEqual(root.geometry_value, '%dx%d' % (
+            launcher_theme.WINDOW_WIDTH, launcher_theme.WINDOW_HEIGHT))
+        self.assertEqual(len(root.idle), 1)
+        self.assertEqual([delay for delay, _ in root.timers], [80, 400])
+
+        # Simulate Windows applying a maximized show state after the window
+        # has been mapped by the event loop.
+        root.current_state = 'zoomed'
+        root.width, root.height = 1920, 1280
+        root.idle[0]()
+        self.assertEqual(root.current_state, 'normal')
+        self.assertEqual(root.geometry_value, '%dx%d' % (
+            launcher_theme.WINDOW_WIDTH, launcher_theme.WINDOW_HEIGHT))
+
+        # Also reclaim oversized normal-state geometry once a timer fires.
+        root.width, root.height = 1600, 1200
+        root.geometry_value = '1600x1200'
+        root.timers[0][1]()
+        self.assertEqual(root.geometry_value, '%dx%d' % (
+            launcher_theme.WINDOW_WIDTH, launcher_theme.WINDOW_HEIGHT))
+
+        # Destroy cancels all deferred callbacks so stale roots are untouched.
+        ui.destroy()
+        self.assertEqual(set(root.cancelled),
+                         {'idle-1', 'after-1', 'after-2'})
+
+    def test_tall_narrow_launcher_header_and_settings_fit(self):
+        from scripts import launcher_theme
+        app, _ = self.make_ready_lan_app(lan=False)
+        ui = app.ui
+        self.assertEqual(ui.header_title_label.cget('text'),
+                         'TouchUI for SharpCap')
+        ui._sync_header_title(ui.theme.px(340))
+        self.assertEqual(ui.header_title_label.cget('text'), 'TouchUI')
+        ui._sync_header_title(ui.theme.px(360))
+        self.assertEqual(ui.header_title_label.cget('text'),
+                         'TouchUI for SharpCap')
+
+        class ConfigureEvent(object):
+            width = 348
+
+        expected_h = app.ui.theme.px(
+            launcher_theme.WINDOW_HEIGHT - launcher_theme.HEADER_HEIGHT - 1)
+        for code in ('zh-CN', 'zh-TW', 'en'):
+            app.set_language(code, persist=False, refresh=True)
+            app.open_settings()
+            self.root.update_idletasks()
+            ui = app.ui
+            self.assertIsNotNone(ui.scroll)
+            ui.scroll._on_canvas(ConfigureEvent())
+            self.root.update_idletasks()
+            self.assertLessEqual(ui.scroll.inner.winfo_reqheight(), expected_h,
+                                 code)
+            # Row title/subtitle are positioned from measured text boxes and
+            # must never overlap, even when a subtitle wraps at high DPI.
+            from scripts.launcher_widgets import TouchButton
+            body = ui.scroll.inner.winfo_children()[0]
+            rows = [child for child in body.winfo_children()
+                    if isinstance(child, TouchButton) and child.kind == 'row']
+            self.assertEqual(len(rows), 6, code)
+            for row in rows:
+                texts = [item for item in row.find_all()
+                         if row.type(item) == 'text']
+                self.assertEqual(len(texts), 2, (code, row.text))
+                title_box = row.bbox(texts[0])
+                sub_box = row.bbox(texts[1])
+                self.assertLessEqual(title_box[3], sub_box[1] + 1,
+                                     (code, row.text, title_box, sub_box))
+                self.assertGreaterEqual(title_box[1], 0, (code, row.text))
+                self.assertLessEqual(sub_box[3], row.winfo_height() + 1,
+                                     (code, row.text, sub_box))
+
+    def test_dense_guidance_pages_scroll_in_compact_window(self):
+        app, _ = self.new_app(make_snapshot(sharpcap=True, bridge=False))
+        self.assertEqual(app.page, 'missing_bridge')
+        self.assertIsNotNone(app.ui.scroll)
+        app2, _ = self.make_ready_lan_app(lan=False)
+        app2.on_card_phone()
+        self.wait_idle(app2)
+        self.assertEqual(app2.page, 'phone_permission')
+        self.assertIsNotNone(app2.ui.scroll)
 
     # 1-4: idle / checking / missing script / SharpCap states
     def test_idle_page_is_minimal_and_has_one_touch_primary(self):
@@ -1357,6 +1677,27 @@ class LauncherUiTests(unittest.TestCase):
         self.assertIn('请在浏览器中输入连接码', joined)
         app.go_back()
         self.assertEqual(app.page, 'ready')
+
+    def test_open_local_console_uses_one_time_local_login_without_logging_code(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        code = 'LOCALLOGIN_0123456789abcdef'
+        backend.local_login_result = {
+            'url': backend.page_url() + '#local=' + code,
+            'auto_login': True,
+            'error': None,
+        }
+        app.on_card_local()
+        with mock.patch.object(launcher.webbrowser, 'open', return_value=True) as opened:
+            app.primary_button.invoke()
+        opened.assert_called_once_with('http://127.0.0.1:8080/control#local=' + code)
+        self.assertEqual(app.page, 'desktop')
+        joined = '\n'.join(self.texts())
+        self.assertIn('本机控制台已自动登录，无需输入连接码。', joined)
+        self.assertNotIn('请在浏览器中输入连接码', joined)
+        log_text = '\n'.join(app._log_text(e) for e in app._log_entries)
+        self.assertIn('打开控制页：http://127.0.0.1:8080/control（本机自动登录）', log_text)
+        self.assertNotIn(code, log_text)
+        self.assertNotIn('#local=', log_text)
 
     # 21-30: LAN permission, QR, expiry, refresh, pairing confirmation
     def test_lan_permission_is_explicit_and_cancel_makes_no_changes(self):
