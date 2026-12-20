@@ -12,6 +12,20 @@ TOKEN = 'launcher-test-token-0123456789'
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def shared_tk_root():
+    import tkinter as tk
+    root = getattr(tk, '_touchui_shared_test_root', None)
+    try:
+        if root is not None and root.winfo_exists():
+            return root
+    except Exception:
+        root = None
+    root = tk.Tk()
+    root.withdraw()
+    tk._touchui_shared_test_root = root
+    return root
+
+
 def make_root(build='test-build'):
     directory = tempfile.TemporaryDirectory()
     root = Path(directory.name)
@@ -1024,6 +1038,7 @@ class FakeLauncherBackend(object):
         self.pairing_create_result = None
         self.pairing_status_result = None
         self.local_login_result = None
+        self.native_console_result = None
         self.pairing_status_fn = None
         self.pair_expires_in = 600
         self.pairing_flow_id = 'flow_0123456789abcdef'
@@ -1132,6 +1147,13 @@ class FakeLauncherBackend(object):
     def observing_page_url(self):
         return 'http://127.0.0.1:8080/observing'
 
+    def open_native_console(self):
+        self.calls.append('open_native_console')
+        if isinstance(self.native_console_result, dict):
+            return dict(self.native_console_result)
+        return {'ok': True, 'action': 'native_started', 'pid': 9876,
+                'message': 'Native console opened'}
+
     def shutdown_notice(self, snapshot=None):
         return 'notice'
 
@@ -1146,17 +1168,16 @@ def make_ready_snapshot(lan=False, owned=True, pid=4321):
 class LauncherUiTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        import tkinter as tk
         try:
-            cls._tk_root = tk.Tk()
+            cls._tk_root = shared_tk_root()
         except Exception as error:
             raise unittest.SkipTest('Tk unavailable: %s' % error)
-        cls._tk_root.withdraw()
 
     @classmethod
     def tearDownClass(cls):
         try:
-            cls._tk_root.destroy()
+            for child in list(cls._tk_root.winfo_children()):
+                child.destroy()
         except Exception:
             pass
 
@@ -1677,6 +1698,49 @@ class LauncherUiTests(unittest.TestCase):
         self.assertIn('请在浏览器中输入连接码', joined)
         app.go_back()
         self.assertEqual(app.page, 'ready')
+
+    def test_open_native_console_from_local_page_does_not_open_browser(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        self.assertIsNotNone(app.ui.native_console_button)
+        with mock.patch.object(launcher.webbrowser, 'open') as opened:
+            app.ui.native_console_button.invoke()
+        opened.assert_not_called()
+        self.assertIn('open_native_console', backend.calls)
+        joined = '\n'.join(self.texts())
+        self.assertIn('原生控制台已打开；关闭本启动器不会自动关闭它。', joined)
+        log_text = '\n'.join(app._log_text(e) for e in app._log_entries)
+        self.assertIn('原生控制台已启动（PID 9876）', log_text)
+        self.assertNotIn(TOKEN, log_text)
+
+    def test_open_native_console_failure_shows_retry_and_recovers(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        backend.native_console_result = {
+            'ok': False, 'action': 'native_spawn_failed',
+            'message': '启动原生控制台失败：OSError'}
+        app.ui.native_console_button.invoke()
+        self.assertEqual(app.page, 'error')
+        self.assertIn('无法打开原生控制台', '\n'.join(self.texts()))
+        self.assertEqual((app.error_state or {}).get('retry_action'),
+                         'open_native_console')
+        backend.native_console_result = None
+        app.retry_from_error()
+        self.assertNotEqual(app.page, 'error')
+        self.assertIn('原生控制台已打开；关闭本启动器不会自动关闭它。',
+                      '\n'.join(self.texts()))
+
+    def test_open_native_console_requires_healthy_gateway(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        app.snapshot = make_snapshot(sharpcap=True, bridge=True, gateway=False)
+        app.ui.native_console_button.invoke()
+        self.assertEqual(app.page, 'error')
+        self.assertIn('原生控制台不可用', '\n'.join(self.texts()))
+        self.assertNotIn('open_native_console', backend.calls)
+        app.retry_from_error()
+        self.assertEqual(app.page, 'error')
+        self.assertIn('Gateway 未运行', '\n'.join(self.texts()))
 
     def test_open_local_console_uses_one_time_local_login_without_logging_code(self):
         app, backend = self.make_ready_lan_app(lan=False)

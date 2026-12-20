@@ -44,6 +44,7 @@ scripts/*
 !scripts/launcher_theme.py
 !scripts/launcher_widgets.py
 !scripts/launcher_ui.py
+!scripts/native_console.py
 !scripts/sharpcap_observing_start.py
 !scripts/start_observing_gateway.ps1
 

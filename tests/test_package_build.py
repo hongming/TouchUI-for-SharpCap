@@ -36,6 +36,7 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 'bridge/live_annotation.html', 'scripts/sharpcap_start.py',
                 'scripts/sharpcap_observing_start.py', 'scripts/start_gateway.ps1',
                 'scripts/start_observing_gateway.ps1',
+                'scripts/native_console.py',
                 'bridge/catalog_data/star_names_sources.md',
                 'tests/test_control_package.py'):
             self.assertIn(required, targets)

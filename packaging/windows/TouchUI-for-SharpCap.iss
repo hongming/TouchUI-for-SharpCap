@@ -3,7 +3,7 @@
 ; Internal compatibility identifiers (AppId, default install directory, icon asset path)
 ; intentionally retain their PocketHC names for existing installs and tokens.
 #ifndef AppVersion
-  #define AppVersion "0.1.0-preview-20261220"
+  #define AppVersion "0.1.0-preview-20261220b"
 #endif
 #ifndef VersionInfoVersion
   #define VersionInfoVersion "0.1.0.0"

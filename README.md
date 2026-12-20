@@ -26,12 +26,9 @@ English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 *2026-12-17 · Under the stars with SharpCap plate solving on Surface Go 3 and night mode in iPhone Safari · ZWO ASI585MC · iOptron HAE 29C EC (AA)*
 
-## What's new in 0.1.0-preview-20261220
+## What's new in 0.1.0-preview-20261220b
 
-- **Real capture & recording:** take raw PNG/FITS stills and bounded AVI/SER recordings, with a clear split between **Save view** and **Raw capture**, automatic format switching and stop confirmation bound to the selected camera.
-- **More controls, safely gated:** electric focuser and Quick focus (±10/±100), camera temperature and cooling, Live Stacking pause/resume/reset/save for a stack already running in SharpCap, plus SharpCap target-name, native night-mode, keep-awake and live-view shortcuts.
-- **Touch-first console refinements:** single-column layout by default (optional wide-screen demo), folded cards with live summaries, a priority active-task bar, header **Jump** navigation, deep-red night mode, a display-only preview red filter, in-page confirmations, visible disabled reasons and a cleaner narrow-screen header.
-- **Reliability and safety:** capture, GoTo, Jog and focuser admission are serialized and checked, pending GoTos are invalidated on Stop, and camera/focuser stop and arrival require matching identity and readback. SharpCap still owns the devices; TouchUI never changes Tracking automatically.
+- **Native GUI mode:** the launcher now also offers an optional native dark GUI console for Windows core controls, in addition to the browser console.
 
 ## At the telescope
 

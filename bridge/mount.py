@@ -560,17 +560,39 @@ def targets_visibility(application, mount, targets):
                 'error': {'code': error.code, 'message': str(error)},
                 'targets': unavailable_targets}
     computed = []
-    for target_id, ra_hours, dec_deg in validated:
-        position, _target = _position_for_mount(mount, ra_hours, dec_deg, 'J2000')
-        altitude = target_altitude_deg(float(getattr(position, 'RightAscension')),
-                                       float(getattr(position, 'Declination')),
-                                       latitude, sidereal_time)
-        computed.append({
-            'id': target_id,
-            'altitude_deg': round(altitude, 3),
-            'minimum_altitude_deg': GOTO_MIN_ALTITUDE_DEG,
-            'above_min_altitude': altitude >= GOTO_MIN_ALTITUDE_DEG,
-        })
+    if validated:
+        # Read the mount epoch and resolve the SharpCap position type once per
+        # batch instead of once per target; large catalog lists can contain
+        # thousands of entries and mount epoch is an ASCOM driver property.
+        target_epoch = getattr(mount, 'Epoch', None)
+        if target_epoch is None or str(target_epoch).upper() == 'UNKNOWN':
+            raise BridgeError('mount_epoch_unknown', 'Mount did not report a usable epoch')
+        source_epoch = _parse_epoch('J2000')
+        RADecPosition = _position_type()
+        adjust = str(source_epoch) != str(target_epoch)
+        # Precompute the site constants while keeping the exact
+        # target_altitude_deg operation order for identical results.
+        latitude_rad = math.radians(float(latitude))
+        sin_latitude = math.sin(latitude_rad)
+        cos_latitude = math.cos(latitude_rad)
+        local_sidereal = float(sidereal_time) % 24.0
+        for target_id, ra_hours, dec_deg in validated:
+            position = RADecPosition(ra_hours, dec_deg, source_epoch, True)
+            if adjust:
+                position = position.AdjustToEpoch(target_epoch, True)
+            ra = float(getattr(position, 'RightAscension')) % 24.0
+            declination = math.radians(float(getattr(position, 'Declination')))
+            hour_angle = math.radians(((local_sidereal - ra) % 24.0) * 15.0)
+            sin_altitude = (sin_latitude * math.sin(declination) +
+                            cos_latitude * math.cos(declination) * math.cos(hour_angle))
+            sin_altitude = max(-1.0, min(1.0, sin_altitude))
+            altitude = math.degrees(math.asin(sin_altitude))
+            computed.append({
+                'id': target_id,
+                'altitude_deg': round(altitude, 3),
+                'minimum_altitude_deg': GOTO_MIN_ALTITUDE_DEG,
+                'above_min_altitude': altitude >= GOTO_MIN_ALTITUDE_DEG,
+            })
     return {
         'available': True,
         'minimum_altitude_deg': GOTO_MIN_ALTITUDE_DEG,

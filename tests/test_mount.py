@@ -716,6 +716,36 @@ class MountTests(unittest.TestCase):
         self.assertEqual(mount.stop_calls, 0)
         self.assertEqual(mount.move_axis_calls, [])
 
+    def test_visibility_reads_mount_epoch_once_and_keeps_exact_altitudes(self):
+        class CountingMount(FakeMount):
+            def __init__(self):
+                object.__setattr__(self, '_epoch_reads', 0)
+                super(CountingMount, self).__init__()
+
+            def __getattribute__(self, name):
+                if name == 'Epoch':
+                    reads = object.__getattribute__(self, '_epoch_reads')
+                    object.__setattr__(self, '_epoch_reads', reads + 1)
+                return super(CountingMount, self).__getattribute__(name)
+
+        mount = CountingMount()
+        targets = [
+            {'id': 't%02d' % index, 'ra_hours': (index % 24) + 0.25,
+             'dec_deg': -50.0 + index * 2.5}
+            for index in range(50)
+        ]
+        result = mount_module.targets_visibility(FakeApplication(mount), mount, targets)
+        self.assertTrue(result['available'])
+        self.assertEqual(mount._epoch_reads, 1)
+        self.assertEqual(len(result['targets']), len(targets))
+        for source, computed in zip(targets, result['targets']):
+            # FakePosition.AdjustToEpoch adds 0.5h / 0.5deg for J2000->JNOW.
+            expected = mount_module.target_altitude_deg(
+                (source['ra_hours'] + 0.5) % 24.0, source['dec_deg'] + 0.5, 0.0, 6.0)
+            self.assertEqual(computed['id'], source['id'])
+            self.assertEqual(computed['altitude_deg'], round(expected, 3))
+            self.assertEqual(computed['above_min_altitude'], expected >= 30.0)
+
     def test_status_visibility_reports_unavailable_site_without_failing(self):
         mount = FakeMount(ascom=FakeAscom(SiteLatitude=None, SiteLongitude=None))
         mount.SiderealTime = None

@@ -657,6 +657,37 @@ class LauncherBackend(object):
             command += ['--preview-fps', '%g' % PREVIEW_FPS]
         return command
 
+    def native_console_command(self):
+        script = self.root / 'scripts' / 'native_console.py'
+        python = resolve_python_executable(self.root, windowed=True)
+        if os.name == 'nt' and Path(python).name.lower() == 'python.exe':
+            sibling = Path(python).with_name('pythonw.exe')
+            if sibling.is_file():
+                python = str(sibling)
+        return [python, str(script), '--port', str(self.port), '--language', self.language]
+
+    def open_native_console(self):
+        """Start the optional native Tkinter console as a separate local process."""
+        script = self.root / 'scripts' / 'native_console.py'
+        if not script.is_file():
+            return {'ok': False, 'action': 'native_missing',
+                    'message': self._t('原生控制台脚本不存在。')}
+        command = self.native_console_command()
+        kwargs = {'cwd': str(self.root)}
+        if os.name == 'nt':
+            kwargs['creationflags'] = (
+                getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) |
+                getattr(subprocess, 'DETACHED_PROCESS', 0))
+        try:
+            process = self.spawn_factory(command, **kwargs)
+        except Exception as error:
+            return {'ok': False, 'action': 'native_spawn_failed',
+                    'message': self._t('启动原生控制台失败：{type}',
+                                       type=type(error).__name__)}
+        return {'ok': True, 'action': 'native_started',
+                'pid': getattr(process, 'pid', None),
+                'message': self._t('原生控制台已打开；关闭本启动器不会自动关闭它。')}
+
     def set_allow_lan(self, enabled, timeout=20.0):
         """Apply the opt-in LAN setting; restart only a Gateway we own."""
         desired = bool(enabled)
@@ -1717,6 +1748,8 @@ class LauncherApp(object):
             self.reconnect_bridge()
         elif action == 'open_local_console':
             self.open_local_console()
+        elif action == 'open_native_console':
+            self.open_native_console()
         elif action == 'open_observing':
             self.open_observing_page()
 
@@ -2567,6 +2600,49 @@ class LauncherApp(object):
                             retry_label=self._t('重试打开'),
                             retry_action='open_local_console',
                             back_target='local', origin='action')
+
+    def open_native_console(self):
+        if self.busy or self.pin_opening or self.closed:
+            return
+        gateway = (self.snapshot or {}).get('gateway') or {}
+        if not gateway.get('health_ok'):
+            self.show_error(self._t('原生控制台不可用'),
+                            self._t('Gateway 未运行或健康检查失败。'),
+                            retry_label=self._t('重新检查'),
+                            retry_action='refresh', back_target='local',
+                            origin='action')
+            return
+        try:
+            result = self.backend.open_native_console()
+        except Exception as error:
+            result = {'ok': False,
+                      'message': self._t('启动原生控制台失败：{type}',
+                                         type=type(error).__name__)}
+        if isinstance(result, dict) and result.get('ok'):
+            self.pin_feedback_key = '原生控制台已打开；关闭本启动器不会自动关闭它。'
+            self.log_key('原生控制台已启动（PID {pid}）。', pid=result.get('pid') or '—')
+            self._clear_pin_feedback_schedule()
+            was_error = self.page == 'error'
+            if was_error:
+                back = self._back_targets.get('error') or 'local'
+                self.error_state = None
+                self.page = back if back in ('local', 'desktop', 'ready') else 'local'
+                self._render()
+            else:
+                if self.pin_feedback is not None:
+                    try:
+                        self.pin_feedback.configure(
+                            text=self._t(self.pin_feedback_key), fg=self.ui.color('success'))
+                    except Exception:
+                        pass
+            return
+        message = (result.get('message') if isinstance(result, dict) else None) or \
+            self._t('启动原生控制台失败。')
+        self.log_key('启动原生控制台失败。')
+        self.show_error(self._t('无法打开原生控制台'), message,
+                        retry_label=self._t('重试打开'),
+                        retry_action='open_native_console',
+                        back_target='local', origin='action')
 
     def open_observing_page(self):
         if self.busy or self.closed:

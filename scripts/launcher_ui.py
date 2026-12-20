@@ -864,6 +864,11 @@ class LauncherUI(object):
             body, self.app._t('打开本机控制台'),
             self.app.open_local_console,
             state='disabled' if (self.app.busy or self.app.pin_opening) else 'normal')
+        self.native_console_button = TouchButton(
+            body, self.theme, text=self.app._t('打开原生控制台（深色）'),
+            command=self.app.open_native_console, kind='secondary', height=48,
+            state='disabled' if (self.app.busy or self.app.pin_opening) else 'normal')
+        self.native_console_button.pack(pady=(self.s(8), 0))
         note = self.make_label(body, self.app._t('此连接码仅用于本机，手机请扫码连接。'),
                                style='small', fg=self.color('muted'))
         note.pack(pady=(self.s(8), 0))
@@ -880,6 +885,18 @@ class LauncherUI(object):
         self.add_primary(body, self.app._t('查看本机连接码'),
                          self.app.open_local_from_desktop, icon=None,
                          state='disabled' if self.app.busy else 'normal')
+        self.native_console_button = TouchButton(
+            body, self.theme, text=self.app._t('打开原生控制台（深色）'),
+            command=self.app.open_native_console, kind='secondary', height=48,
+            state='disabled' if (self.app.busy or self.app.pin_opening) else 'normal')
+        self.native_console_button.pack(pady=(self.s(8), 0))
+        if self.app.pin_feedback_key:
+            feedback_text = self.app._t(self.app.pin_feedback_key)
+        else:
+            feedback_text = ''
+        self.pin_feedback = self.make_label(
+            body, feedback_text, style='small_bold', fg=self.color('success'))
+        self.pin_feedback.pack(pady=(self.s(6), 0))
         self.add_link(body, self.app._t('返回控制中心'), self.app.go_ready)
 
     def _render_phone_permission(self):
