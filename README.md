@@ -26,9 +26,9 @@ English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 
 *2026-12-17 · Under the stars with SharpCap plate solving on Surface Go 3 and night mode in iPhone Safari · ZWO ASI585MC · iOptron HAE 29C EC (AA)*
 
-## What's new in 0.1.0-preview-20261220b
+## What's new in 0.1.0-preview-20261223
 
-- **Native GUI mode:** the launcher now also offers an optional native dark GUI console for Windows core controls, in addition to the browser console.
+- **Native console refinement:** the Windows native console now uses shorter labels, a compact single-row ✓/× status header, quick exposure and gain presets, larger focuser controls and a segmented catalog filter, with cards ordered Camera → Mount → Solve & annotation → Catalog → Capture → Focuser; the launcher Settings page now fits without scrolling at 150% Windows scaling.
 
 ## At the telescope
 

@@ -362,3 +362,51 @@
 - **README**：三语 README 的本次更新只保留一句「启动界面增加了可选的 Windows 原生 GUI 控制台模式（核心控制），浏览器控制台仍保留完整功能」；原生控制台技术细节移至文档/变更记录。
 - **验证**：本机 `python3 -m pytest -q` **708 passed**；`python3 tools/control_behavior_test.py` **59/59 scenarios passed**；干净源码包副本 `python3 -m unittest discover -s tests -t tests -q` **285 OK**。本轮未将新安装包重新安装到 Surface Go 3（其安装目录此前已更新为同一源码文件；安装包本身仅构建与校验 SHA-256），也未做代码签名。
 
+
+## 2026-12-22 — 原生 Tk 控制台响应速度优化（CustomTkinter 回退后）
+
+- **回退说明**：按用户体验反馈，CustomTkinter 现代界面已整体回退并移除（含离线依赖 staging 与相关模块）；当前原生控制台恢复为原生 Tk 版本。
+- **界面响应**：异步命令结果与后台回调的 UI 泵间隔由 40 ms 降为 10 ms，降低按钮/开关/状态回显的排队延迟；启动时先启动 UI 泵与轮询线程再构建控件，让首帧数据与控件构建重叠。
+- **轮询渲染去重**：轮询快照未改变任何渲染相关状态时跳过 `_render()`，避免每秒重复配置全部控件；显式用户操作仍立即渲染。
+- **拖动滚动**：按下时缓存滚动区域与视口高度（拖动过程中不再反复查询几何）；连续移动合并为约每 8 ms 一帧的目标位置并只应用最新值；起拖阈值 6 逻辑像素且只要求垂直移动；松手/窗口外释放/失焦时立即刷新最终位置；内容区仅在尺寸变化时重设滚动范围。
+- **验证（macOS 开发主机，隐藏/本地 Tk 与假 Gateway 合成数据）**：`python3 -m pytest -q` **709 passed**；`python3 tools/control_behavior_test.py` **59/59 scenarios passed**；干净源码包 **99 files**、`release-scan.json` 检查 100 文件 0 问题。未进行真实设备操作；未 commit/push。
+
+## 2026-12-22 — 原生控制台：界面文案清爽化、分段星表分类与大号调焦按钮
+
+- **界面文案收紧**：卡片标题改为简短名称——`Capture` / 拍摄、`Focuser` / 调焦器、`Catalog` / 星表；拍摄卡片分区改为 `Still` / 单帧、`Recording` / 录制，单帧按钮改为 `Capture still` / 拍摄单帧；输出格式说明压缩为一行（如 `PNG · Raw` / `PNG · 原始`），不受支持时仅显示简短提示并使用警示色，移除原大段说明。调焦器目标标签改为 `Target` / 目标，移除健康状态下的长句操作说明与重复行程提示（行程仍显示在信息行），仅在有警告、未确认或错误时显示简短提示；星表可见性/GoTo 提示同步缩短，三种语言保持键与占位符一致。
+- **星表分类分段按钮**：用原生 `tk.Button` 组成等宽分段选择器替换下拉菜单，保留 `kind_var` / `kind_display` 接口与直读自动加载行为；按钮位于搜索行下方整行，宽窗单行 5 列，窄窗自动折成 3+2 两行并等宽铺满，避免 340 逻辑像素紧凑宽度横向溢出；选中项使用主题强调色，搜索框宽度收紧以适配窄窗。
+- **调焦器触控**：Move、± Step、Stop 按钮增大字号与内边距（本机 Tk 实测步进按钮请求高度 43px），紧凑模式仍全宽等宽；上一轮 10 ms UI 泵、轮询快照去重与拖动合并优化保持不变。
+- **测试与文档**：更新原生控制台测试覆盖分段按钮布局/选中态/紧凑换行与宽度、简短文案、健康状态下调焦提示为空；同步更新 `AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/QUICK_START.md`。`python3 -m pytest -q` **709 passed**；`python3 tools/control_behavior_test.py` **59/59 scenarios passed**；干净源码包 **99 files**、`release-scan.json` 检查 100 文件 0 问题；以上为本机隐藏/本地 Tk 与假 Gateway 合成数据验证，未操作真实设备，未 commit/push。
+
+- **Surface Go 3 部署（2026-12-22，`192.168.31.70`）**：在运行中的 TouchUI 启动器/Gateway/原生控制台（pythonw PID 6660、8140、8852）与 SharpCap（PID 14968）保持不动的前提下，将干净源码包中的 7 个变化文件（`AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/QUICK_START.md`、`release-manifest.json`、`scripts/native_console.py`、`SHA256SUMS`、`tests/test_native_console.py`）原位更新到 `%LOCALAPPDATA%\Programs\PocketHC`；更新前备份包源文件至 `C:\PocketHC-installed-backup-20261222-pre-ui-cleanup`（436 文件）。校验 manifest **99/99**、`SHA256SUMS` **101/101** 一致，`scripts/native_console.py` SHA-256 `eaba054e63d3353340ee6c9e4605f0b3d53ed1229bd1ed62a9bbdf6dc273f8f9`、`tests/test_native_console.py` SHA-256 `44c27ebd0b696401d4b88120468576d68ea0c3db6abb92d189bcdf9a2e202e4e` 与本地一致；随包运行时 `unittest discover -s tests -t tests -p test_native_console.py -q` **66 OK**；`%LOCALAPPDATA%\PocketHC\token` 与 `settings.json` 元数据保持不变（未读取/输出凭证内容）。未关闭任何运行进程，因此正在运行的原生控制台仍持有旧界面，需用户关闭并重新打开原生控制台后加载新界面；远端临时上传文件已清理，未操作真实设备或发送设备写入命令，未提交或推送。
+
+## 2026-12-22 — 原生控制台：卡片排序、精简头部与单行连接状态
+
+- **卡片顺序**：将 Capture 卡片移至末尾，当前顺序为 Camera → Mount → Focuser → Solve & annotation → Catalog → Capture，Solve 与 Catalog 均位于 Capture 之前；各卡片命令、权限与安全守卫不变。
+- **移除窗口内标题文字**：删除 `TouchUI Native` 标题与副标题（同时清理三语 `app_title` / `subtitle`），窗口标题栏仍由系统显示应用名称；宽窗保留夜间主题菜单与 Stop mount 靠右同一行，紧凑模式让主题菜单与 Stop mount 共用一行（Stop mount 填充剩余宽度），节省垂直空间。
+- **单行 ✓/× 状态胶囊**：UI / 相机 / 底座状态改为 `UI ✓`、`相机 ✓`、`底座 ✓`（未连接 / 未打开 / 不可用时为 `×`，继续使用 ok / warn / danger / muted 颜色语义），改用较小的 `small_bold` 字号与更小内边距并固定单行排列（不再使用紧凑两行布局）；不显示设备名或冗长状态文本。本机 Tk 在 340 逻辑像素紧凑宽度下实测英文胶囊行请求宽度 195px、中文 170px，均小于窗口宽度。
+- **文档与测试**：更新原生控制台测试覆盖卡片顺序、无窗口内标题控件、主题与 Stop mount 同行、✓/× 胶囊文本/字号/单行宽度；同步更新 `AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/QUICK_START.md`。另将既有的录制停止异步 UI 收敛断言改为短暂等待最新轮询快照，消除全量测试偶发读到旧快照的竞态（安全断言不变）。本机验证：`python3 -m pytest -q` **709 passed**（其中原生控制台 66 项）；`python3 tools/control_behavior_test.py` **59/59 scenarios passed**；干净源码包 **99 files**、`release-scan.json` 检查 100 文件 0 问题（ZIP SHA-256 `9aaadc7b12968a6ebbb9d30a7c7846606d0651af73f716463ff3864fe04429fa`）；干净副本 `python3 -m unittest discover -s tests -t tests -q` **286 OK**。以上为本机隐藏/本地 Tk 与假 Gateway 合成数据验证，未操作真实设备，未 commit/push。
+
+- **Surface Go 3 部署（2026-12-22，`192.168.31.70`）**：Surface 唤醒后完成原位更新：将新干净源码包（ZIP SHA-256 `9aaadc7b12968a6ebbb9d30a7c7846606d0651af73f716463ff3864fe04429fa`）与原安装对比，仅更新 7 个变化文件（`AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/QUICK_START.md`、`release-manifest.json`、`scripts/native_console.py`、`SHA256SUMS`、`tests/test_native_console.py`）到 `%LOCALAPPDATA%\Programs\PocketHC`；更新前备份包源文件至 `C:\PocketHC-installed-backup-20261222-pre-header-cleanup`（447 文件）。校验 manifest **99/99**、`SHA256SUMS` **101/101** 一致，`scripts/native_console.py` SHA-256 `395e3c363624dfa314f34c8a061e36f3770b7876cf89fdbace6b255dca55b99b`、`tests/test_native_console.py` SHA-256 `e43fd2824fd2cebf2ac7c7045ce3dfca3c1519d36149ce89897ca4984870089a` 与本地一致；随包运行时 `unittest discover -s tests -t tests -p test_native_console.py -q` **66 OK**；`%LOCALAPPDATA%\PocketHC\token` 与 `settings.json` 元数据保持不变（未读取/输出凭证内容）。部署期间仅 SharpCap PID 14968 在运行（Surface 唤醒时 pythonw 进程已不存在；未关闭或启动任何应用进程）；远端临时上传文件已清理，未操作真实设备，未 commit/push。
+
+## 2026-12-23 — 原生控制台：相机与增益快捷按钮优化
+
+- **增益快捷预设**：Gain 行新增与曝光一致的快捷预设按钮（`0 / 25 / 50 / 100 / 150 / 200 / 300 / 400 / 600`，按相机公布范围过滤；未打开或未连接时禁用），点击直接调用 `camera.set` 并沿用既有回读/错误提示；当前值或待应用值高亮，增益按 ±0.5 整数显示容差匹配，曝光仍保持严格匹配。
+- **曝光与增益统一布局**：两组快捷按钮共用通用 `_render_presets` 渲染器；宽窗 5 列、紧凑窗 3 列，所有预设按钮等宽铺满网格（`sticky='ew'`）并增大点按内边距（`padx=6, pady=6`）；紧凑模式下 Apply 与预设行均全宽堆叠，宽窗并排。本机 Tk 实测 340 逻辑像素紧凑宽度下英文曝光预设行请求宽度 246px、增益 192px，均小于 270px 内容宽度。
+- **增益 0 档修正**：`_param_bounds` 仅对曝光强制大于零的对数区间，增益允许 SharpCap 公布的最小值 0，因此 0 档预设可点且滑块下限准确；曝光映射不变。
+- **测试与文档**：新增增益预设高亮/待应用/点击写入 `camera.set`/等宽布局/相机未打开禁用测试，并扩展现有响应式与相机格式守卫测试；同步更新 `AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/QUICK_START.md`。本机验证：`python3 -m pytest -q` **710 passed**（原生控制台 67 项）；`python3 tools/control_behavior_test.py` **59/59 scenarios passed**；干净源码包 **99 files**、`release-scan.json` 检查 100 文件 0 问题（ZIP SHA-256 `9d773149e6cfe1adb40ccb88941d2d66040bdcb441e6be84967f9d4a743d01d0`）；干净副本 `python3 -m unittest discover -s tests -t tests -q` **287 OK**。以上为本机隐藏/本地 Tk 与假 Gateway 合成数据验证，未操作真实设备，未 commit/push。
+
+- **Surface Go 3 部署（2026-12-23，`192.168.31.70`）**：将新干净源码包（ZIP SHA-256 `9d773149e6cfe1adb40ccb88941d2d66040bdcb441e6be84967f9d4a743d01d0`）与原安装对比，仅原位更新 7 个变化文件（`AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/QUICK_START.md`、`release-manifest.json`、`scripts/native_console.py`、`SHA256SUMS`、`tests/test_native_console.py`）到 `%LOCALAPPDATA%\Programs\PocketHC`；更新前备份包源文件至 `C:\PocketHC-installed-backup-20261223-pre-camera-presets`（448 文件）。校验 manifest **99/99**、`SHA256SUMS` **101/101** 一致，7 个文件 SHA-256 与本地一致（`scripts/native_console.py` `c3d8aaa50a83fb218da3666b46381cece45fa8323d0152a34437eda006b695b0`、`tests/test_native_console.py` `a700a1ae390805c59aae2f764d4a3d381c0ee47365574fcf19a6cef9ae3a455b`）；`token` 元数据保持不变（`settings.json` 元数据较上次记录变为 30 字节 / `2026-12-22T16:03:41Z`，系运行中的 TouchUI 既有状态，部署脚本不触碰 `%LOCALAPPDATA%\PocketHC` 用户数据）。部署时运行中的 TouchUI（pythonw PID 3604、3880、4160）与 SharpCap（PID 14968）均未关闭或操作；正在运行的原生控制台仍持有旧界面，需重新打开加载新快捷按钮。部署后尝试在安装目录用随包 Python 运行 `test_native_console.py`，但 Surface 连接在测试完成前中断（本地客户端随后终止），因此**本轮安装目录随包测试未取得结果**，远端临时 zip/部署脚本也因失联尚未清理；本地与干净源码包测试结果见上条。
+
+## 2026-12-23 — 原生控制台：卡片顺序调整（Focuser 置底）
+
+- **卡片顺序**：调整为 Camera → Mount → Solve & annotation → Catalog → Capture → Focuser；Solve 与 Catalog 位于 Capture 之前，Focuser 移至最末尾。仅调整构建顺序，各卡片控件、命令、权限与安全守卫不变。
+- **测试与文档**：更新卡片顺序断言与 `AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/QUICK_START.md` 中的顺序说明。本机验证：`python3 -m pytest -q` **710 passed**；`python3 tools/control_behavior_test.py` **59/59 scenarios passed**；干净源码包 **99 files**、`release-scan.json` 检查 100 文件 0 问题（ZIP SHA-256 `6705c70259ff4c9f79d30aeea05d1b2fb6135afa54c4bb02a6827a03ec82c6ea`）；干净副本 `python3 -m unittest discover -s tests -t tests -q` **287 OK**。未操作真实设备，未 commit/push。
+
+- **Surface Go 3 部署（2026-12-23，`192.168.31.70`）**：原位更新 7 个变化文件（`AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/QUICK_START.md`、`release-manifest.json`、`scripts/native_console.py`、`SHA256SUMS`、`tests/test_native_console.py`），更新前备份包源文件至 `C:\PocketHC-installed-backup-20261223-pre-card-order`（449 文件）；manifest **99/99**、`SHA256SUMS` **101/101** 一致，7 个文件 SHA-256 与本地一致（`scripts/native_console.py` `eb29ed77f2b9dbbd8eb08a135b2740b1a78277a85ae439c6434b912d826a5009`、`tests/test_native_console.py` `66f810dcdfb49eab3067523a499698e1b3cc9dbd2392c15cc2f8bb32fb1c99bb`）；随包运行时 `unittest discover -s tests -t tests -p test_native_console.py -q` **67 OK**；`token` 与 `settings.json` 元数据保持不变（未读取/输出凭证内容）。部署时运行中的 TouchUI（pythonw PID 15688、16628、17196）与 SharpCap（PID 14968）均未关闭或操作；远端临时上传文件已清理（含上一轮遗留 zip）；运行中的原生控制台需重新打开加载新顺序；未操作真实设备，未 commit/push。
+
+## 2026-12-23 — Release 0.1.0-preview-20261223
+
+- **版本与发布**：版本号升至 `0.1.0-preview-20261223`（`tools/build_package.py`、Inno Setup `AppVersion`、`docs/QUICK_START.md`、`docs/DEVELOPMENT.md` 示例与三语 README 当前版本引用）；干净源码包 `TouchUI-for-SharpCap.zip`：大小 2,314,520 字节，SHA-256 `230c51093d6e7ed659770bcb5ff1304c6330e88e32b9c642215adbfd73e1d8b9`，manifest 99 文件、扫描 100 文件 0 问题。在 Windows 构建主机 `FEIXINGCHUAN-M9`（`192.168.31.211`）用 Inno Setup 7 与 CPython 3.13.5 运行时编译 per-user 安装包 `TouchUI-for-SharpCap-Setup-0.1.0-preview-20261223.exe`：大小 13,227,034 字节，SHA-256 `1f3d0a54c07914034148262e317a2c0059674e9f3efe9a79a2ffae1d9ad60ccd`；未做代码签名。
+- **README**：三语 README 的本次更新只保留一句，概述原生控制台短文案、单行 ✓/× 状态栏、曝光/增益快捷预设、大号调焦按钮、分段星表分类、卡片顺序（Camera → Mount → Solve & annotation → Catalog → Capture → Focuser）以及启动器设置页在 150% Windows 缩放下无需滚动的调整。
+- **验证**：本机 `python3 -m pytest -q` **710 passed**；`python3 tools/control_behavior_test.py` **59/59 scenarios passed**；最终发布源码 ZIP 解压副本 `python3 -m unittest discover -s tests -t tests -q` **287 OK**。本轮安装包仅构建并校验 SHA-256，未重新安装到 Surface Go 3，也未做真机/物理触控验证。

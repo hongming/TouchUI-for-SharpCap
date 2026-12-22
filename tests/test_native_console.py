@@ -865,18 +865,39 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertTrue(self.pump(lambda: app.connected and app.camera is not None))
         app._apply_responsive_layout(app.px(340))
         self.assertTrue(app._compact)
+        self.assertEqual(app._cards, [
+            app.camera_card, app.mount_card, app.solve_card,
+            app.catalog_card, app.capture_card, app.focuser_card])
         self.assertEqual(app._preset_columns, 3)
         cols = [int(btn.grid_info()['column'])
                 for btn in app._exposure_preset_buttons.values()]
         self.assertTrue(cols)
         self.assertLessEqual(max(cols), 2)
+        gain_cols = [int(btn.grid_info()['column'])
+                     for btn in app._gain_preset_buttons.values()]
+        self.assertTrue(gain_cols)
+        self.assertLessEqual(max(gain_cols), 2)
+        for btn in list(app._exposure_preset_buttons.values()) + list(
+                app._gain_preset_buttons.values()):
+            self.assertEqual(str(btn.grid_info().get('sticky')), 'ew')
         expected_wrap = max(app.px(120), app.px(340) - app.px(26) - 2 * app.px(10) - 2 * app.px(12))
         self.assertEqual(int(app.mount_info_label.cget('wraplength')), expected_wrap)
         self.assertEqual(int(app.camera_menu.cget('width')), 16)
-        self.assertEqual(int(app.kind_menu.cget('width')), 12)
-        self.assertEqual(app.stop_btn.pack_info()['side'], 'top')
+        self.assertEqual(len(app.kind_buttons), 5)
+        self.assertEqual(app.kind_bar.pack_info()['side'], 'top')
+        self.assertEqual(app.kind_bar.pack_info()['fill'], 'x')
+        self.assertEqual(app.search_btn.pack_info()['side'], 'left')
+        app.kind_bar.update_idletasks()
+        self.assertLessEqual(app.kind_bar.winfo_reqwidth(), expected_wrap)
+        self.assertEqual([int(btn.grid_info()['row'])
+                          for btn in app.kind_buttons], [0, 0, 0, 1, 1])
+        self.assertEqual(app.stop_btn.pack_info()['side'], 'left')
         self.assertEqual(app.stop_btn.pack_info()['fill'], 'x')
+        self.assertEqual(app.theme_menu.pack_info()['side'], 'right')
         self.assertEqual(app.exposure_apply_btn.pack_info()['side'], 'top')
+        self.assertEqual(app.exposure_presets.pack_info()['side'], 'top')
+        self.assertEqual(app.gain_apply_btn.pack_info()['side'], 'top')
+        self.assertEqual(app.gain_presets.pack_info()['side'], 'top')
         self.assertEqual(app.camera_switch_btn.pack_info()['side'], 'top')
         self.assertEqual(app.tracking_btn.pack_info()['side'], 'top')
         self.assertEqual(app.annotate_btn.pack_info()['side'], 'top')
@@ -884,9 +905,11 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertEqual(app.solve_sync_btn.pack_info()['side'], 'left')
         self.assertEqual(app.solve_btn.pack_info()['side'], 'left')
         self.assertEqual(int(app.sharpcap_status_label.cget('wraplength')), expected_wrap)
-        self.assertEqual(app.conn_pill.winfo_manager(), 'grid')
-        self.assertEqual(int(app.camera_pill.grid_info().get('column')), 1)
-        self.assertEqual(int(app.mount_pill.grid_info().get('columnspan')), 2)
+        for pill in (app.conn_pill, app.camera_pill, app.mount_pill):
+            self.assertEqual(pill.winfo_manager(), 'pack')
+            self.assertEqual(pill.pack_info()['side'], 'left')
+        app._pills_frame.update_idletasks()
+        self.assertLessEqual(app._pills_frame.winfo_reqwidth(), app.px(340))
         self.assertEqual(str(app.gain_apply_btn.pack_info()['fill']), 'x')
         # Empty notice row stays hidden in compact mode to save header height.
         self.assertEqual(app.notice_label.winfo_manager(), '')
@@ -901,11 +924,24 @@ class NativeConsoleUiTests(unittest.TestCase):
         cols = [int(btn.grid_info()['column'])
                 for btn in app._exposure_preset_buttons.values()]
         self.assertLessEqual(max(cols), 4)
+        gain_cols = [int(btn.grid_info()['column'])
+                     for btn in app._gain_preset_buttons.values()]
+        self.assertLessEqual(max(gain_cols), 4)
+        for btn in list(app._exposure_preset_buttons.values()) + list(
+                app._gain_preset_buttons.values()):
+            self.assertEqual(str(btn.grid_info().get('sticky')), 'ew')
         self.assertEqual(int(app.mount_info_label.cget('wraplength')), 0)
         self.assertEqual(int(app.camera_menu.cget('width')), 0)
-        self.assertEqual(int(app.kind_menu.cget('width')), 0)
+        self.assertEqual(app.kind_bar.pack_info()['side'], 'top')
+        self.assertEqual(app.search_btn.pack_info()['side'], 'left')
+        self.assertEqual([int(btn.grid_info()['row'])
+                          for btn in app.kind_buttons], [0, 0, 0, 0, 0])
         self.assertEqual(app.stop_btn.pack_info()['side'], 'right')
+        self.assertEqual(app.theme_menu.pack_info()['side'], 'right')
         self.assertEqual(app.exposure_apply_btn.pack_info()['side'], 'left')
+        self.assertEqual(app.exposure_presets.pack_info()['side'], 'left')
+        self.assertEqual(app.gain_apply_btn.pack_info()['side'], 'left')
+        self.assertEqual(app.gain_presets.pack_info()['side'], 'left')
         self.assertEqual(app.camera_switch_btn.pack_info()['side'], 'left')
         self.assertEqual(app.tracking_btn.pack_info()['side'], 'left')
         self.assertEqual(app.annotate_btn.pack_info()['side'], 'left')
@@ -913,14 +949,17 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertEqual(int(app.sharpcap_status_label.cget('wraplength')), 0)
         self.assertEqual(app.notice_label.pack_info()['side'], 'left')
         self.assertEqual(app.notice_label.winfo_manager(), 'pack')
-        self.assertEqual(app.conn_pill.winfo_manager(), 'pack')
+        for pill in (app.conn_pill, app.camera_pill, app.mount_pill):
+            self.assertEqual(pill.winfo_manager(), 'pack')
+            self.assertEqual(pill.pack_info()['side'], 'left')
 
         # Theme rebuilds keep the narrow layout instead of widening again.
         app._apply_responsive_layout(app.px(340))
         app.set_theme('deep-red')
         self.assertTrue(app._compact)
         self.assertEqual(app._preset_columns, 3)
-        self.assertEqual(app.stop_btn.pack_info()['side'], 'top')
+        self.assertEqual(app.stop_btn.pack_info()['side'], 'left')
+        self.assertEqual(app.theme_menu.pack_info()['side'], 'right')
 
     def test_compact_startup_guard_restores_launcher_sized_window(self):
         app = self.make_app()
@@ -968,8 +1007,15 @@ class NativeConsoleUiTests(unittest.TestCase):
         app = self.make_app()
         self.assertTrue(self.pump(lambda: app.connected and app.camera is not None and
                                   app.mount is not None))
-        self.assertEqual(app.camera_pill.cget('text'), '相机: 已连接')
-        self.assertEqual(app.mount_pill.cget('text'), '底座: 已连接')
+        self.assertEqual(app.conn_pill.cget('text'), 'UI ✓')
+        self.assertEqual(app.camera_pill.cget('text'), '相机 ✓')
+        self.assertEqual(app.mount_pill.cget('text'), '底座 ✓')
+        self.assertEqual(str(app.conn_pill.cget('font')), str(app._font('small_bold')))
+        self.assertEqual(str(app.camera_pill.cget('font')), str(app._font('small_bold')))
+        self.assertEqual(str(app.mount_pill.cget('font')), str(app._font('small_bold')))
+        self.assertFalse(hasattr(app, 'title_box'))
+        self.assertEqual(set(app.title_row.winfo_children()),
+                         {app.theme_menu, app.stop_btn})
         self.assertNotIn('Test Camera', app.camera_pill.cget('text'))
         self.assertNotIn('Sim Mount', app.mount_pill.cget('text'))
         self.assertEqual(app.camera_choice_var.get(), 'Test Camera')
@@ -982,22 +1028,22 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.gateway.state['camera']['device_open'] = False
         self.assertTrue(self.pump(
             lambda: app.camera and app.camera.get('device_open') is False))
-        self.assertEqual(app.camera_pill.cget('text'), '相机: 未打开')
+        self.assertEqual(app.camera_pill.cget('text'), '相机 ×')
         self.assertNotIn('Test Camera', app.camera_pill.cget('text'))
         self.gateway.state['camera']['connected'] = False
         self.assertTrue(self.pump(
             lambda: app.camera and app.camera.get('connected') is False))
-        self.assertEqual(app.camera_pill.cget('text'), '相机: 未连接')
+        self.assertEqual(app.camera_pill.cget('text'), '相机 ×')
         self.gateway.state['mount']['identity']['allowed'] = False
         self.assertTrue(self.pump(
             lambda: app.mount and app.mount.get('identity', {}).get('allowed') is False))
-        self.assertEqual(app.mount_pill.cget('text'), '底座: 不可用')
+        self.assertEqual(app.mount_pill.cget('text'), '底座 ×')
         self.assertNotIn('Sim Mount', app.mount_pill.cget('text'))
 
     def test_touch_drag_scrolls_page_from_labels_and_buttons(self):
         app = self.make_app()
         self.assertTrue(self.pump(lambda: app.connected and app.camera is not None))
-        for widget in (app.header, app.title_box, app.body, app.canvas,
+        for widget in (app.header, app._pills_frame, app.body, app.canvas,
                        app.mount_card, app.exposure_value, app.save_btn,
                        app.raw_btn, app.conn_pill):
             self.assertIn(nc.PAN_SCROLL_TAG, widget.bindtags())
@@ -1032,9 +1078,11 @@ class NativeConsoleUiTests(unittest.TestCase):
             self.assertAlmostEqual(moves[-1], 0.14)
             ev.y_root = 1300
             self.assertEqual(app._on_pan_motion(ev), 'break')
+            app._flush_pan_scroll()
             self.assertAlmostEqual(moves[-1], 0.0)
             ev.y_root = -200
             self.assertEqual(app._on_pan_motion(ev), 'break')
+            app._flush_pan_scroll()
             self.assertAlmostEqual(moves[-1], 0.5)
             self.assertEqual(app._on_pan_release(ev), 'break')
             self.assertIsNone(app._pan_state)
@@ -1056,6 +1104,18 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertIsNone(app._on_global_pointer_release(ev))
         self.assertIsNone(app._pan_state)
         self.assertEqual(str(app.save_btn.cget('state')), 'normal')
+
+    def test_unchanged_poll_snapshot_skips_redundant_render(self):
+        app = self.make_app()
+        self.assertTrue(self.pump(lambda: app.connected and app.camera is not None))
+        app._last_poll_signature = app._poll_state_signature()
+        with mock.patch.object(app, '_render') as render:
+            app._render_after_poll()
+            render.assert_not_called()
+            app.camera = dict(app.camera or {})
+            app.camera['capturing'] = not bool(app.camera.get('capturing'))
+            app._render_after_poll()
+            render.assert_called_once_with()
 
     def test_touch_drag_scrolls_catalog_list_and_tap_selects(self):
         app = self.make_app()
@@ -1177,6 +1237,41 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertEqual(app._exposure_preset_buttons[100.0].cget('bg'),
                          app.colors['select'])
 
+    def test_active_gain_preset_is_highlighted_and_applies(self):
+        app = self.make_app()
+        self.assertTrue(self.pump(lambda: app.connected and app.camera is not None))
+        self.assertEqual(len(app._gain_preset_buttons), 9)
+        self.assertEqual(app._gain_preset_buttons[200.0].cget('text'), '200')
+        self.assertEqual(app._gain_preset_buttons[0.0].cget('text'), '0')
+        for btn in app._gain_preset_buttons.values():
+            self.assertEqual(str(btn.grid_info().get('sticky')), 'ew')
+            self.assertNotEqual(btn.cget('bg'), app.colors['select'])
+        app.camera['controls']['Gain']['value'] = 100.0
+        app._render_camera()
+        self.assertEqual(app._gain_preset_buttons[100.0].cget('bg'),
+                         app.colors['select'])
+        app._dirty['Gain'] = True
+        app._pending['Gain'] = 25.0
+        app._render_camera()
+        self.assertEqual(app._gain_preset_buttons[25.0].cget('bg'),
+                         app.colors['select'])
+        self.assertNotEqual(app._gain_preset_buttons[100.0].cget('bg'),
+                            app.colors['select'])
+        self.assertEqual(str(app._gain_preset_buttons[25.0].cget('highlightbackground')),
+                         app.colors['accent'])
+        app._reset_camera_edits()
+        app._render_camera()
+        app._gain_preset_buttons[200.0].invoke()
+        self.assertTrue(self.pump(
+            lambda: self.gateway.count('camera.set') >= 1))
+        self.assertEqual(self.gateway.calls_for('camera.set')[-1],
+                         {'name': 'Gain', 'value': 200.0})
+        self.assertTrue(self.pump(
+            lambda: self.gateway.state['camera']['controls']['Gain']['value'] == 200.0))
+        self.assertTrue(self.pump(lambda: '200.00' in app.gain_value.cget('text')))
+        self.assertTrue(self.pump(
+            lambda: app._gain_preset_buttons[200.0].cget('bg') == app.colors['select']))
+
     def test_initial_poll_populates_camera_mount_and_rates(self):
         app = self.make_app()
         self.assertTrue(self.pump(lambda: app.connected and app.camera is not None))
@@ -1186,7 +1281,9 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertIn('10.00', app.gain_value.cget('text'))
         self.assertFalse(hasattr(app, 'rate_var'))
         self.assertIn('Sim Mount', app.mount_name_label.cget('text'))
-        self.assertIn('连接', app.conn_pill.cget('text') + ' ' + app.mount_state_label.cget('text'))
+        self.assertEqual(app.conn_pill.cget('text'), 'UI ✓')
+        self.assertEqual(app.camera_pill.cget('text'), '相机 ✓')
+        self.assertEqual(app.mount_pill.cget('text'), '底座 ✓')
         self.assertEqual(str(app.stop_btn.cget('state')), 'normal')
         self.assertEqual(str(app.save_btn.cget('state')), 'normal')
         self.assertEqual(str(app.raw_btn.cget('state')), 'normal')
@@ -1467,7 +1564,10 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.gateway.behavior['catalog_handler'] = handler
         app = self.make_app()
         self.assertTrue(self.pump(lambda: app.connected and app.camera is not None))
-        app.kind_var.set(app.kind_display[1])  # Messier auto-loads directly
+        app.kind_buttons[1].invoke()  # Messier auto-loads directly
+        self.assertEqual(app.kind_var.get(), app.kind_display[1])
+        self.assertEqual(str(app.kind_buttons[1].cget('bg')), app.colors['accent'])
+        self.assertEqual(str(app.kind_buttons[0].cget('bg')), app.colors['button'])
         self.assertTrue(self.pump(lambda: len(app.catalog_visible) == 2 and
                                   not app._busy['catalog']))
         self.assertEqual(queries[-1], {'limit': 200, 'kinds': ['messier'],
@@ -1475,7 +1575,7 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertEqual(str(app.search_entry.cget('state')), 'disabled')
         self.assertEqual(app.search_btn.cget('text'), '刷新列表')
         self.assertEqual(app.catalog_visibility_label.cget('text'),
-                         '低于 30° 的目标不可选')
+                         '低于 30° 不可选')
         row_up = app.catalog_list.get(0)
         row_down = app.catalog_list.get(1)
         self.assertIn('M 1', row_up)
@@ -1528,7 +1628,7 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertNotIn('Dec', row)
         self.assertNotIn('高度', row)
         self.assertEqual(app.catalog_visibility_label.cget('text'),
-                         'GoTo 仍由后端检查 30° 高度角与站点数据。')
+                         'GoTo 仍检查 30° 高度角。')
 
     def test_catalog_paging_shows_more_and_reflows_with_window_width(self):
         targets = [
@@ -1888,7 +1988,7 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertEqual(str(app.focuser_minus_btn.cget('state')), 'normal')
         self.assertEqual(str(app.focuser_plus_btn.cget('state')), 'normal')
         self.assertEqual(str(app.focuser_stop_btn.cget('state')), 'normal')
-        self.assertIn('仅向 SharpCap 中已选中的电动调焦器', app.focuser_note_label.cget('text'))
+        self.assertEqual(app.focuser_note_label.cget('text'), '')
 
         app.focuser_target_var.set('1200')
         self.assertTrue(app._focuser_target_dirty)
@@ -1976,7 +2076,7 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertTrue(self.pump(
             lambda: app.focuser and app.focuser.get('available') is False))
         self.assertIn('未选择', app.focuser_state_label.cget('text'))
-        self.assertIn('未在 SharpCap 中选择电动调焦器', app.focuser_note_label.cget('text'))
+        self.assertIn('未在 SharpCap 中选择调焦器', app.focuser_note_label.cget('text'))
         self.assertEqual(str(app.focuser_target_entry.cget('state')), 'disabled')
         self.assertEqual(str(app.focuser_move_btn.cget('state')), 'disabled')
         self.assertEqual(str(app.focuser_stop_btn.cget('state')), 'disabled')
@@ -2043,7 +2143,7 @@ class NativeConsoleUiTests(unittest.TestCase):
         app = self.make_app()
         self.assertTrue(self.pump(lambda: app.connected and app._focuser_error))
         self.assertIsNone(app.focuser)
-        self.assertIn('读取电动调焦状态失败', app.focuser_note_label.cget('text'))
+        self.assertIn('读取调焦状态失败', app.focuser_note_label.cget('text'))
         self.assertEqual(str(app.focuser_move_btn.cget('state')), 'disabled')
         self.assertEqual(str(app.focuser_stop_btn.cget('state')), 'disabled')
 
@@ -2124,6 +2224,9 @@ class NativeConsoleUiTests(unittest.TestCase):
         for widget in (app.binning_menu, app.binning_apply_btn, app.colour_menu,
                        app.colour_apply_btn, app.output_menu, app.output_apply_btn):
             self.assertEqual(str(widget.cget('state')), 'disabled')
+        for button in list(app._exposure_preset_buttons.values()) + list(
+                app._gain_preset_buttons.values()):
+            self.assertEqual(str(button.cget('state')), 'disabled')
         app._apply_binning()
         app._apply_colour_space()
         app._apply_output_format()
@@ -2139,7 +2242,7 @@ class NativeConsoleUiTests(unittest.TestCase):
             lambda: app.camera and app.camera.get('device_open') is True))
         self.assertEqual(str(app.colour_menu.cget('state')), 'disabled')
         self.assertEqual(str(app.output_apply_btn.cget('state')), 'disabled')
-        self.assertIn('当前输出格式不受支持', app.capture_format_note_label.cget('text'))
+        self.assertIn('格式不受支持', app.capture_format_note_label.cget('text'))
         self.assertIn('请选择 PNG 或 FITS 输出格式后再进行原始拍摄',
                       app.still_reason_label.cget('text'))
         self.assertEqual(app.still_reason_label.winfo_manager(), 'pack')
@@ -2153,7 +2256,7 @@ class NativeConsoleUiTests(unittest.TestCase):
             'available_values': ['PNG file (*.png)', 'AVI file (*.avi)']})
         self.gateway.state['camera']['controls']['ColourSpace']['read_only'] = False
         self.assertTrue(self.pump(
-            lambda: '当前输出格式不受支持' not in
+            lambda: '格式不受支持' not in
             app.capture_format_note_label.cget('text')))
         app._busy['format'] = True
         app._render()
@@ -2333,7 +2436,9 @@ class NativeConsoleUiTests(unittest.TestCase):
             lambda: self.gateway.count('camera.recording.stop') == 2 and
             not app._busy['recording']))
         self.assertIn('停止请求已发送，等待 SharpCap 确认', app.notice_label.cget('text'))
-        self.assertIn('停止请求已发送，等待 SharpCap 确认', app.record_info_label.cget('text'))
+        self.assertTrue(self.pump(
+            lambda: '停止请求已发送，等待 SharpCap 确认' in
+            app.record_info_label.cget('text')))
         self.assertNotIn('录制已停止', app.notice_label.cget('text'))
         self.assertEqual(str(app.record_stop_btn.cget('state')), 'normal')
 
@@ -2384,8 +2489,8 @@ class NativeConsoleUiTests(unittest.TestCase):
 
     def test_english_and_traditional_chinese_new_labels(self):
         for language, state_text, still_text, idle_text in (
-                ('en', 'Position 1000', 'Capture raw still', 'Idle'),
-                ('zh-TW', '位置 1000', '拍攝真實單幀', '空閒')):
+                ('en', 'Position 1000', 'Capture still', 'Idle'),
+                ('zh-TW', '位置 1000', '拍攝單幀', '空閒')):
             app = self.make_app(language=language)
             self.assertTrue(self.pump(
                 lambda app=app: app.connected and app.focuser is not None))
@@ -2455,7 +2560,7 @@ class NativeConsoleUiTests(unittest.TestCase):
             'camera': None, 'connected': False, 'device_open': False, 'controls': {}}
         app = self.make_app()
         self.assertTrue(self.pump(lambda: app.connected and app.camera is not None))
-        self.assertEqual(app.camera_pill.cget('text'), '相机: 未连接')
+        self.assertEqual(app.camera_pill.cget('text'), '相机 ×')
         self.assertNotIn('Test Camera', app.camera_pill.cget('text'))
         self.assertIn('未连接', app.camera_state_label.cget('text'))
         self.assertIn('不可用', app.exposure_value.cget('text'))
@@ -2465,9 +2570,9 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertEqual(self.gateway.count('camera.save_viewed'), 0)
 
     def test_english_and_traditional_chinese_labels(self):
-        for language, open_text, closed_text, cam_pill, mount_pill in (
-                ('en', 'Open', 'Disconnected', 'Camera: Connected', 'Mount: Connected'),
-                ('zh-TW', '已開啟', '未連線', '相機: 已連線', '底座: 已連線')):
+        for language, open_text, closed_text, cam_pill, mount_pill, cam_cross in (
+                ('en', 'Open', 'Disconnected', 'Camera ✓', 'Mount ✓', 'Camera ×'),
+                ('zh-TW', '已開啟', '未連線', '相機 ✓', '底座 ✓', '相機 ×')):
             self.gateway.state['camera']['connected'] = True
             self.gateway.state['camera']['device_open'] = True
             app = self.make_app(language=language)
@@ -2480,7 +2585,7 @@ class NativeConsoleUiTests(unittest.TestCase):
             self.gateway.state['camera']['connected'] = False
             self.assertTrue(self.pump(
                 lambda app=app: app.camera_state_label.cget('text') == closed_text))
-            self.assertIn(closed_text, app.camera_pill.cget('text'))
+            self.assertEqual(app.camera_pill.cget('text'), cam_cross)
             app.on_close(destroy_root=False)
             for child in list(self.root.winfo_children()):
                 child.destroy()

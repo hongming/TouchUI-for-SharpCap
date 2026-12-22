@@ -83,7 +83,7 @@ python tools/build_package.py --out dist/TouchUI-for-SharpCap
 The installer is built on Windows with Inno Setup 7:
 
 ```powershell
-python tools\build_windows_installer.py --version 0.1.0-preview-20261220b --out-dir <output-dir> [--runtime-dir <python-install-dir>]
+python tools\build_windows_installer.py --version 0.1.0-preview-20261223 --out-dir <output-dir> [--runtime-dir <python-install-dir>]
 ```
 
 - `packaging/windows/TouchUI-for-SharpCap.iss` defines a per-user install (`PrivilegesRequired=lowest`), default directory `%LOCALAPPDATA%\Programs\PocketHC`, Start-menu and optional desktop shortcuts, and bundled runtime paths.

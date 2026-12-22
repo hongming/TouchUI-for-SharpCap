@@ -412,11 +412,11 @@ class LauncherUI(object):
         return btn
 
     def add_row(self, parent, text, command, icon=None, subtitle=None,
-                state='normal', height=58, **kwargs):
+                state='normal', height=58, gap=4, **kwargs):
         btn = TouchButton(parent, self.theme, text=text, command=command,
                           kind='row', icon=icon, subtitle=subtitle,
                           height=height, state=state, **kwargs)
-        btn.pack(fill='x', pady=(0, self.s(4)))
+        btn.pack(fill='x', pady=(0, self.s(gap)))
         return btn
 
     def add_link(self, parent, text, command, icon=None, state='normal',
@@ -1128,18 +1128,18 @@ class LauncherUI(object):
             self.add_link(body, self.app._t('返回'), self.app.go_back,
                           fg=self.color('muted'))
 
-    def _group_heading(self, parent, text):
+    def _group_heading(self, parent, text, top=3, bottom=1):
         lbl = self.make_label(parent, text, style='small_bold',
                               fg=self.color('small'), anchor='w')
-        lbl.pack(fill='x', pady=(self.s(3), self.s(1)))
+        lbl.pack(fill='x', pady=(self.s(top), self.s(bottom)))
         return lbl
 
     def _render_settings(self):
         body = self._prepare(scroll=True, pad_y=4)
         title = self.make_label(body, self.app._t('设置'), style='heading',
                                 anchor='w')
-        title.pack(fill='x', pady=(0, self.s(2)))
-        self._group_heading(body, self.app._t('连接'))
+        title.pack(fill='x', pady=(0, self.s(1)))
+        self._group_heading(body, self.app._t('连接'), top=2)
         gateway = (self.app.snapshot or {}).get('gateway') or {}
         ready = self.app.runtime_state == 'ready'
         lan_on = bool(gateway.get('lan_enabled'))
@@ -1152,7 +1152,7 @@ class LauncherUI(object):
         lan_row = self.add_row(
             body, self.app._t('局域网访问'),
             self.app.settings_lan_action, icon='wifi', subtitle=lan_sub,
-            state=lan_state)
+            state=lan_state, gap=3)
         self.allow_lan_switch = lan_row
         code_sub = self.app._t('显示、隐藏或复制六位连接码')
         if not self.app.short_code:
@@ -1160,23 +1160,28 @@ class LauncherUI(object):
         self.add_row(body, self.app._t('本机连接码'),
                      self.app.open_local_from_settings, icon='pc',
                      subtitle=code_sub,
-                     state='disabled' if (not self.app.short_code or self.app.busy) else 'normal')
+                     state='disabled' if (not self.app.short_code or self.app.busy) else 'normal',
+                     gap=3)
 
-        self._group_heading(body, self.app._t('帮助与诊断'))
+        self._group_heading(body, self.app._t('帮助与诊断'), top=2)
         self.add_row(body, self.app._t('连接诊断'),
                      self.app.show_diagnostics, icon='info',
-                     subtitle=self.app._t('查看 SharpCap、Bridge 与 Gateway 状态'))
+                     subtitle=self.app._t('查看 SharpCap、Bridge 与 Gateway 状态'),
+                     gap=3)
         self.add_row(body, self.app._t('故障排除'),
                      self.app.show_troubleshooting, icon='warn',
-                     subtitle=self.app._t('无法启动、无法扫码或连接失败时的步骤'))
+                     subtitle=self.app._t('无法启动、无法扫码或连接失败时的步骤'),
+                     gap=3)
         self.add_row(body, self.app._t('运行日志'), self.app.show_logs,
-                     icon='folder', subtitle=self.app._t('查看本次运行的记录'))
+                     icon='folder', subtitle=self.app._t('查看本次运行的记录'),
+                     gap=3)
         self.add_row(body, self.app._t('高级选项'), self.app.show_advanced,
-                     icon='gear', subtitle=self.app._t('刷新状态、启动或停止控制服务等'))
+                     icon='gear', subtitle=self.app._t('刷新状态、启动或停止控制服务等'),
+                     gap=3)
 
-        self._group_heading(body, self.app._t('关于'))
+        self._group_heading(body, self.app._t('关于'), top=2)
         about = self.add_card(body, bg='card', padx=14, pady=6)
-        about.pack(fill='x', pady=(0, self.s(4)))
+        about.pack(fill='x', pady=(0, self.s(3)))
         name = self.make_label(about, 'TouchUI for SharpCap', style='body_bold',
                                anchor='w', wrap=False)
         name.pack(fill='x')
@@ -1191,7 +1196,7 @@ class LauncherUI(object):
         note.pack(fill='x', pady=(self.s(2), 0))
         back = self.add_button(body, self.app._t('返回启动器'),
                                self.app.go_back, kind='link', height=44)
-        back.pack(pady=(self.s(3), self.s(0)))
+        back.pack(pady=(self.s(2), self.s(0)))
 
     def _render_diagnostics(self):
         body = self._prepare(scroll=True, pad_y=14)

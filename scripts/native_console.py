@@ -120,8 +120,7 @@ THEME_ORDER = ('dark', 'red', 'deep-red', 'light')
 
 EN = {
     'window_title': 'TouchUI for SharpCap — Native Console',
-    'app_title': 'TouchUI Native',
-    'subtitle': 'Core controls · local loopback Gateway',
+    'ui': 'UI',
     'connected': 'Connected',
     'disconnected': 'Disconnected',
     'auth_failed': 'Authentication failed; check the local credential',
@@ -188,14 +187,14 @@ EN = {
     'stop_unconfirmed': 'Stop unconfirmed — check the mount state',
     'stop_idle': 'Mount is not moving',
     'stop_failed': 'Stop failed: {message}',
-    'catalog': 'Offline catalog',
+    'catalog': 'Catalog',
     'search_placeholder': 'Name or designation (for example M42 or NGC 7000)',
     'search': 'Search',
-    'kind_all': 'All kinds',
+    'kind_all': 'All',
     'kind_messier': 'Messier',
     'kind_deep_sky': 'Deep sky',
-    'kind_star': 'Bright stars',
-    'kind_solar': 'Solar System',
+    'kind_star': 'Stars',
+    'kind_solar': 'Solar',
     'catalog_empty': 'No matching targets',
     'catalog_failed': 'Catalog query failed: {message}',
     'goto_target': 'GoTo selected target',
@@ -230,13 +229,13 @@ EN = {
     'status_gateway_down': 'Gateway unavailable — retrying',
     'status_stopped_ok': 'Stop confirmed',
     'status_stopped_unknown': 'Stop not confirmed',
-    'catalog_scan_note': 'GoTo still checks the 30° altitude limit and site data in the backend.',
+    'catalog_scan_note': 'GoTo still checks the 30° altitude limit.',
     'catalog_refresh_list': 'Refresh list',
     'catalog_altitude': 'Altitude {alt}°',
     'catalog_altitude_blocked': 'Altitude {alt}° · below {min}°',
     'catalog_altitude_unavailable': 'Altitude unavailable',
-    'catalog_visibility_unavailable': 'Site location or sidereal time unavailable; list targets cannot be selected',
-    'catalog_visibility_below_min': 'Targets below {min}° cannot be selected',
+    'catalog_visibility_unavailable': 'Site data unavailable; list targets disabled',
+    'catalog_visibility_below_min': 'Below {min}° cannot be selected',
     'catalog_show_more': 'Show more',
     'catalog_show_more_left': 'Show more ({n} left)',
     'mounted_identity': '{name}',
@@ -303,9 +302,9 @@ EN = {
     'output_format_set': 'Save format set: {value}',
     'output_format_set_failed': 'Save format change failed: {message}',
     'no_video_format': 'This camera does not offer AVI or SER save formats',
-    'capture_card': 'Real capture & recording',
-    'still_section': 'Raw still',
-    'recording_section': 'Video recording',
+    'capture_card': 'Capture',
+    'still_section': 'Still',
+    'recording_section': 'Recording',
     'capture_idle': 'Idle',
     'capture_capturing': 'Capturing still',
     'capture_cancelling': 'Cancelling',
@@ -323,11 +322,11 @@ EN = {
     'capture_summary_rec_starting': 'Recording · Starting',
     'capture_summary_rec_unconfirmed': 'Recording · Start unconfirmed',
     'capture_summary_rec_stopping': 'Recording · Stopping',
-    'capture_note_unknown': 'Output format unknown',
-    'capture_note_still': '{format}: Raw capture saves the original frame; the header Save view saves the display-stretched image; starting a recording switches to AVI or SER when needed.',
-    'capture_note_video': '{format}: Used for real video recording; Save view or Raw capture switches to PNG or FITS when needed.',
-    'capture_note_unsupported': 'The current output format is unsupported; select PNG, FITS, AVI or SER.',
-    'still_none': 'No raw capture yet',
+    'capture_note_unknown': 'Format unknown',
+    'capture_note_still': '{format} · Raw',
+    'capture_note_video': '{format} · Video',
+    'capture_note_unsupported': 'Unsupported format; use PNG, FITS, AVI or SER',
+    'still_none': 'No capture yet',
     'still_capturing_text': 'Capturing raw frame…',
     'still_cancelling_text': 'Cancelling raw capture…',
     'still_saved_text': 'Raw capture saved: {path} ({size} bytes)',
@@ -346,7 +345,7 @@ EN = {
     'record_overdue': 'Past the set duration; check SharpCap',
     'unknown_path': 'Unknown path',
     'unknown_error': 'Unknown error',
-    'still_capture_action': 'Capture raw still',
+    'still_capture_action': 'Capture still',
     'record_duration': 'Max duration (s)',
     'seconds_unit': 's',
     'start_recording': 'Start recording',
@@ -363,7 +362,7 @@ EN = {
     'recording_start_failed': 'Recording start failed: {message}',
     'recording_stopped': 'Recording stopped',
     'recording_stop_failed': 'Recording stop failed: {message}',
-    'focuser_card': 'Electric focuser',
+    'focuser_card': 'Focuser',
     'focuser_not_selected': 'Not selected',
     'focuser_disconnected_state': 'Disconnected',
     'focuser_status_unknown': 'Status unknown',
@@ -373,25 +372,23 @@ EN = {
     'focuser_position_value': 'Position: {value}',
     'focuser_temp_value': 'Temp: {value}',
     'focuser_range_value': 'Range: {value}',
-    'focuser_reading': 'Reading electric focuser status…',
-    'focuser_read_failed': 'Failed to read electric focuser status: {message}',
-    'focuser_unavailable_note': 'No electric focuser is selected in SharpCap; select and connect one in SharpCap (this console does not select, connect or disconnect focusers).',
+    'focuser_reading': 'Reading focuser status…',
+    'focuser_read_failed': 'Focuser status read failed: {message}',
+    'focuser_unavailable_note': 'No focuser selected in SharpCap.',
     'focuser_unsafe_note': 'This focuser cannot be moved safely.',
-    'focuser_reason_disconnected': 'The focuser is not connected in SharpCap; connect it in SharpCap (this console does not connect or disconnect it).',
+    'focuser_reason_disconnected': 'Focuser not connected in SharpCap.',
     'focuser_reason_connection_unknown': 'The focuser connection state cannot be confirmed; movement is disabled.',
     'focuser_reason_relative_only': 'This focuser does not support absolute positioning.',
     'focuser_reason_move_unavailable': 'This focuser does not expose a usable Move method.',
     'focuser_reason_position_unavailable': 'The focuser position cannot be read.',
     'focuser_reason_range_unavailable': 'The focuser travel range cannot be read.',
     'focuser_reason_motion_unavailable': 'The focuser motion state cannot be read.',
-    'focuser_move_hint': 'Sends explicit absolute-position commands only to the electric focuser selected in SharpCap; refused during capture, recording, solving, annotation or mount motion.',
-    'focuser_range_hint': 'Travel range: 0–{max} steps',
-    'focuser_no_stop_note': 'The driver exposes no stop method; motion cannot be stopped from this console.',
-    'focuser_move_unconfirmed_note': 'The last move has not been confirmed at its target position.',
-    'focuser_stop_unconfirmed_note': 'Focuser stop unconfirmed; check the focuser state and confirm the stop again.',
-    'focuser_slow_note': 'The focuser move is still waiting for SharpCap; if the driver Move blocks, stop must wait for SharpCap to recover.',
-    'focuser_partial_errors': 'Some focuser properties could not be read; unavailable items were skipped.',
-    'focuser_target_label': 'Target position',
+    'focuser_no_stop_note': 'No stop method exposed by the driver.',
+    'focuser_move_unconfirmed_note': 'Last move not confirmed at target.',
+    'focuser_stop_unconfirmed_note': 'Focuser stop unconfirmed; check and retry.',
+    'focuser_slow_note': 'Focuser move is waiting for SharpCap; stop waits if the driver is blocked.',
+    'focuser_partial_errors': 'Some focuser properties could not be read.',
+    'focuser_target_label': 'Target',
     'focuser_step_label': 'Step',
     'focuser_steps_unit': 'steps',
     'focuser_move': 'Move',
@@ -421,13 +418,12 @@ EN = {
     'focuser_stopped': 'Focuser stop confirmed at {position}',
     'focuser_stop_unconfirmed_notice': 'Focuser stop not confirmed; check the focuser state',
     'focuser_stop_failed': 'Focuser stop failed: {message}',
-    'focuser_slow_notice': 'Focuser command is still waiting for SharpCap; if the driver blocks, stop must wait for SharpCap to recover',
+    'focuser_slow_notice': 'Focuser command is waiting for SharpCap; stop waits if the driver is blocked',
 }
 
 ZH_CN = {
     'window_title': 'TouchUI for SharpCap — 原生控制台',
-    'app_title': 'TouchUI 原生控制台',
-    'subtitle': '核心控制 · 本机回环 Gateway',
+    'ui': 'UI',
     'connected': '已连接',
     'disconnected': '未连接',
     'auth_failed': '认证失败，请检查本机凭证',
@@ -494,13 +490,13 @@ ZH_CN = {
     'stop_unconfirmed': '停止未确认，请检查底座状态',
     'stop_idle': '底座未在移动',
     'stop_failed': '停止失败：{message}',
-    'catalog': '离线星表',
+    'catalog': '星表',
     'search_placeholder': '名称或编号（例如 M42 或 NGC 7000）',
     'search': '搜索',
-    'kind_all': '全部类型',
+    'kind_all': '全部',
     'kind_messier': 'Messier',
     'kind_deep_sky': '深空',
-    'kind_star': '亮星',
+    'kind_star': '恒星',
     'kind_solar': '太阳系',
     'catalog_empty': '没有匹配的目标',
     'catalog_failed': '星表查询失败：{message}',
@@ -536,13 +532,13 @@ ZH_CN = {
     'status_gateway_down': 'Gateway 不可用，正在重试',
     'status_stopped_ok': '已确认停止',
     'status_stopped_unknown': '停止未确认',
-    'catalog_scan_note': 'GoTo 仍由后端检查 30° 高度角与站点数据。',
+    'catalog_scan_note': 'GoTo 仍检查 30° 高度角。',
     'catalog_refresh_list': '刷新列表',
     'catalog_altitude': '高度 {alt}°',
     'catalog_altitude_blocked': '高度 {alt}° · 低于 {min}°',
     'catalog_altitude_unavailable': '高度角不可用',
-    'catalog_visibility_unavailable': '无法读取站点位置或恒星时，列表目标不可选',
-    'catalog_visibility_below_min': '低于 {min}° 的目标不可选',
+    'catalog_visibility_unavailable': '站点数据不可用，列表目标不可选',
+    'catalog_visibility_below_min': '低于 {min}° 不可选',
     'catalog_show_more': '显示更多',
     'catalog_show_more_left': '显示更多（剩余 {n}）',
     'mounted_identity': '{name}',
@@ -609,9 +605,9 @@ ZH_CN = {
     'output_format_set': '保存格式已设置：{value}',
     'output_format_set_failed': '保存格式设置失败：{message}',
     'no_video_format': '当前相机没有可用的 AVI 或 SER 保存格式',
-    'capture_card': '真实拍摄与录制',
-    'still_section': '真实单帧',
-    'recording_section': '视频录制',
+    'capture_card': '拍摄',
+    'still_section': '单帧',
+    'recording_section': '录制',
     'capture_idle': '空闲',
     'capture_capturing': '单帧采集中',
     'capture_cancelling': '正在取消',
@@ -629,11 +625,11 @@ ZH_CN = {
     'capture_summary_rec_starting': '录制中 · 启动中',
     'capture_summary_rec_unconfirmed': '录制中 · 启动未确认',
     'capture_summary_rec_stopping': '录制中 · 停止中',
-    'capture_note_unknown': '输出格式未知',
-    'capture_note_still': '{format}：原始拍摄会保存原始帧；顶栏“保存画面”保存显示拉伸画面；开始录制时会自动切换到 AVI 或 SER。',
-    'capture_note_video': '{format}：用于真实视频录制；点“保存画面”或“原始拍摄”时会自动切换到 PNG 或 FITS。',
-    'capture_note_unsupported': '当前输出格式不受支持；请选择 PNG、FITS、AVI 或 SER。',
-    'still_none': '尚未进行原始拍摄',
+    'capture_note_unknown': '格式未知',
+    'capture_note_still': '{format} · 原始',
+    'capture_note_video': '{format} · 视频',
+    'capture_note_unsupported': '格式不受支持；请选择 PNG、FITS、AVI 或 SER',
+    'still_none': '尚未拍摄',
     'still_capturing_text': '正在采集原始帧…',
     'still_cancelling_text': '正在取消原始拍摄…',
     'still_saved_text': '原始拍摄已保存：{path}（{size} 字节）',
@@ -652,7 +648,7 @@ ZH_CN = {
     'record_overdue': '已超过设定时长，请检查 SharpCap',
     'unknown_path': '未知路径',
     'unknown_error': '未知错误',
-    'still_capture_action': '拍摄真实单帧',
+    'still_capture_action': '拍摄单帧',
     'record_duration': '最长时长（秒）',
     'seconds_unit': '秒',
     'start_recording': '开始录制',
@@ -669,7 +665,7 @@ ZH_CN = {
     'recording_start_failed': '录制启动失败：{message}',
     'recording_stopped': '录制已停止',
     'recording_stop_failed': '录制停止失败：{message}',
-    'focuser_card': '电动调焦',
+    'focuser_card': '调焦器',
     'focuser_not_selected': '未选择',
     'focuser_disconnected_state': '未连接',
     'focuser_status_unknown': '状态未知',
@@ -679,25 +675,23 @@ ZH_CN = {
     'focuser_position_value': '当前位置：{value}',
     'focuser_temp_value': '温度：{value}',
     'focuser_range_value': '范围：{value}',
-    'focuser_reading': '正在读取电动调焦状态…',
-    'focuser_read_failed': '读取电动调焦状态失败：{message}',
-    'focuser_unavailable_note': '未在 SharpCap 中选择电动调焦器；请在 SharpCap 中选择并连接（本控制台不提供选择、连接或断开）。',
+    'focuser_reading': '正在读取调焦状态…',
+    'focuser_read_failed': '读取调焦状态失败：{message}',
+    'focuser_unavailable_note': '未在 SharpCap 中选择调焦器。',
     'focuser_unsafe_note': '当前调焦器无法安全移动。',
-    'focuser_reason_disconnected': '调焦器未连接；请在 SharpCap 中连接（本控制台不提供连接或断开）。',
+    'focuser_reason_disconnected': '调焦器未连接；请在 SharpCap 中连接。',
     'focuser_reason_connection_unknown': '无法确认调焦器连接状态；已禁用移动。',
     'focuser_reason_relative_only': '当前调焦器不支持绝对位置移动。',
     'focuser_reason_move_unavailable': '当前调焦器未提供可用的 Move 接口。',
     'focuser_reason_position_unavailable': '无法读取调焦器当前位置。',
     'focuser_reason_range_unavailable': '无法读取调焦器行程范围。',
     'focuser_reason_motion_unavailable': '无法读取调焦器运动状态。',
-    'focuser_move_hint': '仅向 SharpCap 中已选中的电动调焦器发送显式绝对位置命令；拍摄、录制、解析、标注或底座移动期间会被拒绝。',
-    'focuser_range_hint': '移动范围：0 ~ {max} 步',
-    'focuser_no_stop_note': '当前驱动未提供停止接口；移动中无法从本控制台停止。',
+    'focuser_no_stop_note': '当前驱动未提供停止接口。',
     'focuser_move_unconfirmed_note': '最近一次移动尚未确认到达目标位置。',
-    'focuser_stop_unconfirmed_note': '停止调焦未确认；请检查调焦器状态后重新确认停止。',
-    'focuser_slow_note': '调焦移动仍在等待 SharpCap 响应；若驱动 Move 阻塞，停止命令需等待 SharpCap 恢复。',
-    'focuser_partial_errors': '部分调焦器属性读取失败，已跳过不可用项。',
-    'focuser_target_label': '目标位置',
+    'focuser_stop_unconfirmed_note': '停止调焦未确认；请检查调焦器状态后重试。',
+    'focuser_slow_note': '调焦移动仍在等待 SharpCap 响应；若驱动阻塞，停止需等待恢复。',
+    'focuser_partial_errors': '部分调焦器属性读取失败，已跳过。',
+    'focuser_target_label': '目标',
     'focuser_step_label': '步进',
     'focuser_steps_unit': '步',
     'focuser_move': '移动',
@@ -727,13 +721,12 @@ ZH_CN = {
     'focuser_stopped': '调焦已停止：{position}',
     'focuser_stop_unconfirmed_notice': '停止调焦未确认，请检查调焦器状态',
     'focuser_stop_failed': '停止调焦失败：{message}',
-    'focuser_slow_notice': '调焦命令仍在等待 SharpCap 响应；若驱动阻塞，停止需等待 SharpCap 恢复',
+    'focuser_slow_notice': '调焦命令仍在等待 SharpCap 响应；若驱动阻塞，停止需等待恢复',
 }
 
 ZH_TW = {
     'window_title': 'TouchUI for SharpCap — 原生控制台',
-    'app_title': 'TouchUI 原生控制台',
-    'subtitle': '核心控制 · 本機回環 Gateway',
+    'ui': 'UI',
     'connected': '已連線',
     'disconnected': '未連線',
     'auth_failed': '驗證失敗，請檢查本機憑證',
@@ -800,13 +793,13 @@ ZH_TW = {
     'stop_unconfirmed': '停止未確認，請檢查底座狀態',
     'stop_idle': '底座未在移動',
     'stop_failed': '停止失敗：{message}',
-    'catalog': '離線星表',
+    'catalog': '星表',
     'search_placeholder': '名稱或編號（例如 M42 或 NGC 7000）',
     'search': '搜尋',
-    'kind_all': '全部類型',
+    'kind_all': '全部',
     'kind_messier': 'Messier',
     'kind_deep_sky': '深空',
-    'kind_star': '亮星',
+    'kind_star': '恆星',
     'kind_solar': '太陽系',
     'catalog_empty': '沒有符合的目標',
     'catalog_failed': '星表查詢失敗：{message}',
@@ -842,13 +835,13 @@ ZH_TW = {
     'status_gateway_down': 'Gateway 不可用，正在重試',
     'status_stopped_ok': '已確認停止',
     'status_stopped_unknown': '停止未確認',
-    'catalog_scan_note': 'GoTo 仍由後端檢查 30° 高度角與站點資料。',
+    'catalog_scan_note': 'GoTo 仍檢查 30° 高度角。',
     'catalog_refresh_list': '重新整理列表',
     'catalog_altitude': '高度 {alt}°',
     'catalog_altitude_blocked': '高度 {alt}° · 低於 {min}°',
     'catalog_altitude_unavailable': '高度角不可用',
-    'catalog_visibility_unavailable': '無法讀取站點位置或恆星時，列表目標不可選',
-    'catalog_visibility_below_min': '低於 {min}° 的目標不可選',
+    'catalog_visibility_unavailable': '站點資料不可用，列表目標不可選',
+    'catalog_visibility_below_min': '低於 {min}° 不可選',
     'catalog_show_more': '顯示更多',
     'catalog_show_more_left': '顯示更多（剩餘 {n}）',
     'mounted_identity': '{name}',
@@ -915,9 +908,9 @@ ZH_TW = {
     'output_format_set': '儲存格式已設定：{value}',
     'output_format_set_failed': '儲存格式設定失敗：{message}',
     'no_video_format': '目前相機沒有可用的 AVI 或 SER 儲存格式',
-    'capture_card': '真實拍攝與錄製',
-    'still_section': '真實單幀',
-    'recording_section': '影片錄製',
+    'capture_card': '拍攝',
+    'still_section': '單幀',
+    'recording_section': '錄製',
     'capture_idle': '空閒',
     'capture_capturing': '單幀擷取中',
     'capture_cancelling': '正在取消',
@@ -935,11 +928,11 @@ ZH_TW = {
     'capture_summary_rec_starting': '錄製中 · 啟動中',
     'capture_summary_rec_unconfirmed': '錄製中 · 啟動未確認',
     'capture_summary_rec_stopping': '錄製中 · 停止中',
-    'capture_note_unknown': '輸出格式未知',
-    'capture_note_still': '{format}：原始拍攝會儲存原始幀；頂欄「儲存畫面」儲存顯示拉伸畫面；開始錄製時會自動切換到 AVI 或 SER。',
-    'capture_note_video': '{format}：用於真實影片錄製；點「儲存畫面」或「原始拍攝」時會自動切換到 PNG 或 FITS。',
-    'capture_note_unsupported': '目前輸出格式不受支援；請選擇 PNG、FITS、AVI 或 SER。',
-    'still_none': '尚未進行原始拍攝',
+    'capture_note_unknown': '格式未知',
+    'capture_note_still': '{format} · 原始',
+    'capture_note_video': '{format} · 影片',
+    'capture_note_unsupported': '格式不受支援；請選擇 PNG、FITS、AVI 或 SER',
+    'still_none': '尚未拍攝',
     'still_capturing_text': '正在擷取原始幀…',
     'still_cancelling_text': '正在取消原始拍攝…',
     'still_saved_text': '原始拍攝已儲存：{path}（{size} 位元組）',
@@ -958,7 +951,7 @@ ZH_TW = {
     'record_overdue': '已超過設定時長，請檢查 SharpCap',
     'unknown_path': '未知路徑',
     'unknown_error': '未知錯誤',
-    'still_capture_action': '拍攝真實單幀',
+    'still_capture_action': '拍攝單幀',
     'record_duration': '最長時長（秒）',
     'seconds_unit': '秒',
     'start_recording': '開始錄製',
@@ -975,7 +968,7 @@ ZH_TW = {
     'recording_start_failed': '錄製啟動失敗：{message}',
     'recording_stopped': '錄製已停止',
     'recording_stop_failed': '錄製停止失敗：{message}',
-    'focuser_card': '電動調焦',
+    'focuser_card': '調焦器',
     'focuser_not_selected': '未選擇',
     'focuser_disconnected_state': '未連線',
     'focuser_status_unknown': '狀態未知',
@@ -985,25 +978,23 @@ ZH_TW = {
     'focuser_position_value': '目前位置：{value}',
     'focuser_temp_value': '溫度：{value}',
     'focuser_range_value': '範圍：{value}',
-    'focuser_reading': '正在讀取電動調焦狀態…',
-    'focuser_read_failed': '讀取電動調焦狀態失敗：{message}',
-    'focuser_unavailable_note': '未在 SharpCap 中選擇電動調焦器；請在 SharpCap 中選擇並連線（本控制台不提供選擇、連線或中斷）。',
+    'focuser_reading': '正在讀取調焦狀態…',
+    'focuser_read_failed': '讀取調焦狀態失敗：{message}',
+    'focuser_unavailable_note': '未在 SharpCap 中選擇調焦器。',
     'focuser_unsafe_note': '目前調焦器無法安全移動。',
-    'focuser_reason_disconnected': '調焦器未連線；請在 SharpCap 中連線（本控制台不提供連線或中斷）。',
+    'focuser_reason_disconnected': '調焦器未連線；請在 SharpCap 中連線。',
     'focuser_reason_connection_unknown': '無法確認調焦器連線狀態；已停用移動。',
     'focuser_reason_relative_only': '目前調焦器不支援絕對位置移動。',
     'focuser_reason_move_unavailable': '目前調焦器未提供可用的 Move 介面。',
     'focuser_reason_position_unavailable': '無法讀取調焦器目前位置。',
     'focuser_reason_range_unavailable': '無法讀取調焦器行程範圍。',
     'focuser_reason_motion_unavailable': '無法讀取調焦器運動狀態。',
-    'focuser_move_hint': '僅向 SharpCap 中已選取的電動調焦器傳送明確絕對位置命令；拍攝、錄製、解析、標註或底座移動期間會被拒絕。',
-    'focuser_range_hint': '移動範圍：0 ~ {max} 步',
-    'focuser_no_stop_note': '目前驅動未提供停止介面；移動中無法從本控制台停止。',
+    'focuser_no_stop_note': '目前驅動未提供停止介面。',
     'focuser_move_unconfirmed_note': '最近一次移動尚未確認到達目標位置。',
-    'focuser_stop_unconfirmed_note': '停止調焦未確認；請檢查調焦器狀態後重新確認停止。',
-    'focuser_slow_note': '調焦移動仍在等待 SharpCap 回應；若驅動 Move 阻塞，停止命令需等待 SharpCap 恢復。',
-    'focuser_partial_errors': '部分調焦器屬性讀取失敗，已略過不可用項。',
-    'focuser_target_label': '目標位置',
+    'focuser_stop_unconfirmed_note': '停止調焦未確認；請檢查調焦器狀態後重試。',
+    'focuser_slow_note': '調焦移動仍在等待 SharpCap 回應；若驅動阻塞，停止需等待恢復。',
+    'focuser_partial_errors': '部分調焦器屬性讀取失敗，已略過。',
+    'focuser_target_label': '目標',
     'focuser_step_label': '步進',
     'focuser_steps_unit': '步',
     'focuser_move': '移動',
@@ -1033,7 +1024,7 @@ ZH_TW = {
     'focuser_stopped': '調焦已停止：{position}',
     'focuser_stop_unconfirmed_notice': '停止調焦未確認，請檢查調焦器狀態',
     'focuser_stop_failed': '停止調焦失敗：{message}',
-    'focuser_slow_notice': '調焦命令仍在等待 SharpCap 回應；若驅動阻塞，停止需等待 SharpCap 恢復',
+    'focuser_slow_notice': '調焦命令仍在等待 SharpCap 回應；若驅動阻塞，停止需等待恢復',
 }
 
 NATIVE_I18N = {'en': EN, 'zh-CN': ZH_CN, 'zh-TW': ZH_TW}
@@ -1053,6 +1044,11 @@ DIRECT_CATALOG_LIMITS = {'messier': 200, 'deep-sky': 20000,
 # that starts on a button never fires that button's command.
 PAN_SCROLL_TAG = 'TouchUIPanScroll'
 LIST_PAN_TAG = 'TouchUIListPan'
+PAN_FLUSH_INTERVAL_MS = 8
+PARAM_PRESETS = {
+    'Exposure': (10.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0),
+    'Gain': (0.0, 25.0, 50.0, 100.0, 150.0, 200.0, 300.0, 400.0, 600.0),
+}
 PAN_EXCLUDED_CLASSES = frozenset((
     'Entry', 'TEntry', 'Text', 'Spinbox', 'TSpinbox',
     'Scale', 'TScale', 'Scrollbar', 'TScrollbar',
@@ -1321,6 +1317,7 @@ class NativeConsoleApp(object):
     """Tkinter core-control console for the local Control Gateway."""
 
     POLL_INTERVAL = 1.0
+    UI_PUMP_INTERVAL_MS = 10
     SOLVE_POLL_INTERVAL = 0.7
     SOLVE_TIMEOUT_SECONDS = 90.0
     ANNOTATION_WAIT_SECONDS = 30.0
@@ -1400,6 +1397,8 @@ class NativeConsoleApp(object):
         self._preset_key = None
         self._pan_state = None
         self._list_pan_state = None
+        self._pan_flush_after = None
+        self._last_poll_signature = None
 
         self._ui_queue = queue.Queue()
         self._stop_event = threading.Event()
@@ -1443,6 +1442,11 @@ class NativeConsoleApp(object):
         self.root.bind('<Button-4>', self._on_mousewheel_up)
         self.root.bind('<Button-5>', self._on_mousewheel_down)
         self._bind_pan_scroll_classes()
+        # Start the UI pump and the loopback polling thread before building
+        # the widget tree so the first snapshot can arrive while Tk creates
+        # widgets; results are delivered on the main thread by _pump.
+        self._pump()
+        self._start_polling()
         self._build_ui(initial_width)
         try:
             self.root.bind('<Configure>', self._on_root_configure, add='+')
@@ -1467,8 +1471,6 @@ class NativeConsoleApp(object):
             self._titlebar_after = self.root.after(120, self._apply_dark_titlebar)
         except Exception:
             self._titlebar_after = None
-        self._pump()
-        self._start_polling()
 
     # -- localization -----------------------------------------------------
     def t(self, key, **variables):
@@ -1526,7 +1528,7 @@ class NativeConsoleApp(object):
             pass
         try:
             if not self._closed:
-                self._after_id = self.root.after(40, self._pump)
+                self._after_id = self.root.after(self.UI_PUMP_INTERVAL_MS, self._pump)
         except Exception:
             pass
 
@@ -1664,6 +1666,9 @@ class NativeConsoleApp(object):
         options.update(kwargs)
         return __import__('tkinter').Label(parent, **options)
 
+    def _pill_text(self, label, ok):
+        return '%s %s' % (label, '✓' if ok else '×')
+
     def _button(self, parent, text, command, kind='button', **kwargs):
         import tkinter as tk
         c = self.colors
@@ -1777,6 +1782,9 @@ class NativeConsoleApp(object):
         self._wrap_always_labels = []
         self._preset_columns = 5
         self._preset_key = None
+        self._gain_preset_key = None
+        self._body_configure_size = None
+        self._last_poll_signature = None
         self.format_rows = []
         self._binning_sync_key = None
         self._colour_sync_key = None
@@ -1791,11 +1799,6 @@ class NativeConsoleApp(object):
         row1 = tk.Frame(header, bg=c['header'], padx=self.px(14), pady=self.px(8))
         row1.pack(fill='x')
         self.title_row = row1
-        title_box = tk.Frame(row1, bg=c['header'])
-        title_box.pack(side='left')
-        self.title_box = title_box
-        self._label(title_box, self.t('app_title'), 'heading').pack(anchor='w')
-        self._label(title_box, self.t('subtitle'), 'small', color=c['muted']).pack(anchor='w')
 
         theme_choices = [self.t('theme_' + name.replace('-', '_')) for name in THEME_ORDER]
         self.theme_var = tk.StringVar(value=theme_choices[THEME_ORDER.index(self.theme_name)])
@@ -1809,17 +1812,20 @@ class NativeConsoleApp(object):
         pills = tk.Frame(header, bg=c['header'], padx=self.px(14), pady=0)
         pills.pack(fill='x', pady=(0, self.px(7)))
         self._pills_frame = pills
-        self.conn_pill = self._label(pills, self.t('disconnected'), 'status',
-                                     color=c['muted'], padx=self.px(8), pady=self.px(3),
-                                     highlightbackground=c['line'], highlightthickness=1)
-        self.conn_pill.pack(side='left', padx=(0, self.px(6)))
-        self.camera_pill = self._label(pills, self.t('camera') + ': —', 'status',
-                                       color=c['muted'], padx=self.px(8), pady=self.px(3),
-                                       highlightbackground=c['line'], highlightthickness=1)
-        self.camera_pill.pack(side='left', padx=(0, self.px(6)))
-        self.mount_pill = self._label(pills, self.t('mount') + ': —', 'status',
-                                      color=c['muted'], padx=self.px(8), pady=self.px(3),
-                                      highlightbackground=c['line'], highlightthickness=1)
+        self.conn_pill = self._label(
+            pills, self._pill_text(self.t('ui'), False), 'small_bold',
+            color=c['muted'], padx=self.px(7), pady=self.px(2),
+            highlightbackground=c['line'], highlightthickness=1)
+        self.conn_pill.pack(side='left', padx=(0, self.px(5)))
+        self.camera_pill = self._label(
+            pills, self._pill_text(self.t('camera'), False), 'small_bold',
+            color=c['muted'], padx=self.px(7), pady=self.px(2),
+            highlightbackground=c['line'], highlightthickness=1)
+        self.camera_pill.pack(side='left', padx=(0, self.px(5)))
+        self.mount_pill = self._label(
+            pills, self._pill_text(self.t('mount'), False), 'small_bold',
+            color=c['muted'], padx=self.px(7), pady=self.px(2),
+            highlightbackground=c['line'], highlightthickness=1)
         self.mount_pill.pack(side='left')
 
         row2 = tk.Frame(header, bg=c['header'], padx=self.px(14), pady=0)
@@ -1850,11 +1856,11 @@ class NativeConsoleApp(object):
         self.canvas.bind('<Configure>', self._on_canvas_configure)
 
         self._build_camera_card()
-        self._build_capture_card()
         self._build_mount_card()
-        self._build_focuser_card()
         self._build_solve_card()
         self._build_catalog_card()
+        self._build_capture_card()
+        self._build_focuser_card()
         self._populate_camera_menu()
         self._render_catalog_rows()
         if self._last_notice is not None:
@@ -1914,50 +1920,38 @@ class NativeConsoleApp(object):
         except Exception:
             pass
 
-        # Header row 1: wide keeps title | night selector | stop on one line;
-        # compact puts the red Stop mount button first on its own full row.
-        for widget in (self.title_box, self.theme_menu, self.stop_btn):
+        # Header row 1: no title text; wide aligns theme + stop right, compact
+        # keeps theme small on the right and the red Stop mount button filling
+        # the remaining width.
+        for widget in (self.theme_menu, self.stop_btn):
             widget.pack_forget()
         if compact:
-            self.stop_btn.pack(side='top', fill='x', pady=(self.px(6), 0))
-            self.title_box.pack(side='left', fill='x', expand=True)
-            self.theme_menu.pack(side='right', padx=(self.px(8), 0))
+            self.theme_menu.pack(side='right', padx=(self.px(6), 0))
+            self.stop_btn.pack(side='left', fill='x', expand=True)
         else:
-            self.title_box.pack(side='left')
             self.stop_btn.pack(side='right')
             self.theme_menu.pack(side='right', padx=(0, self.px(8)))
 
-        # Status pills: compact uses two rows (connection + camera, then the
-        # mount on its own full row) with shortened names so long real driver
-        # names never widen the window or collide with each other.
+        # Status pills stay in a single compact row: label + check/cross only,
+        # with a smaller font, so no driver names or verbose state text widen
+        # the header at either width.
         pills_widgets = (self.conn_pill, self.camera_pill, self.mount_pill)
-        for widget in pills_widgets:
-            manager = ''
+        for index, widget in enumerate(pills_widgets):
             try:
                 manager = widget.winfo_manager()
             except Exception:
-                pass
+                manager = ''
             if manager == 'grid':
                 widget.grid_forget()
+                manager = ''
+            last = index == len(pills_widgets) - 1
+            options = {'side': 'left', 'padx': (0, 0 if last else self.px(5)),
+                       'pady': 0}
+            if manager == 'pack':
+                widget.pack_configure(**options)
             else:
-                widget.pack_forget()
-        if compact:
-            for widget in pills_widgets:
-                widget.configure(pady=self.px(2))
-            self._pills_frame.grid_columnconfigure(0, weight=0)
-            self._pills_frame.grid_columnconfigure(1, weight=1)
-            self.conn_pill.grid(row=0, column=0, sticky='w')
-            self.camera_pill.grid(row=0, column=1, sticky='ew', padx=(self.px(6), 0))
-            self.mount_pill.grid(row=1, column=0, columnspan=2, sticky='ew',
-                                 pady=(self.px(3), 0))
-        else:
-            for widget in pills_widgets:
-                widget.configure(pady=self.px(3))
-            self._pills_frame.grid_columnconfigure(0, weight=0)
-            self._pills_frame.grid_columnconfigure(1, weight=0)
-            self.conn_pill.pack(side='left', padx=(0, self.px(6)))
-            self.camera_pill.pack(side='left', padx=(0, self.px(6)))
-            self.mount_pill.pack(side='left')
+                widget.pack(**options)
+            widget.configure(pady=self.px(2))
 
         # Header action row: Save view + Raw capture share a full row, notice
         # wraps below in compact mode.  Keep an empty notice row hidden in
@@ -2004,20 +1998,18 @@ class NativeConsoleApp(object):
         except Exception:
             pass
 
-        for widget in (self.exposure_apply_btn, self.exposure_presets):
-            widget.pack_forget()
-        if compact:
-            self.exposure_apply_btn.pack(side='top', fill='x', pady=(0, self.px(6)))
-            self.exposure_presets.pack(side='top', fill='x')
-        else:
-            self.exposure_apply_btn.pack(side='left')
-            self.exposure_presets.pack(side='left', padx=(self.px(8), 0),
-                                       fill='x', expand=True)
-        try:
-            self.gain_apply_btn.pack_configure(
-                fill=('x' if compact else 'none'), anchor='w')
-        except Exception:
-            pass
+        for apply_btn, presets in (
+                (self.exposure_apply_btn, self.exposure_presets),
+                (self.gain_apply_btn, self.gain_presets)):
+            apply_btn.pack_forget()
+            presets.pack_forget()
+            if compact:
+                apply_btn.pack(side='top', fill='x', pady=(0, self.px(6)))
+                presets.pack(side='top', fill='x')
+            else:
+                apply_btn.pack(side='left')
+                presets.pack(side='left', padx=(self.px(8), 0),
+                               fill='x', expand=True)
 
         for row, label, menu, button in getattr(self, 'format_rows', []):
             for widget in (label, menu, button):
@@ -2098,20 +2090,25 @@ class NativeConsoleApp(object):
             self.solve_sync_btn.pack(side='left', padx=(self.px(8), 0))
             self.solve_btn.pack(side='left', padx=(self.px(8), 0))
 
-        for widget in (self.search_entry, self.kind_menu, self.search_btn):
-            widget.pack_forget()
-        if compact:
-            self.search_entry.pack(side='top', fill='x', pady=(0, self.px(6)))
-            self.kind_menu.pack(side='left', fill='x', expand=True)
-            self.search_btn.pack(side='left', padx=(self.px(6), 0))
-        else:
-            self.search_entry.pack(side='left', fill='x', expand=True)
-            self.kind_menu.pack(side='left', padx=(self.px(8), 0))
-            self.search_btn.pack(side='left', padx=(self.px(8), 0))
-        try:
-            self.kind_menu.configure(width=12 if compact else 0)
-        except Exception:
-            pass
+        if hasattr(self, 'kind_bar'):
+            if compact:
+                for col in range(6):
+                    self.kind_bar.grid_columnconfigure(
+                        col, weight=1, uniform='catalog_kind')
+                layout = ((0, 0, 2), (0, 2, 2), (0, 4, 2),
+                          (1, 0, 3), (1, 3, 3))
+            else:
+                for col in range(6):
+                    self.kind_bar.grid_columnconfigure(
+                        col, weight=(1 if col < 5 else 0),
+                        uniform=('catalog_kind' if col < 5 else ''))
+                layout = ((0, 0, 1), (0, 1, 1), (0, 2, 1),
+                          (0, 3, 1), (0, 4, 1))
+            for button, (row, col, span) in zip(self.kind_buttons, layout):
+                button.grid_configure(
+                    row=row, column=col, columnspan=span, sticky='ew',
+                    padx=self.px(1),
+                    pady=(self.px(3) if row else 0, 0))
 
         for widget in (self.goto_btn, self.catalog_more_btn,
                        self.catalog_visibility_label):
@@ -2131,6 +2128,7 @@ class NativeConsoleApp(object):
         # Preset grid columns change between 5 (wide) and 3 (compact); refresh
         # rendered labels/pills so compact truncation limits are applied.
         self._preset_key = None
+        self._gain_preset_key = None
         self._render()
 
     def _update_responsive_text(self, width, compact):
@@ -2169,6 +2167,17 @@ class NativeConsoleApp(object):
                 pass
 
     def _on_body_configure(self, event=None):
+        size = None
+        if event is not None:
+            try:
+                size = (int(event.width), int(event.height))
+            except (TypeError, ValueError, AttributeError):
+                size = None
+        if size is not None and size == getattr(
+                self, '_body_configure_size', None):
+            return
+        if size is not None:
+            self._body_configure_size = size
         try:
             self.canvas.configure(scrollregion=self.canvas.bbox('all'))
         except Exception:
@@ -2225,7 +2234,7 @@ class NativeConsoleApp(object):
             pass
 
     def _pan_threshold(self):
-        return max(8, self.px(10))
+        return max(6, self.px(6))
 
     def _tag_pan_widget(self, widget, tag=PAN_SCROLL_TAG):
         try:
@@ -2292,14 +2301,64 @@ class NativeConsoleApp(object):
         except Exception:
             return 0.0
 
-    def _scroll_canvas_to_px(self, top_px):
-        region_h, view_h = self._canvas_scroll_metrics()
+    def _scroll_canvas_to_px(self, top_px, metrics=None):
+        if metrics is not None:
+            region_h, view_h = metrics
+        else:
+            region_h, view_h = self._canvas_scroll_metrics()
         max_top = max(0.0, region_h - view_h)
         clamped = min(max(0.0, float(top_px)), max_top)
         try:
             self.canvas.yview_moveto(clamped / region_h)
         except Exception:
             pass
+
+    def _cancel_pan_flush(self):
+        job = getattr(self, '_pan_flush_after', None)
+        self._pan_flush_after = None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+        for state in (getattr(self, '_pan_state', None),
+                      getattr(self, '_list_pan_state', None)):
+            if isinstance(state, dict):
+                state.pop('pending_top', None)
+
+    def _queue_pan_scroll(self, state, target_top, immediate=False):
+        state['pending_top'] = float(target_top)
+        if immediate:
+            self._flush_pan_scroll()
+            return
+        if getattr(self, '_pan_flush_after', None) is not None:
+            return
+        try:
+            self._pan_flush_after = self.root.after(
+                PAN_FLUSH_INTERVAL_MS, self._flush_pan_scroll)
+        except Exception:
+            self._pan_flush_after = None
+            self._flush_pan_scroll()
+
+    def _flush_pan_scroll(self):
+        job = getattr(self, '_pan_flush_after', None)
+        self._pan_flush_after = None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+        if self._closed:
+            return
+        state = self._pan_state
+        if state is None:
+            state = self._list_pan_state
+        if not isinstance(state, dict):
+            return
+        top = state.pop('pending_top', None)
+        if top is None:
+            return
+        self._scroll_canvas_to_px(top, state.get('metrics'))
 
     def _cancel_pressed_pan_widget(self, state):
         if not state or state.get('cancelled'):
@@ -2325,6 +2384,7 @@ class NativeConsoleApp(object):
     def _on_pan_press(self, event):
         if self._closed:
             return None
+        self._cancel_pan_flush()
         widget = getattr(event, 'widget', None)
         if widget is None:
             return None
@@ -2333,9 +2393,12 @@ class NativeConsoleApp(object):
             'start_x': event.x_root,
             'start_y': event.y_root,
             'start_top': self._canvas_top_px(),
+            'metrics': self._canvas_scroll_metrics(),
             'dragging': False,
             'cancelled': False,
             'orig_state': None,
+            'pending_top': None,
+            'scroll_started': False,
         }
         try:
             if widget.winfo_class() == 'Button':
@@ -2357,21 +2420,28 @@ class NativeConsoleApp(object):
             return None
         if not state.get('dragging'):
             threshold = self._pan_threshold()
-            if abs(dy) < threshold or abs(dy) < abs(dx):
+            if abs(dy) < threshold:
                 return None
             state['dragging'] = True
             self._cancel_pressed_pan_widget(state)
-        self._scroll_canvas_to_px(state['start_top'] - dy)
+        self._queue_pan_scroll(
+            state, state['start_top'] - dy,
+            immediate=not state.get('scroll_started'))
+        state['scroll_started'] = True
         return 'break'
 
     def _on_pan_release(self, event):
         state = self._pan_state
-        self._pan_state = None
         if state is None or self._closed:
+            self._pan_state = None
             return None
         if state.get('dragging'):
+            self._flush_pan_scroll()
+            self._pan_state = None
             self._cancel_pressed_pan_widget(state)
             return 'break'
+        self._pan_state = None
+        self._cancel_pan_flush()
         return None
 
     def _on_global_pointer_release(self, event=None):
@@ -2379,10 +2449,19 @@ class NativeConsoleApp(object):
             return None
         state = self._pan_state
         if state is not None:
+            if state.get('dragging'):
+                self._flush_pan_scroll()
             self._pan_state = None
+            self._cancel_pan_flush()
             if state.get('dragging'):
                 self._cancel_pressed_pan_widget(state)
-        self._list_pan_state = None
+        list_state = self._list_pan_state
+        if list_state is not None:
+            if (list_state.get('dragging') and
+                    list_state.get('page_mode')):
+                self._flush_pan_scroll()
+            self._list_pan_state = None
+            self._cancel_pan_flush()
         return None
 
     def _list_row_height(self):
@@ -2399,6 +2478,7 @@ class NativeConsoleApp(object):
             return 'break'
         if getattr(event, 'widget', None) is not self.catalog_list:
             return None
+        self._cancel_pan_flush()
         self._pan_state = None
         page_mode = True
         try:
@@ -2414,6 +2494,9 @@ class NativeConsoleApp(object):
             'dragging': False,
             'page_mode': page_mode,
             'page_top': self._canvas_top_px(),
+            'metrics': self._canvas_scroll_metrics(),
+            'pending_top': None,
+            'scroll_started': False,
         }
         return 'break'
 
@@ -2434,7 +2517,10 @@ class NativeConsoleApp(object):
                 return 'break'
             state['dragging'] = True
         if state.get('page_mode'):
-            self._scroll_canvas_to_px(state.get('page_top', 0.0) - total_dy)
+            self._queue_pan_scroll(
+                state, state.get('page_top', 0.0) - total_dy,
+                immediate=not state.get('scroll_started'))
+            state['scroll_started'] = True
             return 'break'
         row_h = self._list_row_height()
         state['accum'] = float(state.get('accum', 0.0)) + step_dy
@@ -2451,11 +2537,17 @@ class NativeConsoleApp(object):
 
     def _on_list_pan_release(self, event):
         state = self._list_pan_state
-        self._list_pan_state = None
         if state is None or self._closed:
+            self._list_pan_state = None
             return 'break'
         if state.get('dragging'):
+            if state.get('page_mode'):
+                self._flush_pan_scroll()
+            self._list_pan_state = None
+            self._cancel_pan_flush()
             return 'break'
+        self._list_pan_state = None
+        self._cancel_pan_flush()
         try:
             index = self.catalog_list.nearest(event.y)
             if 0 <= index < int(self.catalog_list.size()):
@@ -2468,6 +2560,7 @@ class NativeConsoleApp(object):
         return 'break'
 
     def _reset_pointer_scroll(self):
+        self._cancel_pan_flush()
         state = self._pan_state
         self._pan_state = None
         if state is not None and state.get('dragging'):
@@ -2519,9 +2612,15 @@ class NativeConsoleApp(object):
             highlightthickness=0, bd=0, sliderrelief='flat', width=self.px(18),
             sliderlength=self.px(36), command=self._on_gain_scale)
         self.gain_scale.pack(fill='x', pady=(0, self.px(4)))
+        gain_row = tk.Frame(card, bg=c['panel'])
+        gain_row.pack(fill='x')
+        self.gain_row = gain_row
         self.gain_apply_btn = self._button(
-            card, self.t('apply_gain'), lambda: self.apply_pending('Gain'), kind='primary')
-        self.gain_apply_btn.pack(anchor='w')
+            gain_row, self.t('apply_gain'), lambda: self.apply_pending('Gain'), kind='primary')
+        self.gain_apply_btn.pack(side='left')
+        self.gain_presets = tk.Frame(gain_row, bg=c['panel'])
+        self.gain_presets.pack(side='left', padx=(self.px(8), 0), fill='x', expand=True)
+        self._gain_preset_buttons = {}
 
         separator = tk.Frame(card, bg=c['line'], height=1)
         separator.pack(fill='x', pady=(self.px(8), self.px(6)))
@@ -2665,8 +2764,8 @@ class NativeConsoleApp(object):
         self.focuser_target_entry.pack(side='left')
         self.focuser_move_btn = self._button(
             target_row, self.t('focuser_move'), self.move_focuser_from_entry,
-            kind='primary', padx=self.px(8), pady=self.px(4),
-            font=self._font('small_bold'))
+            kind='primary', padx=self.px(12), pady=self.px(7),
+            font=self._font('button'))
         self.focuser_move_btn.pack(side='left', padx=(self.px(6), 0))
         self.focuser_target_var.trace_add('write', self._on_focuser_target_changed)
 
@@ -2687,13 +2786,13 @@ class NativeConsoleApp(object):
         self.focuser_step_buttons.pack(side='left')
         self.focuser_minus_btn = self._button(
             self.focuser_step_buttons, self.t('focuser_step_minus'),
-            lambda: self.step_focuser(-1), padx=self.px(8), pady=self.px(4),
-            font=self._font('small_bold'))
+            lambda: self.step_focuser(-1), padx=self.px(12), pady=self.px(10),
+            font=self._font('button'))
         self.focuser_minus_btn.pack(side='left', padx=(0, self.px(4)))
         self.focuser_plus_btn = self._button(
             self.focuser_step_buttons, self.t('focuser_step_plus'),
-            lambda: self.step_focuser(1), padx=self.px(8), pady=self.px(4),
-            font=self._font('small_bold'))
+            lambda: self.step_focuser(1), padx=self.px(12), pady=self.px(10),
+            font=self._font('button'))
         self.focuser_plus_btn.pack(side='left')
         self.focuser_step_var.trace_add('write', self._on_focuser_step_changed)
 
@@ -2701,7 +2800,8 @@ class NativeConsoleApp(object):
         stop_row.pack(fill='x', pady=(0, self.px(4)))
         self.focuser_stop_row = stop_row
         self.focuser_stop_btn = self._button(
-            stop_row, self.t('focuser_stop'), self.stop_focuser)
+            stop_row, self.t('focuser_stop'), self.stop_focuser,
+            padx=self.px(14), pady=self.px(9))
         self.focuser_stop_btn.pack(side='left')
         self.focuser_note_label = self._label(card, '', 'small', color=c['muted'])
         self.focuser_note_label.pack(anchor='w')
@@ -2758,16 +2858,28 @@ class NativeConsoleApp(object):
         search_row.pack(fill='x', pady=(0, self.px(6)))
         self.catalog_search_row = search_row
         self.search_var = tk.StringVar(value='')
-        self.search_entry = self._entry(search_row, self.search_var, font=self._font('body'))
+        self.search_entry = self._entry(
+            search_row, self.search_var, width=16, font=self._font('body'))
         self.search_entry.pack(side='left', fill='x', expand=True)
         self.search_entry.bind('<Return>', lambda e: self.catalog_search())
-        self.kind_display = [self.t(key) for _, key in KIND_OPTIONS]
-        self.kind_var = tk.StringVar(value=self.kind_display[0])
-        self.kind_menu = self._option_menu(
-            search_row, self.kind_var, self.kind_display, self._on_catalog_kind_changed)
-        self.kind_menu.pack(side='left', padx=(self.px(8), 0))
         self.search_btn = self._button(search_row, self.t('search'), self.catalog_search, kind='primary')
         self.search_btn.pack(side='left', padx=(self.px(8), 0))
+        self.kind_display = [self.t(key) for _, key in KIND_OPTIONS]
+        self.kind_var = tk.StringVar(value=self.kind_display[0])
+        self.kind_bar = tk.Frame(card, bg=c['panel'])
+        self.kind_buttons = []
+        for col, display in enumerate(self.kind_display):
+            self.kind_bar.grid_columnconfigure(col, weight=1, uniform='catalog_kind')
+            button = self._button(
+                self.kind_bar, display,
+                lambda value=display: self.kind_var.set(value),
+                font=self._font('small_bold'),
+                padx=self.px(4), pady=self.px(8))
+            button.grid(row=0, column=col, sticky='ew', padx=self.px(1))
+            self.kind_buttons.append(button)
+        self.kind_var.trace_add('write', self._on_catalog_kind_changed)
+        self._update_catalog_kind_buttons()
+        self.kind_bar.pack(fill='x', pady=(0, self.px(6)))
 
         list_host = tk.Frame(card, bg=c['panel'])
         list_host.pack(fill='x', pady=(0, self.px(6)))
@@ -3010,6 +3122,49 @@ class NativeConsoleApp(object):
             return True
         return False
 
+    def _poll_state_signature(self):
+        try:
+            return json.dumps({
+                'connected': self.connected,
+                'gateway_error': (
+                    (getattr(self.gateway_error, 'code', None),
+                     getattr(self.gateway_error, 'message', None))
+                    if isinstance(self.gateway_error, GatewayError)
+                    else self.gateway_error),
+                'camera': self.camera,
+                'cameras': self.cameras,
+                'mount': self.mount,
+                'server_jog': self.server_jog,
+                'capture': self.capture,
+                'focuser': self.focuser,
+                'focuser_error': self._focuser_error,
+                'focuser_flags': (
+                    self._focuser_busy, self._focuser_stop_busy,
+                    self._focuser_stop_unconfirmed,
+                    self._focuser_slow_warning),
+                'sharpcap': self.sharpcap,
+                'solve_job': self.solve_job,
+                'solve_note': self._solve_note,
+                'busy': self._busy,
+                'goto': (self._goto_starting, self._goto_job_id,
+                         self._goto_target_label),
+                'dirty': self._dirty,
+                'pending': self._pending,
+                'language': self.language,
+                'theme': self.theme_name,
+                'compact': self._compact,
+            }, sort_keys=True, default=str)
+        except Exception:
+            return None
+
+    def _render_after_poll(self):
+        signature = self._poll_state_signature()
+        if signature is not None and signature == getattr(
+                self, '_last_poll_signature', None):
+            return
+        self._last_poll_signature = signature
+        self._render()
+
     def _apply_full_snapshot(self, results):
         if self._closed:
             return
@@ -3046,7 +3201,7 @@ class NativeConsoleApp(object):
         sharpcap = results.get('sharpcap')
         if isinstance(sharpcap, dict):
             self.sharpcap = sharpcap
-        self._render()
+        self._render_after_poll()
 
     def _apply_live_snapshot(self, results):
         if self._closed:
@@ -3058,7 +3213,7 @@ class NativeConsoleApp(object):
         capture = results.get('capture')
         if isinstance(capture, dict):
             self._apply_capture_status(capture)
-        self._render()
+        self._render_after_poll()
 
     def _apply_capture_status(self, capture):
         previous = self.capture if isinstance(self.capture, dict) else {}
@@ -3229,9 +3384,14 @@ class NativeConsoleApp(object):
             lo = fallback_lo
         if not _finite(hi) or float(hi) <= float(lo):
             hi = fallback_hi
-        lo, hi = max(0.000001, float(lo)), max(float(lo) * 2.0, float(hi))
-        if name == 'Exposure' and lo <= 0:
-            lo = 0.1
+        if name == 'Exposure':
+            lo = max(0.000001, float(lo))
+            hi = max(float(lo) * 2.0, float(hi))
+            if lo <= 0:
+                lo = 0.1
+        else:
+            lo = max(0.0, float(lo))
+            hi = max(lo + 1.0, float(hi))
         if hi <= lo:
             return None
         return lo, hi
@@ -3328,51 +3488,63 @@ class NativeConsoleApp(object):
             self._set_enabled(button, usable and self._dirty[name],
                               disabled_bg=self.colors['disabled_bg'])
 
-    def _render_presets(self, control, bounds):
-        values = (10.0, 50.0, 100.0, 250.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0)
-        usable = [v for v in values if bounds is not None and bounds[0] - 1e-9 <= v <= bounds[1] + 1e-9]
+    def _render_presets(self, name, control, bounds):
+        if name == 'Exposure':
+            frame = self.exposure_presets
+            values = PARAM_PRESETS['Exposure']
+            buttons_attr = '_exposure_preset_buttons'
+            key_attr = '_preset_key'
+        else:
+            frame = self.gain_presets
+            values = PARAM_PRESETS['Gain']
+            buttons_attr = '_gain_preset_buttons'
+            key_attr = '_gain_preset_key'
+        usable = [v for v in values
+                  if bounds is not None and bounds[0] - 1e-9 <= v <= bounds[1] + 1e-9]
         columns = 3 if self._compact else 5
-        existing = (tuple(usable), columns)
-        if getattr(self, '_preset_key', None) != existing:
-            self._preset_key = existing
+        existing = (name, tuple(usable), columns)
+        if getattr(self, key_attr, None) != existing:
+            setattr(self, key_attr, existing)
             self._preset_columns = columns
-            for child in list(self.exposure_presets.winfo_children()):
+            for child in list(frame.winfo_children()):
                 child.destroy()
             for col in range(5):
                 try:
                     if col < columns:
-                        self.exposure_presets.grid_columnconfigure(
+                        frame.grid_columnconfigure(
                             col, weight=1, uniform='preset_cols')
                     else:
-                        self.exposure_presets.grid_columnconfigure(
+                        frame.grid_columnconfigure(
                             col, weight=0, uniform='')
                 except Exception:
                     pass
-            self._exposure_preset_buttons = {}
+            buttons = {}
             for index, value in enumerate(usable):
-                label = format_exposure(value)
+                label = (format_exposure(value) if name == 'Exposure'
+                         else ('%d' % int(value) if float(value).is_integer()
+                               else format_number(value)))
                 btn = self._button(
-                    self.exposure_presets, label,
-                    lambda v=value: self.apply_parameter('Exposure', v),
-                    padx=self.px(8), pady=self.px(4), font=self._font('small_bold'))
-                if columns == 3:
-                    btn.grid(row=index // columns, column=index % columns,
-                             padx=(0, self.px(4)), pady=self.px(3), sticky='ew')
-                else:
-                    btn.grid(row=index // columns, column=index % columns,
-                             padx=(0, self.px(4)), pady=self.px(3), sticky='w')
-                self._exposure_preset_buttons[value] = btn
-            self._tag_pan_tree(self.exposure_presets)
-        enabled = bounds is not None and self.connected and self.camera is not None
+                    frame, label,
+                    lambda v=value, n=name: self.apply_parameter(n, v),
+                    padx=self.px(6), pady=self.px(6), font=self._font('small_bold'))
+                btn.grid(row=index // columns, column=index % columns,
+                         padx=(0, self.px(4)), pady=self.px(3), sticky='ew')
+                buttons[value] = btn
+            setattr(self, buttons_attr, buttons)
+            self._tag_pan_tree(frame)
+        buttons = getattr(self, buttons_attr)
+        enabled = bool(bounds is not None and self.connected and self._camera_open())
         current = None
-        if self._dirty['Exposure'] and self._pending['Exposure'] is not None:
-            current = self._pending['Exposure']
+        if self._dirty[name] and self._pending.get(name) is not None:
+            current = self._pending.get(name)
         elif isinstance(control, dict):
             current = control.get('value')
-        for value, btn in self._exposure_preset_buttons.items():
+        for value, btn in buttons.items():
             self._set_enabled(btn, enabled, disabled_bg=self.colors['disabled_bg'])
+            tolerance = (0.5 if name == 'Gain'
+                         else max(1e-3, abs(value) * 1e-6))
             selected = bool(enabled and _finite(current) and
-                            abs(float(current) - value) <= max(1e-3, value * 1e-6))
+                            abs(float(current) - value) <= tolerance)
             try:
                 if selected:
                     btn.configure(bg=self.colors['select'],
@@ -3401,18 +3573,14 @@ class NativeConsoleApp(object):
             state_text = self.t('camera_state_open')
         self.camera_state_label.configure(text=state_text, fg=state_color)
         if not camera:
-            camera_pill_text = self.t('camera') + ': —'
             camera_pill_color = self.colors['muted']
-        elif not connected:
-            camera_pill_text = self.t('camera') + ': ' + self.t('camera_state_disconnected')
-            camera_pill_color = self.colors['warn']
-        elif not opened:
-            camera_pill_text = self.t('camera') + ': ' + self.t('camera_state_closed')
+        elif not connected or not opened:
             camera_pill_color = self.colors['warn']
         else:
-            camera_pill_text = self.t('camera') + ': ' + self.t('connected')
             camera_pill_color = self.colors['ok']
-        self.camera_pill.configure(text=camera_pill_text, fg=camera_pill_color)
+        self.camera_pill.configure(
+            text=self._pill_text(self.t('camera'), bool(connected and opened)),
+            fg=camera_pill_color)
         self.camera_switch_btn.configure(text=self.t('switch_camera'))
         self._update_camera_switch_state()
         camera_ok = bool(camera and connected and opened)
@@ -3446,7 +3614,10 @@ class NativeConsoleApp(object):
                 pass
             self._sync['scales'] = False
         self._render_param_labels()
-        self._render_presets(exp_control, exp_bounds)
+        self._render_presets('Exposure', exp_control, exp_bounds)
+        gain_control = self._camera_control('Gain')
+        gain_bounds = self._param_bounds('Gain', gain_control)
+        self._render_presets('Gain', gain_control, gain_bounds)
         self._render_format_controls()
 
     def _camera_open(self):
@@ -4176,7 +4347,8 @@ class NativeConsoleApp(object):
             note = self.t('capture_note_unsupported')
         else:
             note = self.t('capture_note_unknown')
-        self.capture_format_note_label.configure(text=note)
+        self.capture_format_note_label.configure(
+            text=note, fg=c['warn'] if not fmt['kind'] else c['muted'])
 
         still_keys = {
             'idle': 'capture_idle', 'capturing': 'capture_capturing',
@@ -4578,12 +4750,8 @@ class NativeConsoleApp(object):
         elif not can_move:
             pieces.append(self._focuser_reason_text(
                 status.get('move_reason') or status.get('reason')))
-        else:
-            pieces.append(self.t('focuser_move_hint'))
-            if _finite(max_step):
-                pieces.append(self.t('focuser_range_hint', max=int(float(max_step))))
-            if not can_stop:
-                pieces.append(self.t('focuser_no_stop_note'))
+        elif not can_stop:
+            pieces.append(self.t('focuser_no_stop_note'))
         if status.get('move_unconfirmed'):
             pieces.append(self.t('focuser_move_unconfirmed_note'))
         if self._focuser_stop_unconfirmed:
@@ -4781,15 +4949,16 @@ class NativeConsoleApp(object):
         mount = self._mount_selected()
         selected_any = bool(isinstance(self.mount, dict) and self.mount.get('selected'))
         if not self.mount:
-            pill_text = self.t('mount') + ': —'
+            pill_ok = False
             pill_color = c['muted']
         elif mount:
-            pill_text = self.t('mount') + ': ' + self.t('connected')
+            pill_ok = True
             pill_color = c['ok']
         else:
-            pill_text = self.t('mount') + ': ' + self.t('unavailable')
+            pill_ok = False
             pill_color = c['warn'] if selected_any else c['muted']
-        self.mount_pill.configure(text=pill_text, fg=pill_color)
+        self.mount_pill.configure(
+            text=self._pill_text(self.t('mount'), pill_ok), fg=pill_color)
 
         if not self.mount:
             self.mount_name_label.configure(text=self.t('no_mount'))
@@ -4965,6 +5134,24 @@ class NativeConsoleApp(object):
             kind = self._catalog_kind_value()
         return kind in DIRECT_CATALOG_KINDS
 
+    def _update_catalog_kind_buttons(self):
+        if not hasattr(self, 'kind_buttons') or not hasattr(self, 'kind_var'):
+            return
+        c = self.colors
+        selected = self.kind_var.get()
+        for display, button in zip(self.kind_display, self.kind_buttons):
+            active = display == selected
+            bg = c['accent'] if active else c['button']
+            fg = c['bg'] if active else c['text']
+            hover = c['accent'] if active else c['button_active']
+            try:
+                button.configure(bg=bg, fg=fg, activebackground=hover,
+                                 activeforeground=fg)
+                button._normal_bg = bg
+                button._normal_active_bg = hover
+            except Exception:
+                pass
+
     def _sync_catalog_kind_ui(self):
         if not hasattr(self, 'search_entry') or not hasattr(self, 'search_btn'):
             return
@@ -4985,6 +5172,7 @@ class NativeConsoleApp(object):
             pass
 
     def _on_catalog_kind_changed(self, *_args):
+        self._update_catalog_kind_buttons()
         if self._closed or not self._widgets_ready:
             return
         self._catalog_seq += 1
@@ -5925,10 +6113,9 @@ class NativeConsoleApp(object):
         except Exception:
             return
         c = self.colors
-        if self.connected:
-            self.conn_pill.configure(text='✓ ' + self.t('connected'), fg=c['ok'])
-        else:
-            self.conn_pill.configure(text='× ' + self.t('disconnected'), fg=c['danger'])
+        self.conn_pill.configure(
+            text=self._pill_text(self.t('ui'), self.connected),
+            fg=c['ok'] if self.connected else c['danger'])
         self._render_camera()
         self._render_capture()
         self._render_mount()
@@ -5989,6 +6176,7 @@ class NativeConsoleApp(object):
         self.solve_job = None
         self._solve_mode = None
         self._stop_event.set()
+        self._cancel_pan_flush()
         self._closed = True
         cancel_ids = [self._after_id, self._titlebar_after]
         cancel_ids.extend(getattr(self, '_startup_guard_after_ids', []) or [])

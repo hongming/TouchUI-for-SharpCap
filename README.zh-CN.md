@@ -28,9 +28,9 @@ TouchUI 通过 SharpCap 内置的 [IronPython 脚本接口](docs/ARCHITECTURE.md
 
 *2026-12-17 · 实机观测，Surface Go 3 上的 SharpCap 星空解析与 iPhone Safari 夜视控制 · ZWO ASI585MC · iOptron HAE 29C EC (AA)*
 
-## 本次更新（0.1.0-preview-20261220b）
+## 本次更新（0.1.0-preview-20261223）
 
-- **原生 GUI 模式**：启动界面增加了可选的 Windows 原生深色 GUI 控制台模式（核心控制），浏览器控制台仍保留完整功能。
+- **原生控制台精简优化**：Windows 原生控制台改用更短的标题与说明、单行 ✓/× 状态栏、曝光与增益快捷预设、更大的调焦按钮和分段星表分类，卡片顺序调整为 相机 → 底座 → 解析与标注 → 星表 → 拍摄 → 调焦器；启动器设置页在 150% Windows 缩放下也无需滚动即可完整显示。
 
 ## 在望远镜旁能做什么？
 
