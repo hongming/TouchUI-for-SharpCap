@@ -64,7 +64,12 @@ compile glue "$HERE/bench_glue.c" -DP15_MAIN_UNDER_TEST -Dapp_main=p15_fw_app_ma
 # finder_stop_view_eval at the call sites inside the real main.c (the wrapper
 # itself reaches the product judge in finder_stop.c by its plain name)
 compile standin_fw "$HERE/standin.c" -Dfinder_stop_view_eval=p15_bench_stop_view_eval_wrapper
-compile standin_rt "$HERE/standin_rt.c"
+# 15R4B-7: the object that includes the product's HOST_RT_HOOKS section takes
+# its shared-library build flags from the copied host_rt_hooks.inc (x86-64
+# Linux: -fno-PIE, because ld.bfd cannot link non-PIC glue.o into a shared
+# object; PIE Linux: -fPIE; macOS/Windows/MSYS: none).
+SHARED_OBJ_FLAGS="$(sed -n 's/^#define HOST_SHARED_OBJ_CFLAGS "\(.*\)"$/\1/p' "$HERE/host_rt_hooks.inc" 2>/dev/null | head -n 1)"
+compile standin_rt "$HERE/standin_rt.c" $SHARED_OBJ_FLAGS
 compile fw_bridge "$HERE/fw_bridge.c"
 compile fw_bridge_lock "$HERE/fw_bridge_lock.c"
 compile appret "$HERE/app_main_return.c"
@@ -83,8 +88,19 @@ for m in finder_tap finder_coords finder_overlay finder_freshness finder_calibra
 done
 if [ "$LIBEXT" = "dylib" ]; then
   $CC -dynamiclib -Wl,-install_name,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -undefined dynamic_lookup
-else
+elif [ "$LIBEXT" = "so" ]; then
   $CC -shared -Wl,-soname,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -ldl
+else
+  # 15R4B-7: Windows/MSYS has no dlopen/.dylib; the test binary (same objects,
+  # linked as a console exe whose import library is also the export table) is
+  # loaded through a PE DLL shim with one forwarding export per bench symbol
+  # (gen_win32_shim.py), compiled with the same $CC.  The product source is
+  # unchanged; only the shared-library plumbing differs from Linux/macOS.
+  $CC -o "$OUT/bench.exe" $OBJS -lm -lpthread -lws2_32
+  nm -g --defined-only "$OUT/bench.exe" > "$OUT/bench.nm" 2>/dev/null || objdump -p "$OUT/bench.exe" > "$OUT/bench.nm"
+  echo "WINAPI" > "$OUT/bench.headers"
+  python3 "$HERE/gen_win32_shim.py" "$OUT/bench.nm" "$OUT/p15_shim.c"
+  $CC -shared -o "$BENCH_LIB" "$OUT/p15_shim.c"
 fi
 python3 - "$HERE/p15_ns.c" "$OUT/p15_ns_gen.c" "$BENCH_LIB" "$HERE" <<'PY'
 import sys
@@ -143,7 +159,7 @@ PY
 "$CC" -O0 -g -w -I "$HERE" -c "$OUT/p15_ns_gen.c" -o "$OUT/p15_ns.o"
 if [ "$LIBEXT" = "dylib" ]; then
   $CC -dynamiclib -undefined dynamic_lookup -o "$OUT/bench.dylib" "$OUT/p15_ns.o"
-else
+elif [ "$LIBEXT" = "so" ]; then
   $CC -shared -o "$OUT/bench.so" "$OUT/p15_ns.o" -ldl
 fi
 echo "built $OUT/bench.$LIBEXT ($BENCH_LIB)"

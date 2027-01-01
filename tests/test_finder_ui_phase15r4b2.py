@@ -56,7 +56,8 @@ class FixtureLayoutTests(unittest.TestCase):
                     'standin_rt.c', 'fw_bridge.c', 'fw_bridge_lock.c',
                     'app_main_return.c', 'lvgl.h', 'p15_ns.c',
                     'sdkconfig.h', 'sdkconfig_sim.h', 'sdkconfig_default.h',
-                    'PROVENANCE.md', 'cJSON/cJSON.c', 'cJSON/cJSON.h',
+                    'PROVENANCE.md', 'gen_win32_shim.py',
+                    'cJSON/cJSON.c', 'cJSON/cJSON.h',
                     'freertos/FreeRTOS.h', 'bsp/esp-bsp.h'):
             self.assertTrue((BENCH / rel).is_file(), rel)
 
@@ -105,6 +106,17 @@ class FixtureLayoutTests(unittest.TestCase):
         self.assertIn('firmware/main', sh)
         bench = (BENCH / 'bench.py').read_text(encoding='utf-8')
         self.assertIn("sys.platform == 'darwin'", bench)
+
+    def test_ci_linux_host_harness_compat(self):
+        # 15R4B-7: GitHub ubuntu-latest gcc-13 defaults
+        hooks = (RAWFIX / 'host_rt_hooks.inc').read_text(encoding='utf-8')
+        self.assertIn('extern void host_chain_add_ev(int kind, int a, int b);', hooks)
+        self.assertIn('HOST_SHARED_OBJ_CFLAGS', hooks)
+        sh = (BENCH / 'compile.sh').read_text(encoding='utf-8')
+        self.assertIn('HOST_SHARED_OBJ_CFLAGS', sh)
+        self.assertIn('gen_win32_shim.py', sh)
+        r4a4 = (ROOT / 'tests' / 'test_finder_ui_phase15r4a4.py').read_text(encoding='utf-8')
+        self.assertIn('sys.dont_write_bytecode = True', r4a4)
 
 
 class NoArtifactDependencyTests(unittest.TestCase):

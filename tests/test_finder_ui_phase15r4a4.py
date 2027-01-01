@@ -36,8 +36,16 @@ if str(HARNESS) not in sys.path:
 
 EVIDENCE_DIR = os.environ.get('PHASE15R4A4_EVIDENCE_DIR')
 
-import bench as B  # noqa: E402
-import qnorm as Q  # noqa: E402
+# 15R4B-7: fixture modules live under tests/fixtures/ (the fixture-layout
+# test forbids __pycache__ there); never write bytecode for them even when
+# the test runner runs without -B (CI: python3 -m pytest -q).
+_saved_bytecode = sys.dont_write_bytecode
+sys.dont_write_bytecode = True
+try:
+    import bench as B  # noqa: E402
+    import qnorm as Q  # noqa: E402
+finally:
+    sys.dont_write_bytecode = _saved_bytecode
 
 STOP = (510, 2, 180, 80)
 MAIN = ROOT / 'firmware' / 'main'
@@ -58,6 +66,11 @@ def _harness(variant):
     if _compiler() is None:
         raise unittest.SkipTest('host C compiler not found')
     out = tempfile.mkdtemp(prefix='p15r4a4-harness-')
+    # 15R4B-7: compile.sh reads the shared-library build flags of the
+    # HOST_RT_HOOKS object from the copied host_rt_hooks.inc header.
+    _hooks = ROOT / 'firmware' / 'host_tests' / 'fixtures' / 'raw_frame' / 'host_rt_hooks.inc'
+    if _hooks.is_file():
+        shutil.copyfile(_hooks, Path(out) / 'host_rt_hooks.inc')
     try:
         path = B.build(out, variant)
     except subprocess.CalledProcessError as exc:  # pragma: no cover

@@ -37,8 +37,13 @@ class OpticsRequest(ctypes.Structure):
 
 def _lib_ext():
     """Library suffix of the host build: Mach-O .dylib on macOS, ELF .so on
-    Linux (compile.sh links the same path)."""
-    return 'dylib' if sys.platform == 'darwin' else 'so'
+    Linux (compile.sh links the same path), PE .dll on Windows/MSYS (15R4B-7:
+    DLL shim forwarding the bench symbols to the test binary)."""
+    if sys.platform == 'darwin':
+        return 'dylib'
+    if sys.platform == 'win32':
+        return 'dll'
+    return 'so'
 
 
 def build(out_dir, variant='sim'):
@@ -49,6 +54,16 @@ def build(out_dir, variant='sim'):
 
 class Bench(object):
     def __init__(self, path):
+        # 15R4B-7: Windows/MSYS builds return a PE DLL shim exporting the bench
+        # symbols (compile.sh); load it directly with ctypes.WinDLL, no dyld
+        # namespace copy / P15_BENCH_LIB handshake (Windows has no dlopen).
+        if sys.platform == 'win32' and _lib_ext() == 'dll':
+            import ctypes as _ct
+            self._build_copy = None
+            self._copy_dir = None
+            self.lib = _ct.WinDLL(os.path.abspath(path))
+            self._init_lib(self.lib)
+            return
         # 15R4A-4: dyld keys loaded images by (vol, inode, mtime): loading the
         # same file twice in one Python process would return the first image
         # (and its firmware static state).  Each boot therefore gets its own
@@ -84,7 +99,9 @@ class Bench(object):
         self._build_copy = dst if build_lib and os.path.isfile(build_lib) else None
         self._copy_dir = d
         self.lib = ctypes.CDLL(p)
-        L = self.lib
+        self._init_lib(self.lib)
+
+    def _init_lib(self, L):
         L.p15_now_us.restype = ctypes.c_int64
         L.p15_run_timers.restype = ctypes.c_int
         L.p15_queue_depth.restype = ctypes.c_int
