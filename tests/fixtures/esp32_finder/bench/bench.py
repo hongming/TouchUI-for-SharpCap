@@ -13,9 +13,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # GitHub Windows runners find cc/gcc on PATH (MSYS2 UCRT64 MinGW-w64); a test
 # started from a cmd/PowerShell that has not added it keeps its own PATH, so
 # the candidate directories are appended when no compiler is found.
+# 15R4B-7: the native Windows directory spellings are listed too: a host
+# build (usb_r0, the bench DLL) run from a Python launched outside the MSYS
+# bash (no MSYSTEM_PREFIX) loads its runtime DLLs (libgcc_s_seh-1.dll,
+# libwinpthread-1.dll) from PATH.
 WINDOWS_CC_DIRS = ('/ucrt64/bin', '/mingw64/bin', '/clang64/bin', '/usr/bin',
                    '/c/msys64/ucrt64/bin', '/c/msys64/mingw64/bin',
-                   '/c/msys64/clang64/bin', '/c/msys64/usr/bin')
+                   '/c/msys64/clang64/bin', '/c/msys64/usr/bin',
+                   'C:/msys64/ucrt64/bin', 'C:/msys64/mingw64/bin',
+                   'C:/msys64/clang64/bin', 'C:/msys64/usr/bin')
 WINDOWS_CC_NAMES = ('x86_64-w64-mingw32-gcc', 'gcc', 'cc')
 
 
@@ -32,19 +38,44 @@ def win_cc_dirs():
     return out
 
 
+def _msystem_prefixes():
+    """MSYS2 prefix candidates of this Windows host (from MSYSTEM, else the
+    default install locations)."""
+    m = (os.environ.get('MSYSTEM') or '').upper()
+    table = {'UCRT64': 'ucrt64', 'MINGW64': 'mingw64', 'CLANG64': 'clang64',
+             'CLANGARM64': 'clangarm64'}
+    subs = []
+    if m in table:
+        subs.append(table[m])
+    for sub in ('ucrt64', 'mingw64', 'clang64'):
+        if sub not in subs:
+            subs.append(sub)
+    out = []
+    for sub in subs:
+        for drive in 'CD':
+            p = drive + ':/msys64/' + sub + '/bin'
+            if os.path.isdir(p) and p not in out:
+                out.append(p)
+    return out
+
+
 def env_with_windows_cc(env):
-    """Add the MinGW/cc directories to PATH for the child compiler."""
+    """Add the MinGW/cc directories to PATH for the child compiler.
+
+    15R4B-7: on Windows the compiler's runtime DLL directory (MSYS2
+    <prefix>/bin) is put FIRST on PATH so it wins over any MSYS usr/bin copy
+    of the same DLL names (libgcc_s, libwinpthread) that the Git Bash PATH
+    may carry."""
     env = dict(env)
     if sys.platform == 'win32':
         path = env.get('PATH') or env.get('Path') or ''
-        parts = path.split(os.pathsep)
+        parts = path.split(os.pathsep) if path else []
         if path and 'Path' in env and 'PATH' not in env:
             env.pop('Path', None)
-        elif path:
-            parts = env['PATH'].split(os.pathsep)
-        for d in reversed(win_cc_dirs()):
-            if d not in parts:
-                parts.insert(0, d)
+        want = _msystem_prefixes() + win_cc_dirs()
+        for d in reversed(want):
+            parts = [p for p in parts if p.rstrip('/\\').lower() != d.rstrip('/\\').lower()]
+            parts.insert(0, d)
         env['PATH'] = os.pathsep.join(parts)
     return env
 

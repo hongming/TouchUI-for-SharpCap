@@ -185,3 +185,7 @@ int p15_bench_stop_render_inflight_at(int i);
 int p15_bench_stop_render_avail_at(int i);
 /* label text copied into a caller buffer (NUL-terminated) */
 int p15_bench_stop_render_label_at(int i, char *out, int n);
+/* 15R4B-7: the shared host measurement clock (p15_host_clock.h): the
+ * Python press stamp and the C render probe read this one function, so the
+ * (probe - press) difference is measured on one clock on every host. */
+int64_t p15_bench_host_clock_ns(void);

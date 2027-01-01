@@ -505,9 +505,17 @@ class LauncherUI(object):
 
     def add_row(self, parent, text, command, icon=None, subtitle=None,
                 state='normal', height=58, gap=4, **kwargs):
+        budgeted = callable(height)
+        if budgeted:
+            # 15R4B-7: a Settings row keeps its nominal height until the
+            # whole page exists; _finalize_settings_rows() then fits every
+            # row into the 360x720 window budget (see _settings_row_height).
+            height = height()
         btn = TouchButton(parent, self.theme, text=text, command=command,
                           kind='row', icon=icon, subtitle=subtitle,
                           height=height, state=state, **kwargs)
+        if budgeted:
+            self._settings_rows.append((btn, height))
         btn.pack(fill='x', pady=(0, self.s(gap)))
         return btn
 
@@ -1324,6 +1332,8 @@ class LauncherUI(object):
 
     def _render_settings(self):
         body = self._prepare(scroll=True, pad_y=4)
+        self._settings_body = body
+        self._settings_rows = []
         title = self.make_label(body, self.app._t('设置'), style='heading',
                                 anchor='w')
         title.pack(fill='x', pady=(0, self.s(1)))
@@ -1340,72 +1350,172 @@ class LauncherUI(object):
         lan_row = self.add_row(
             body, self.app._t('局域网访问'),
             self.app.settings_lan_action, icon='wifi', subtitle=lan_sub,
-            state=lan_state, gap=3)
+            state=lan_state, gap=3, height=self._settings_row_height)
         self.allow_lan_switch = lan_row
         code_sub = self.app._t('显示、隐藏或复制六位连接码')
         if not self.app.short_code:
             code_sub = self.app._t('不可用')
-        self.add_row(body, self.app._t('本机连接码'),
-                     self.app.open_local_from_settings, icon='pc',
-                     subtitle=code_sub,
-                     state='disabled' if (not self.app.short_code or self.app.busy) else 'normal',
-                     gap=3)
-        self.add_row(body, self.app._t('无屏主机启动'),
-                     self.app.show_standalone_settings, icon='play',
-                     subtitle=self.app.standalone_summary_text(), height=50,
-                     state='disabled' if self.app.busy else 'normal', gap=3)
+        self.add_row(
+            body, self.app._t('本机连接码'),
+            self.app.open_local_from_settings, icon='pc',
+            subtitle=code_sub,
+            state='disabled' if (not self.app.short_code or self.app.busy) else 'normal',
+            gap=3, height=self._settings_row_height)
+        self.add_row(
+            body, self.app._t('无屏主机启动'),
+            self.app.show_standalone_settings, icon='play',
+            subtitle=self.app.standalone_summary_text(),
+            height=lambda: self._settings_row_height(50),
+            state='disabled' if self.app.busy else 'normal', gap=3)
 
         self._group_heading(body, self.app._t('帮助与诊断'), top=2)
-        self.add_row(body, self.app._t('连接诊断'),
-                     self.app.show_diagnostics, icon='info',
-                     subtitle=self.app._t('查看 SharpCap、Bridge 与 Gateway 状态'),
-                     gap=3)
-        self.add_row(body, self.app._t('故障排除'),
-                     self.app.show_troubleshooting, icon='warn',
-                     subtitle=self.app._t('无法启动、无法扫码或连接失败时的步骤'),
-                     gap=3)
-        self.add_row(body, self.app._t('运行日志'), self.app.show_logs,
-                     icon='folder', subtitle=self.app._t('查看本次运行的记录'),
-                     gap=3)
-        self.add_row(body, self.app._t('高级选项'), self.app.show_advanced,
-                     icon='gear', subtitle=self.app._t('刷新状态、启动或停止控制服务等'),
-                     gap=3)
+        self.add_row(
+            body, self.app._t('连接诊断'), self.app.show_diagnostics, icon='info',
+            subtitle=self.app._t('查看 SharpCap、Bridge 与 Gateway 状态'),
+            gap=3, height=self._settings_row_height)
+        self.add_row(
+            body, self.app._t('故障排除'), self.app.show_troubleshooting,
+            icon='warn',
+            subtitle=self.app._t('无法启动、无法扫码或连接失败时的步骤'),
+            gap=3, height=self._settings_row_height)
+        self.add_row(
+            body, self.app._t('运行日志'), self.app.show_logs,
+            icon='folder', subtitle=self.app._t('查看本次运行的记录'),
+            gap=3, height=self._settings_row_height)
+        self.add_row(
+            body, self.app._t('高级选项'), self.app.show_advanced,
+            icon='gear', subtitle=self.app._t('刷新状态、启动或停止控制服务等'),
+            gap=3, height=self._settings_row_height)
 
         self._group_heading(body, self.app._t('关于'), top=2)
-        # 15R4B-7: the About card's labels are single-line: the product name
-        # and the build marker are kept short and never wrap, and the note
-        # is cut with an ellipsis (full text as tooltip) instead of growing
-        # the card away from the compact Settings page on Windows, where the
-        # short build marker leaves a wider label than Linux/macOS fonts.
-        about = self.add_card(body, bg='card', padx=14, pady=6)
+        # 15R4B-7: the About card is a full-width card (fill='x', no
+        # horizontal border) with single-line labels: the product name, the
+        # build marker and the note each take exactly one text line on every
+        # Tk font stack, and the note is fitted to the card by width (never
+        # wrapped), so the card height depends on the host line height only.
+        about = tk.Frame(body, bg=self.color('card'), padx=0, pady=0, bd=0,
+                         highlightthickness=0)
         about.pack(fill='x', pady=(0, self.s(3)))
         name = self.make_label(about, 'TouchUI for SharpCap', style='body_bold',
                                anchor='w', wrap=False)
-        name.pack(fill='x')
+        name.pack(fill='x', padx=self.s(14))
         build = (getattr(self.app.backend, 'expected_build', None) or '—')
         ver = self.make_label(
             about, self.app._t('构建：{build}', build=build),
             style='small', fg=self.color('muted'), anchor='w', wrap=False)
-        ver.pack(fill='x', pady=(self.s(2), 0))
+        ver.pack(fill='x', padx=self.s(14))
         note_text = self.app._t('独立、非官方的本地优先 SharpCap 触控伴随应用。')
         note = tk.Label(about, text=note_text, bg=about.cget('bg'),
                         fg=self.color('muted'),
                         font=self.theme.fonts.get('small', self.theme.fonts['body']),
                         anchor='w', justify='left', wrap=False)
-        # 15R4B-7: a Label's *requested* width is the width of its current
-        # text as Tk measures it.  The note starts as an ellipsis and is
-        # filled up to the measured space available in the About card on
-        # every configure, so it is always one line and never wider than the
-        # card, whatever the host font metrics are (X11 Tk / Windows).
         self._settings_note = (note, note_text, about)
         try:
             self._ellipsize_settings_note(note, note_text)
         except Exception:
             pass
-        note.pack(fill='x', pady=(self.s(2), 0))
+        note.pack(fill='x', padx=self.s(14), pady=(self.s(2), 0))
         back = self.add_button(body, self.app._t('返回启动器'),
                                self.app.go_back, kind='link', height=44)
         back.pack(pady=(self.s(2), self.s(0)))
+        self._finalize_settings_rows()
+
+    @staticmethod
+    def _pack_vertical_pad(widget):
+        """Vertical pack/grid padding (pixels) a widget adds to its parent."""
+        try:
+            m = widget.winfo_manager()
+            if m == 'pack':
+                pady = widget.pack_info().get('pady') or 0
+            elif m == 'grid':
+                pady = widget.grid_info().get('pady') or 0
+            else:
+                return 0
+            if isinstance(pady, (tuple, list)):
+                return int(pady[0]) + int(pady[1])
+            return 2 * int(pady)
+        except Exception:
+            return 0
+
+    def _settings_row_height(self, nominal=58):
+        """Row height choice for one Settings row (nominal logical px).
+
+        15R4B-7: the Settings page must fit the 360x720 window on every Tk
+        font stack (Windows Microsoft YaHei UI renders title, group headings
+        and the About card several pixels taller than macOS/Linux Tk).  The
+        rows keep their nominal touch height while the whole page fits the
+        window budget; otherwise _finalize_settings_rows() applies the same
+        height to every row so the page scrolls only as a last resort."""
+        return nominal
+
+    def _finalize_settings_rows(self):
+        """15R4B-7: fit the Settings rows into the 360x720 window budget.
+
+        Called once at the end of _render_settings(), after every child of
+        the page exists.  Rows keep their nominal touch height while the
+        page fits the compact window; otherwise every row is reduced with
+        the same common height, found by stepping one pixel at a time and
+        re-measuring the whole page as Tk lays it out (the scrollbar appears
+        or disappears with the height, which changes the viewport width and
+        the wrapped subtitle heights).  The common height never goes below a
+        readable floor; the page then scrolls instead."""
+        try:
+            self.root.update_idletasks()
+        except Exception:
+            pass
+        budget = self._settings_height_budget()
+        rows = list(getattr(self, '_settings_rows', []))
+        if budget is None or not rows:
+            return
+        body = self._settings_body
+        try:
+            inner = self.scroll.inner
+        except Exception:
+            inner = None
+
+        def page_height():
+            try:
+                self.root.update_idletasks()
+            except Exception:
+                pass
+            try:
+                if inner is not None:
+                    return int(inner.winfo_reqheight())
+            except Exception:
+                pass
+            return int(body.winfo_reqheight())
+
+        if page_height() <= budget:
+            return
+        floor_px = self.s(40)
+        nominal = self.s(max(n for _r, n in rows))
+        chosen = nominal
+        for px in range(nominal, floor_px - 1, -1):
+            chosen = px
+            for row, nominal_i in rows:
+                new_h = min(self.s(nominal_i), px)
+                if abs(new_h - row._fixed_height) <= 0.5:
+                    continue
+                try:
+                    self._set_row_height(row, new_h)
+                except Exception:
+                    continue
+            if page_height() <= budget:
+                break
+
+    def _set_row_height(self, row, px):
+        row._fixed_height = int(px)
+        tk.Canvas.configure(row, height=int(px))
+        row._redraw()
+
+    def _settings_height_budget(self):
+        """Pixels available to the Settings page body in the compact window
+        (same budget the launcher tests assert: window minus header)."""
+        try:
+            from scripts.launcher_theme import WINDOW_HEIGHT, HEADER_HEIGHT
+            return self.s(WINDOW_HEIGHT - HEADER_HEIGHT - 1)
+        except Exception:
+            return None
 
     def _ellipsize_settings_note(self, label, full_text):
         try:
@@ -1416,36 +1526,49 @@ class LauncherUI(object):
         self._fit_settings_note(label, full_text)
 
     def _fit_settings_note(self, label, full_text):
+        """15R4B-7: fit the About note on one line, never shrink it.
+
+        The note is shown in full whenever the Label's own requested width
+        (Tk's text metrics for the face the Label really renders with) fits
+        the About card inner width.  Only when the full line does not fit
+        (CI X11 Tk substitutes a wider face; or a wide Windows fallback)
+        the note is cut with an ellipsis so it stays one line and never
+        grows the card.  The Label is measured directly after each candidate
+        text is set (the packer uses that same request); a Label that is not
+        laid out yet (requested width 0) uses Tk's font measure instead."""
         try:
             if not label.winfo_exists():
                 return
-            avail = self._settings_note_avail()
-            if avail <= 0:
-                return
             full_text = str(full_text).strip()
-            # Tk's own requested width of the Label decides whether the note
-            # fits the About card; font.measure() may under-report on X11 Tk.
-            if label.cget('text') != full_text:
-                label.configure(text=full_text)
-            label.update_idletasks()
-            if label.winfo_reqwidth() <= avail:
+            avail = self._settings_note_avail()
+
+            def req_width(cand):
+                if label.cget('text') != cand:
+                    label.configure(text=cand)
+                req = int(label.winfo_reqwidth())
+                if req > 0:
+                    return req
+                try:
+                    import tkinter.font as tkfont
+                    return int(tkfont.Font(root=self.root,
+                                           font=label.cget('font')).measure(cand))
+                except Exception:
+                    return 0
+            # a wide host may measure the full note wider than the card at
+            # construction time; try the full text only if it actually fits,
+            # otherwise start the ellipsis search (the Label keeps the last
+            # candidate measured).
+            full_req = req_width(full_text)
+            if avail > 0 and 0 < full_req <= avail:
                 return
-            font = self.theme.fonts.get('small', self.theme.fonts['body'])
             lo, hi = 0, len(full_text)
             while lo < hi:
                 mid = (lo + hi + 1) // 2
                 cand = full_text[:mid].rstrip() + '…' if mid > 0 else '…'
-                if font.measure(cand) > avail:
-                    hi = mid - 1
-                    continue
-                if label.cget('text') != cand:
-                    label.configure(text=cand)
-                    label.update_idletasks()
-                r = label.winfo_reqwidth()
-                if r > 0 and r > avail:
-                    hi = mid - 1
-                else:
+                if req_width(cand) <= avail:
                     lo = mid
+                else:
+                    hi = mid - 1
             text = full_text[:lo].rstrip() + '…' if lo > 0 else '…'
             if label.cget('text') != text:
                 label.configure(text=text)
@@ -1462,7 +1585,10 @@ class LauncherUI(object):
                 if about.winfo_exists():
                     w = about.winfo_width()
                     if w > 1:
-                        avail = w - 2 * self.s(14) - 4
+                        # 15R4B-7: the card is full-width; its content is
+                        # inset by the label padx (s(14)) on both sides plus
+                        # the Label's own border (2 px each side).
+                        avail = w - 2 * self.s(14) - 6
             if avail <= 0:
                 # The card was not laid out yet (withdrawn window): use the
                 # geometry the Settings page gets on a 360 px wide window.
@@ -1471,7 +1597,14 @@ class LauncherUI(object):
                                  int(self._initial_width))
                 except Exception:
                     root_w = self.s(360)
-                avail = int(root_w) - 2 * self.s(PAGE_PAD_X) - 2 * self.s(14) - 4
+                avail = int(root_w) - 2 * self.s(PAGE_PAD_X) - 2 * self.s(14) - 6
+                # before the first layout the packer can clamp the About
+                # card to its requested width: never measure against more
+                # than the smallest text width that must fit at any scale
+                try:
+                    avail = min(avail, 320 - 2 * self.s(14) - 6)
+                except Exception:
+                    pass
             return max(40, avail)
         except Exception:
             return 0

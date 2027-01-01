@@ -3973,6 +3973,29 @@ int main(void)
 # 15R4B-3: single process-wide build directory for the r0 host USB harness.
 _USB_BUILD_LOCK = threading.Lock()
 _USB_BUILD_STATE = {'dir': None}
+# 15R4B-7: last probe result of _usb_harness_check (None = the exe ran)
+_USB_PROBE_ERROR = {'msg': None}
+
+
+def _usb_probe_error():
+    return _USB_PROBE_ERROR['msg']
+
+
+def _usb_path_parts():
+    '''Windows: PATH entries for host harness children (MinGW runtime dirs
+    first; same rule as the bench fixture loader).'''
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        '_p15_bench_loader',
+        str(ROOT / 'tests' / 'fixtures' / 'esp32_finder' / 'bench' / 'bench.py'))
+    module = importlib.util.module_from_spec(spec)
+    _saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = _saved
+    return module.env_with_windows_cc({'PATH': ''})['PATH'].split(os.pathsep)
 
 
 def _usb_build_dir():
@@ -4266,6 +4289,67 @@ class R0BCapabilityTests(unittest.TestCase):
                 proc.returncode, stderr_tail))
         return out_lines
 
+    def _usb_harness_check(self, exe):
+        # 15R4B-7: a cached harness is only reused when the file exists AND
+        # runs (probe session).  A clean exit 0 alone is not enough on
+        # Windows: a DLL load failure (e.g. libwinpthread-1.dll missing from
+        # the child PATH) exits with status 0xC0000135 and no output, which
+        # showed up later as a misleading FileNotFoundError in other tests.
+        exe = Path(exe)
+        if not exe.is_file():
+            return False
+        try:
+            proc = subprocess.Popen([str(exe)], stdin=subprocess.PIPE,
+                                    stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE,
+                                    env=_child_env(), **dict(
+                                        _text_run_kwargs(), bufsize=1))
+        except OSError:
+            return False
+        try:
+            try:
+                out, err = proc.communicate('STATUS\nQUIT\n', timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                out, err = proc.communicate()
+                _USB_PROBE_ERROR['msg'] = 'usb_r0 probe timed out (15 s)'
+                return False
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        if proc.returncode != 0:
+            parts = [
+                'usb_r0 probe exit 0x%08X (expected 0): %s' % (
+                    proc.returncode & 0xFFFFFFFF, (err or '')[-600:]),
+                'exe=' + str(exe)]
+            if sys.platform == 'win32':
+                # the loader's own search: exe dir, then PATH
+                dlls = {}
+                for d in [str(exe.parent)] + _usb_path_parts():
+                    try:
+                        names = os.listdir(d)
+                    except OSError:
+                        names = []
+                    for n in names:
+                        ln = n.lower()
+                        # (the harness is C only: libgcc and libwinpthread
+                        # are its runtime DLLs; no libstdc++)
+                        if ln.startswith(('libwinpthread', 'libgcc_s-')) and ln.endswith('.dll'):
+                            dlls.setdefault(ln, []).append(d)
+                child_path = (_child_env() or os.environ).get('PATH', '')
+                parts.append('runtime dlls on search path: %r' % ({k: v[:3] for k, v in sorted(dlls.items())},))
+                parts.append('child PATH[:400]=%r' % (child_path[:400],))
+                parts.append('MSYSTEM=%r' % (os.environ.get('MSYSTEM'),))
+            _USB_PROBE_ERROR['msg'] = ' | '.join(parts)
+            return False
+        if 'status ' not in (out or ''):
+            _USB_PROBE_ERROR['msg'] = ('usb_r0 probe produced no status line: %s'
+                                       % ((out or '')[-300:],))
+            return False
+        _USB_PROBE_ERROR['msg'] = None
+        return True
+
     def _build_usb_harness(self):
         # 15R4B-7: the exe cache lives on R0BCapabilityTests itself (r2/r3/r4
         # call this method on a throw-away instance of that class; looking the
@@ -4294,7 +4378,13 @@ class R0BCapabilityTests(unittest.TestCase):
             base = Path(_usb_build_dir())
             (base / 'usb_harness_tu.c').write_text(USB_HARNESS_TU_C, encoding='utf-8')
             _compile_usb_harness(self, cc, base)
-            cache_owner._usb_exe = base / 'usb_r0'
+            exe = base / 'usb_r0'
+            if not self._usb_harness_check(exe):
+                # not cached: every caller reports the real cause instead of
+                # a misleading missing-file error
+                raise AssertionError('firmware usb harness built but cannot '
+                                     'run: ' + str(_usb_probe_error()))
+            cache_owner._usb_exe = exe
             cache_owner._usb_tmp = base
         return cache_owner._usb_exe
 

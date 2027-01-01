@@ -487,52 +487,17 @@ static void p15_fse_resolve(void)
     (void)dlsym;
 #endif
 }
-#if defined(__APPLE__)
-#include <pthread.h>
-/* 15R4B-3 host-only: the plain libc monotonic clock call returned a
- * 32-bit wrap-range value inside the stand-in image on this host (wrong
- * libc import resolution), so the stamp is the main thread's stack top +
- * the current stack pointer: stack_top + (stack_top - sp).  The stack top
- * is fixed for the life of the process (ASLR-randomized per host boot)
- * and the stack only grows down, so the stamp is non-decreasing within a
- * process; the driver reads the same witness on the main thread (its own
- * stack top + frame pointer) and the difference is >= 0 with no wrap
- * arithmetic.  Relative values only; NOT an absolute clock. */
+#include "p15_host_clock.h"
+/* 15R4B-7: the probe stamp is the shared fixture clock (p15_host_clock.h);
+ * the Python press stamp reads the same function from this library. */
 static int64_t p15_bench_stop_now_ns(void)
 {
-    uintptr_t sp = (uintptr_t)&sp;
-    uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
-    return (int64_t)(top + (top - sp));
+    return p15_host_clock_now_ns();
 }
-#elif defined(_WIN32)
-/* 15R4B-7: Windows/MSYS (MinGW-w64 has no clock_gettime/CLOCK_MONOTONIC):
- * the system performance counter (monotonic, 100 ns ticks on Windows 10/11,
- * QPC frequency read once).  Relative values only, same role as
- * CLOCK_MONOTONIC on Linux.  The probe and the Python press stamp
- * (test_finder_ui_phase15r4a3._sp on Windows: performance counter) share
- * this clock. */
-#include <windows.h>
-static int64_t p15_bench_stop_now_ns(void)
+int64_t p15_bench_host_clock_ns(void)
 {
-    static LARGE_INTEGER freq;
-    LARGE_INTEGER now;
-    if (freq.QuadPart == 0) {
-        freq.QuadPart = 1;
-        QueryPerformanceFrequency(&freq);
-    }
-    QueryPerformanceCounter(&now);
-    long long f = freq.QuadPart > 0 ? freq.QuadPart : 1;
-    long long c = now.QuadPart;
-    return (int64_t)((c / f) * 1000000000LL + ((c % f) * 1000000000LL) / f);
+    return p15_host_clock_now_ns();
 }
-#else
-static int64_t p15_bench_stop_now_ns(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (int64_t)ts.tv_sec * 1000000000LL + ts.tv_nsec;
-}
-#endif
 long p15_bench_stop_render_n = 0;
 int64_t p15_bench_stop_render_ns[4096];
 int p15_bench_stop_render_state[4096];

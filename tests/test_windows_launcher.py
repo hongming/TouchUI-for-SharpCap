@@ -1732,6 +1732,107 @@ class LauncherUiTests(unittest.TestCase):
             self.assertLessEqual(got_h2, expected_h,
                                  (code, got_h2, expected_h, extra2))
 
+    def test_settings_rows_fit_window_budget_when_font_lines_are_tall(self):
+        # 15R4B-7: a font stack whose lines are taller than macOS/Linux Tk
+        # (Windows Microsoft YaHei UI) must still fit the 360x720 window:
+        # the Settings rows are reduced with one common height until the
+        # page fits, never below the 40 px floor.
+        from scripts import launcher_theme
+        app, _ = self.make_ready_lan_app(lan=False)
+        ui = app.ui
+        parent = ui.page_frame
+
+        class ConfigureEvent(object):
+            width = 348
+
+        # nominal stack: rows keep their touch heights (58/50 logical).
+        app.set_language('zh-CN', persist=False, refresh=True)
+        app.open_settings()
+        self.root.update_idletasks()
+        ui.scroll._on_canvas(ConfigureEvent())
+        self.root.update_idletasks()
+        nominal = [ui.theme.px(58), ui.theme.px(58), ui.theme.px(50), ui.theme.px(58),
+                   ui.theme.px(58), ui.theme.px(58), ui.theme.px(58)]
+        self.assertEqual([r._fixed_height for r, _n in ui._settings_rows], nominal)
+
+        # a stack whose text lines are taller (Windows-like): build the
+        # Settings page in a throw-away frame of the test window.
+        import tkinter as tk
+        import tkinter.font as tkfont
+        real_fonts = ui.theme.fonts
+        tall = {}
+        for key in ('heading', 'body', 'body_bold', 'small', 'small_bold', 'tiny'):
+            f = real_fonts[key]
+            # Windows Microsoft YaHei UI-like: each line about 4-5 px taller
+            tall[key] = tkfont.Font(root=self.root, family=f.actual('family'),
+                                    size=-max(1, abs(int(f.actual('size'))) + 5))
+        self.assertGreater(tall['small'].metrics('linespace'),
+                           real_fonts['small'].metrics('linespace'))
+        page = tk.Frame(self.root, bg=ui.color('window'))
+        page.pack(fill='both', expand=True)
+        saved_page_frame = ui.page_frame
+        try:
+            ui.page_frame = page
+            ui.theme.fonts.update(tall)
+            ui._render_settings()
+            self.root.update_idletasks()
+            ui.scroll._on_canvas(ConfigureEvent())
+            self.root.update_idletasks()
+            budget = ui.theme.px(launcher_theme.WINDOW_HEIGHT - launcher_theme.HEADER_HEIGHT - 1)
+            self.assertLessEqual(ui.scroll.inner.winfo_reqheight(), budget)
+            rows = [r for r, _n in ui._settings_rows]
+            heights = [r._fixed_height for r in rows]
+            self.assertGreaterEqual(min(heights), ui.theme.px(40))
+            self.assertNotEqual(heights, nominal)
+            # every row keeps its measured box: the subtitle is drawn inside
+            # the row (a row never reports less than its reduced height)
+            for row in rows:
+                self.assertLessEqual(row.winfo_reqheight(), row._fixed_height + 1,
+                                     (row.text, row.winfo_reqheight(), row._fixed_height))
+        finally:
+            ui.page_frame = saved_page_frame
+            ui.theme.fonts.clear()
+            ui.theme.fonts.update(real_fonts)
+            try:
+                page.destroy()
+            except Exception:
+                pass
+
+    def test_settings_note_stays_one_line_when_host_measures_text_wider(self):
+        # 15R4B-7: a host whose Tk font draws the About note wider than the
+        # card (Windows Microsoft YaHei UI measures the CJK note ~20% wider
+        # than the macOS font; CI X11 Tk substitutes a wider face) must cut
+        # the note with an ellipsis at the card inner width instead of
+        # wrapping the Label and growing the card (and the page) past the
+        # window budget.  A wider face is emulated by scaling the note
+        # Label's requested width; the real Tk width is the fit criterion.
+        import tkinter as tk
+        from scripts import launcher_theme
+        app, _ = self.make_ready_lan_app(lan=False)
+        ui = app.ui
+        real = tk.Label.winfo_reqwidth
+        tk.Label.winfo_reqwidth = lambda self: int(real(self) * 1.45)
+        try:
+            class ConfigureEvent(object):
+                width = 348
+            for code in ('zh-CN', 'zh-TW', 'en'):
+                app.set_language(code, persist=False, refresh=True)
+                app.open_settings()
+                self.root.update_idletasks()
+                ui.scroll._on_canvas(ConfigureEvent())
+                self.root.update_idletasks()
+                note, note_text, about = ui._settings_note
+                avail = about.winfo_width() - 2 * ui.theme.px(14) - 2
+                self.assertLessEqual(note.winfo_reqwidth(), avail + 1,
+                                     (code, note.cget('text'), avail))
+                self.assertTrue(str(note.cget('text')).endswith('…'), code)
+                self.assertLessEqual(
+                    ui.scroll.inner.winfo_reqheight(),
+                    ui.theme.px(launcher_theme.WINDOW_HEIGHT - launcher_theme.HEADER_HEIGHT - 1),
+                    code)
+        finally:
+            tk.Label.winfo_reqwidth = real
+
     def test_dense_guidance_pages_scroll_in_compact_window(self):
         app, _ = self.new_app(make_snapshot(sharpcap=True, bridge=False))
         self.assertEqual(app.page, 'missing_bridge')

@@ -56,7 +56,7 @@ class FixtureLayoutTests(unittest.TestCase):
                     'standin_rt.c', 'fw_bridge.c', 'fw_bridge_lock.c',
                     'app_main_return.c', 'lvgl.h', 'p15_ns.c',
                     'sdkconfig.h', 'sdkconfig_sim.h', 'sdkconfig_default.h',
-                    'PROVENANCE.md', 'gen_win32_shim.py',
+                    'PROVENANCE.md', 'gen_win32_shim.py', 'p15_host_clock.h',
                     'cJSON/cJSON.c', 'cJSON/cJSON.h',
                     'freertos/FreeRTOS.h', 'bsp/esp-bsp.h'):
             self.assertTrue((BENCH / rel).is_file(), rel)
@@ -147,6 +147,25 @@ class FixtureLayoutTests(unittest.TestCase):
         self.assertIn('_REAL_PERF_COUNTER_NS = time.perf_counter_ns', r4a3)
         self.assertIn('def _host_clock_ns()', r4a3)
         self.assertIn('def _wait_clock()', r4a3)
+        # 15R4B-7 (fourth round): the offline-LVGL UI feedback probe press
+        # stamp and the C render probe read ONE clock function of the bench
+        # library (p15_host_clock.h; no two system clocks subtracted, no
+        # macOS stack-address witness).  The cached usb_r0 exe is checked
+        # by running a probe session before it is used or cached.
+        self.assertIn('p15_host_clock_now_ns', (BENCH / 'p15_host_clock.h').read_text(encoding='utf-8'))
+        self.assertIn('int64_t p15_bench_host_clock_ns(void)', (BENCH / 'bench_api.h').read_text(encoding='utf-8'))
+        self.assertIn('#include "p15_host_clock.h"', (BENCH / 'bench_glue.c').read_text(encoding='utf-8'))
+        self.assertIn('lib.p15_bench_host_clock_ns', r4a3)
+        self.assertNotIn('_sp_lib', r4a3)
+        self.assertIn('def _usb_harness_check(self, exe):', r0)
+        self.assertIn("'usb_r0 probe exit 0x%08X (expected 0): %s'", r0)
+        # 15R4B-7 (fifth round): the PE DLL export list keeps only symbols the
+        # bench objects define (GNU ld refuses to export header-only names
+        # that only the macOS dlopen shim forwards).
+        gen = (BENCH / 'gen_win32_shim.py').read_text(encoding='utf-8')
+        self.assertIn("['-g', '--defined-only'], ['-gU']", gen)
+        self.assertIn('header-only names not defined by the objects', gen)
+        self.assertIn('"$OUT/bench_exports.def" $OBJS', sh)
         c = (ROOT / 'tests' / 'test_finder_ui_phase15c.py').read_text(encoding='utf-8')
         self.assertIn('def _now_s()', c)
         self.assertIn("return time.perf_counter_ns() / 1e9", c)

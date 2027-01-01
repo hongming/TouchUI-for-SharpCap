@@ -69,53 +69,36 @@ TOKEN = p15b.TOKEN
 EVIDENCE_DIR = os.environ.get('PHASE15R4A3_EVIDENCE_DIR')
 
 
-_SP_LIB = []
-
-
-def _sp_lib():
-    if not _SP_LIB:
-        import subprocess
-        src = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fixtures',
-                           'esp32_finder', 'bench', 'stack_witness.c')
-        # 15R4B-3: the witness library is built into the per-user temp
-        # directory at run time (the fixture tree must stay free of build
-        # artifacts, see test_finder_ui_phase15r4b2 fixture layout test)
-        out = os.path.join(tempfile.gettempdir(), 'p15r4b3_stack_witness_%d.dylib' % os.getuid())
-        if not os.path.isfile(out):
-            tmp = out + '.tmp.%d' % os.getpid()
-            subprocess.check_call(['cc', '-O0', '-dynamiclib', '-o', tmp, src])
-            os.replace(tmp, out)
-        _SP_LIB.append(ctypes.CDLL(out))
-    return _SP_LIB[0]
+# 15R4B-7: the press stamp reads the bench library's own clock function
+# (p15_bench_host_clock_ns, p15_host_clock.h) -- the same function the C
+# render probe stamps with.  The former macOS-only stack witness
+# (stack_witness.c) is no longer used by the probe measurement.
+_SP_CLOCK = []
 
 
 def _sp():
-    """15R4B-3 host-only: the same stack witness the offline-LVGL probe
-    uses (bench_glue.c p15_bench_stop_now_ns): stack top of the main thread
-    + the frame's own stack pointer, with the stack top read by the same C
-    helper from the same pthread.  Monotonic within the process (the stack
-    only grows down), relative values only."""
-    if sys.platform == 'win32':
-        # 15R4B-7: the bench render probe (bench_glue.c, _WIN32 branch) and
-        # this press stamp both read the Windows performance counter, the
-        # same high-resolution monotonic clock as _host_clock_ns on Windows
-        # (the Darwin-only stack witness is not built there).
+    """15R4B-3 host-only: the press stamp of the offline-LVGL UI feedback
+    probe.  15R4B-7: it reads the SAME clock function as the C render probe
+    (p15_bench_host_clock_ns in the bench library, p15_host_clock.h): one
+    function of one binary, so (probe - press) >= 0 by construction on every
+    host and no two system clocks are ever subtracted.  The press frame is
+    live while the probe call runs inside b.touch()/b.tick(), as before.
+    Relative values only.  Without a bench library (no host C compiler) the
+    high-resolution host clock is used (BenchUiProbe is then skipped)."""
+    if _SP_CLOCK:
+        fn = _SP_CLOCK[0]
+    else:
+        fn = None
+        try:
+            import test_finder_ui_phase15r4a4 as r4a4
+            fn = r4a4.B.Bench(r4a4._harness('sim')).lib.p15_bench_host_clock_ns
+        except Exception:
+            fn = None
+        _SP_CLOCK.append(fn)
+    if fn is None:
         return _host_clock_ns()
-    if sys.platform != 'darwin':
-        # Linux (and other POSIX): both sides read CLOCK_MONOTONIC
-        # (standin_rt.c p15_now_us for the press, bench_glue.c for the
-        # probe), so the two stamps share one high-resolution clock.
-        return _host_clock_ns()
-    try:
-        lib = _sp_lib()
-    except Exception:
-        # No host C compiler for the stack-witness helper: fall back to the
-        # host monotonic clock (all host timestamps in this module use it).
-        return _host_clock_ns()
-    # the C helper reads pthread_get_stackaddr_np(pthread_self()) itself, so
-    # the top is always the top of the thread that calls it (the main
-    # thread, as in the probe call)
-    return int(lib.p15_bench_stack_witness_ns())
+    return int(fn())
+
 
 # firmware STOP button rectangle (finder_config.h FINDER_STOP_BTN_*)
 STOP_X, STOP_Y, STOP_W, STOP_H = 510, 2, 180, 80
@@ -3635,12 +3618,11 @@ class BenchUiProbe(object):
         # the simulated landing on STOP: the stub reports the accepted
         # in-flight request when the press handler registers it
         self._set_state(2, 1, gen)
-        # the press instant and the probe records share one witness: the
-        # address of the current Python stack frame (the stack pointer of
-        # this call frame).  The probe stamps the address of a local in the
-        # real render path (bench_glue.c).  The stack only grows down, so a
-        # probe call made while this frame is live gives (probe - press) >= 0
-        # with no wrap arithmetic.  Relative values only.
+        # 15R4B-7: the press instant and the probe records read the SAME
+        # function of the bench library (p15_bench_host_clock_ns, see _sp());
+        # the probe stamps with p15_host_clock_now_ns in the real render path
+        # (bench_glue.c).  One clock function, one binary: (probe - press) >= 0
+        # by construction on every host.  Relative values only.
         t_press = _sp()
         b.touch([(600, 41)])
         t['press_ns'] = t_press
@@ -3996,11 +3978,11 @@ class Phase15R4A3LatencyAcceptanceTests(unittest.TestCase):
               'not_measured': ['physical_touch', 'real_lcd_draw_flip',
                                'real_esp32_runtime_scheduling']}
         probe_error = None
-        ui['time_witness'] = ('host stack-address witness (bench_glue.c stack top + stack '
-                              'pointer; monotonic within the process, relative ns; '
-                              'the plain libc monotonic clock call was observed to '
-                              'return a 32-bit wrap-range value inside the stand-in '
-                              'image on this host, so it is not used)')
+        ui['time_witness'] = ('shared fixture clock p15_host_clock_now_ns (p15_host_clock.h): '
+                              'the press stamp (_sp -> p15_bench_host_clock_ns of the bench '
+                              'library) and the C render probe stamp are the same function '
+                              'of the same binary, so (probe - press) >= 0 on every host '
+                              'by construction; relative ns, never two system clocks')
         try:
             probe = BenchUiProbe()
             ui['groups'] = {}

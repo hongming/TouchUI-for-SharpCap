@@ -8,7 +8,7 @@ ctypes.WinDLL, so every boot still starts from fresh firmware static state.
 This script turns the `void p15_x(args);` prototypes and `extern` globals of
 bench_api.h into a GNU ld .def EXPORTS list (x86-64 PE names are undecorated).
 Test fixture only; never product code.
-usage: gen_win32_shim.py <bench_api.h> <out.def>
+usage: gen_win32_shim.py <bench_api.h> <out.def> [object files...]  (env CC_NM: nm command)
 """
 import os
 import re
@@ -29,6 +29,56 @@ for n in names:
     if n not in seen:
         seen.add(n)
         out.append(n)
+# 15R4B-7: GNU ld refuses a .def export of a symbol the linked objects do
+# not define ("cannot export p15_tick: symbol not defined"), and bench_api.h
+# also declares entry points that only p15_ns.c (the macOS dlopen shim)
+# forwards -- there is no such forwarder in the PE DLL.  When the object
+# files are given (compile.sh passes the link objects and the compiler),
+# keep only the symbols those objects define (nm -g --defined-only), so the
+# export list always matches the bench actually built.
+objects = sys.argv[3:]
+if objects:
+    import subprocess
+    cc = os.environ.get('CC_NM') or 'nm'
+    defined = None
+    err = ''
+    # GNU nm (MinGW-w64, ELF): -g --defined-only; Darwin ld64 nm / LLVM nm:
+    # -gU (global, defined only).  nm prints leading '_' for Mach-O only.
+    for flags in (['-g', '--defined-only'], ['-gU']):
+        try:
+            proc = subprocess.run([cc] + flags + objects, capture_output=True,
+                                  text=True, encoding='utf-8', errors='replace')
+        except OSError as exc:
+            err = str(exc)
+            break
+        if proc.returncode != 0 or not proc.stdout.strip():
+            # Darwin nm is silent on an unknown option: require output too
+            err = ((proc.stderr or '') or 'no output')[-300:]
+            continue
+        # "<addr> <type> <name>": a defined symbol has a one-letter type
+        # upper-case or lower-case (T/D/B/R/S/C/G/I/V/...; 'U' = undefined,
+        # 'w' = weak undefined, 'v' = weak object).  Mach-O names carry a
+        # leading '_'.
+        defined = set()
+        for line in proc.stdout.splitlines():
+            parts = line.split()
+            if len(parts) < 3:
+                continue
+            t, name = parts[1], parts[-1]
+            if t in ('U', 'w', 'v'):
+                continue
+            if name.startswith('__') and name[1:] in seen:
+                name = name[1:]
+            defined.add(name)
+        break
+    if defined is None:
+        sys.stderr.write('win32 shim: nm failed, exporting every header name: %s\n' % err)
+    else:
+        dropped = [n for n in out if n not in defined]
+        out = [n for n in out if n in defined]
+        if dropped:
+            sys.stderr.write('win32 shim: %d header-only names not defined by the objects: %s\n'
+                             % (len(dropped), ' '.join(dropped)))
 with open(sys.argv[2], mode, encoding='utf-8') as fh:
     for n in out:
         fh.write('  %s\n' % n)
