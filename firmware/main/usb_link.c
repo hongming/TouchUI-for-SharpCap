@@ -3335,7 +3335,7 @@ static void handle_payload(const uint8_t *payload, size_t len, const link_rx_tim
 #ifdef HOST_RT_HOOKS
                 { extern long host_ordinary_resp_completed; extern long host_ordinary_resp_with_pending;
                   host_ordinary_resp_completed++; if (s_pending_active) host_ordinary_resp_with_pending++; }
-                { extern int host_capdbg; extern long host_rx_reads; extern long long host_now_ms(void);
+                { extern int host_capdbg; extern long host_rx_reads; extern int64_t host_now_ms(void);
                   if (host_capdbg) { fprintf(stderr, "CAPDBG give w=resp t=%lld reads=%ld\n", host_now_ms(), host_rx_reads); fflush(stderr); } }
 #endif
                 H_GIVE(s_resp_sem);
