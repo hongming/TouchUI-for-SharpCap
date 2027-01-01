@@ -114,11 +114,27 @@ def _lib_ext():
 
 
 def build(out_dir, variant='sim'):
+    env = env_with_windows_cc(os.environ)
     subprocess.run(['sh', os.path.join(HERE, 'compile.sh'), out_dir, variant], check=True,
                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                   encoding='utf-8', errors='replace',
-                   env=env_with_windows_cc(os.environ))
-    return os.path.join(out_dir, variant, 'bench.' + _lib_ext())
+                   encoding='utf-8', errors='replace', env=env)
+    # 15R4B-7: the file name follows the library compile.sh actually built on
+    # THIS host (uname), not sys.platform: the name is kept independent of
+    # which library loader the caller will pick.
+    try:
+        u = subprocess.run(['uname', '-s'], capture_output=True, text=True,
+                           encoding='utf-8', errors='replace', env=env).stdout.strip()
+    except OSError:
+        u = ''
+    if u.startswith('Darwin'):
+        ext = 'dylib'
+    elif u.startswith(('MINGW', 'MSYS', 'CYGWIN')) or u == 'Windows_NT':
+        ext = 'dll'
+    elif not u and sys.platform == 'win32':
+        ext = 'dll'
+    else:
+        ext = 'so'
+    return os.path.join(out_dir, variant, 'bench.' + ext)
 
 
 class Bench(object):

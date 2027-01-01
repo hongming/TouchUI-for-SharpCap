@@ -72,7 +72,13 @@ compile() { # name src extra...
   $CC $CFLAGS "$@" -c "$src" -o "$OUT/$name.o"
   OBJS="$OBJS $OUT/$name.o"
 }
-compile glue "$HERE/bench_glue.c" -DP15_MAIN_UNDER_TEST -Dapp_main=p15_fw_app_main -DvTaskDelay=p15_fw_vTaskDelay
+# 15R4B-7: the macOS bench library is loaded by the dlopen() shim (p15_ns.c);
+# Linux and Windows/MSYS load the library directly (no dlfcn.h on MSYS).
+GLUE_EXTRA=""
+if [ "$LIBEXT" = "dylib" ]; then
+  GLUE_EXTRA="-DP15_BENCH_USE_DLOPEN=1"
+fi
+compile glue "$HERE/bench_glue.c" -DP15_MAIN_UNDER_TEST -Dapp_main=p15_fw_app_main -DvTaskDelay=p15_fw_vTaskDelay $GLUE_EXTRA
 # 15R4B-3 host-only STOP render probe wrapper (bench_glue.c) wraps the product
 # finder_stop_view_eval at the call sites inside the real main.c (the wrapper
 # itself reaches the product judge in finder_stop.c by its plain name)

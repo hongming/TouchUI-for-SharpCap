@@ -457,7 +457,9 @@ int p15_ns_selftest_impl(void)
  * The real finder_stop_view_eval is reached through the symbol lookup of
  * the shared object (the stand-in only documents the prototype). */
 #include <time.h>
-#include <dlfcn.h>
+#if defined(P15_BENCH_USE_DLOPEN)
+#include <dlfcn.h>   /* only the macOS build (p15_ns.c loader) needs it */
+#endif
 /* The real product judge stays defined in finder_stop.c (standin.c, which
  * compiles main.c with P15_MAIN_UNDER_TEST, is compiled with
  * -Dfinder_stop_view_eval=p15_bench_stop_view_eval_wrapper so every call
@@ -481,9 +483,11 @@ static void p15_fse_resolve(void)
      * calling the product function by name here reaches finder_stop.c:
      * the probe exports the wrapper under its own name instead. */
     p15_fse_impl = (p15_fse_fn)finder_stop_view_eval;
+#if defined(P15_BENCH_USE_DLOPEN)
     (void)dlsym;
+#endif
 }
-#ifdef __APPLE__
+#if defined(__APPLE__)
 #include <pthread.h>
 /* 15R4B-3 host-only: the plain libc monotonic clock call returned a
  * 32-bit wrap-range value inside the stand-in image on this host (wrong
@@ -499,6 +503,27 @@ static int64_t p15_bench_stop_now_ns(void)
     uintptr_t sp = (uintptr_t)&sp;
     uintptr_t top = (uintptr_t)pthread_get_stackaddr_np(pthread_self());
     return (int64_t)(top + (top - sp));
+}
+#elif defined(_WIN32)
+/* 15R4B-7: Windows/MSYS (MinGW-w64 has no clock_gettime/CLOCK_MONOTONIC):
+ * the system performance counter (monotonic, 100 ns ticks on Windows 10/11,
+ * QPC frequency read once).  Relative values only, same role as
+ * CLOCK_MONOTONIC on Linux.  The probe and the Python press stamp
+ * (test_finder_ui_phase15r4a3._sp on Windows: performance counter) share
+ * this clock. */
+#include <windows.h>
+static int64_t p15_bench_stop_now_ns(void)
+{
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER now;
+    if (freq.QuadPart == 0) {
+        freq.QuadPart = 1;
+        QueryPerformanceFrequency(&freq);
+    }
+    QueryPerformanceCounter(&now);
+    long long f = freq.QuadPart > 0 ? freq.QuadPart : 1;
+    long long c = now.QuadPart;
+    return (int64_t)((c / f) * 1000000000LL + ((c % f) * 1000000000LL) / f);
 }
 #else
 static int64_t p15_bench_stop_now_ns(void)

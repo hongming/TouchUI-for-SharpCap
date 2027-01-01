@@ -1563,6 +1563,36 @@ class LauncherUiTests(unittest.TestCase):
         self.assertEqual(set(root.cancelled),
                          {'idle-1', 'after-1', 'after-2', 'after-3'})
 
+    @staticmethod
+    def _settings_height_detail(ui, body):
+        """Diagnostic lists for a Settings page taller than its budget."""
+        import tkinter as tk
+        from scripts.launcher_widgets import TouchButton
+        out = {'root': (ui.root.winfo_width(), ui.root.winfo_height(),
+                        ui.theme.scale)}
+        for child in body.winfo_children():
+            info = [child.winfo_class(), child.winfo_reqheight(),
+                    child.winfo_reqwidth()]
+            if isinstance(child, TouchButton):
+                info += [child.kind, child.text]
+            elif isinstance(child, tk.Frame):
+                info.append([(c.winfo_class(), c.winfo_reqheight(),
+                              c.winfo_reqwidth(), str(c.cget('text'))[:30]
+                              if c.winfo_class() == 'Label' else '')
+                             for c in child.winfo_children()])
+            else:
+                try:
+                    info.append(str(child.cget('text'))[:30])
+                except Exception:
+                    pass
+            try:
+                info.append(child.winfo_manager())
+                info.append(str(child.pack_info().get('pady')))
+            except Exception:
+                pass
+            out.setdefault('children', []).append(info)
+        return out
+
     def test_tall_narrow_launcher_header_and_settings_fit(self):
         from scripts import launcher_theme
         app, _ = self.make_ready_lan_app(lan=False)
@@ -1589,15 +1619,11 @@ class LauncherUiTests(unittest.TestCase):
             ui.scroll._on_canvas(ConfigureEvent())
             self.root.update_idletasks()
             got_h = ui.scroll.inner.winfo_reqheight()
+            extra = None
             if got_h > expected_h:
-                from scripts.launcher_widgets import TouchButton
-                body = ui.scroll.inner.winfo_children()[0]
-                row_info = [(r.kind, r.text, r.winfo_reqheight(),
-                             r._fixed_height) for r in body.winfo_children()
-                            if isinstance(r, TouchButton)]
+                extra = self._settings_height_detail(ui, body)
             self.assertLessEqual(got_h, expected_h,
-                                 (code, got_h, expected_h,
-                                  row_info if got_h > expected_h else None))
+                                 (code, got_h, expected_h, extra))
             # Row title/subtitle are positioned from measured text boxes and
             # must never overlap, even when a subtitle wraps at high DPI.
             from scripts.launcher_widgets import TouchButton
@@ -1694,12 +1720,11 @@ class LauncherUiTests(unittest.TestCase):
                 self.assertIn(str(note.cget('text'))[-1], u'。.…',
                               (code, note.cget('text')))
             got_h2 = ui.scroll.inner.winfo_reqheight()
+            extra2 = None
+            if got_h2 > expected_h:
+                extra2 = self._settings_height_detail(ui, body)
             self.assertLessEqual(got_h2, expected_h,
-                                 (code, got_h2, expected_h,
-                                  [(r.kind, r.text, r.winfo_reqheight(),
-                                    r._fixed_height)
-                                   for r in body.winfo_children()
-                                   if r.winfo_class() == 'Canvas']))
+                                 (code, got_h2, expected_h, extra2))
 
     def test_dense_guidance_pages_scroll_in_compact_window(self):
         app, _ = self.new_app(make_snapshot(sharpcap=True, bridge=False))

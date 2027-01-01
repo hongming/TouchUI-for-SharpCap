@@ -95,7 +95,16 @@ def _sp():
     + the frame's own stack pointer, with the stack top read by the same C
     helper from the same pthread.  Monotonic within the process (the stack
     only grows down), relative values only."""
+    if sys.platform == 'win32':
+        # 15R4B-7: the bench render probe (bench_glue.c, _WIN32 branch) and
+        # this press stamp both read the Windows performance counter, the
+        # same high-resolution monotonic clock as _host_clock_ns on Windows
+        # (the Darwin-only stack witness is not built there).
+        return _host_clock_ns()
     if sys.platform != 'darwin':
+        # Linux (and other POSIX): both sides read CLOCK_MONOTONIC
+        # (standin_rt.c p15_now_us for the press, bench_glue.c for the
+        # probe), so the two stamps share one high-resolution clock.
         return _host_clock_ns()
     try:
         lib = _sp_lib()

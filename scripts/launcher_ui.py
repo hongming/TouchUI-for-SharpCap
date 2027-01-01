@@ -1391,7 +1391,7 @@ class LauncherUI(object):
         note = tk.Label(about, text=note_text, bg=about.cget('bg'),
                         fg=self.color('muted'),
                         font=self.theme.fonts.get('small', self.theme.fonts['body']),
-                        anchor='w', justify='left')
+                        anchor='w', justify='left', wrap=False)
         # 15R4B-7: a Label's *requested* width is the width of its current
         # text as Tk measures it.  The note starts as an ellipsis and is
         # filled up to the measured space available in the About card on
