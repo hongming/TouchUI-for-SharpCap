@@ -1643,6 +1643,23 @@ class CDP:
 
 class Browser:
     def __init__(self, base_url):
+        # 15R4B-7: one bounded retry when headless Chrome does not answer its
+        # DevTools endpoint within the normal startup window (a busy Windows
+        # CI runner: the first launch timed out once in pytest already
+        # passed; the browser binary itself is unchanged - no retries and no
+        # test behaviour are added anywhere else).
+        last_error = None
+        for _attempt in range(2):
+            try:
+                self._start(base_url)
+                return
+            except RuntimeError as error:
+                if not str(error).startswith('Chrome DevTools target unavailable'):
+                    raise
+                last_error = error
+        raise last_error
+
+    def _start(self, base_url):
         self.chrome = find_chrome()
         self.profile = tempfile.mkdtemp(prefix='bridge-control-test-')
         self.port = free_port()
