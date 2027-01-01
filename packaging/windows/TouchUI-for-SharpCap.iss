@@ -3,10 +3,10 @@
 ; Internal compatibility identifiers (AppId, default install directory, icon asset path)
 ; intentionally retain their PocketHC names for existing installs and tokens.
 #ifndef AppVersion
-  #define AppVersion "0.1.0-preview-20261223"
+  #define AppVersion "0.2.0-finder.alpha.1"
 #endif
 #ifndef VersionInfoVersion
-  #define VersionInfoVersion "0.1.0.0"
+  #define VersionInfoVersion "0.2.0.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\..\dist\TouchUI-for-SharpCap"
@@ -70,6 +70,11 @@ Name: "{userdesktop}\TouchUI for SharpCap"; Filename: "{app}\scripts\windows_one
 [Run]
 Filename: "{app}\runtime\python\python.exe"; Parameters: "-B ""{app}\scripts\windows_prepare.py"""; WorkingDir: "{app}"; StatusMsg: "正在初始化当前用户的 TouchUI for SharpCap 凭证..."; Flags: runhidden waituntilterminated
 Filename: "{app}\scripts\windows_launcher.cmd"; Description: "{cm:LaunchProgram,TouchUI for SharpCap}"; Flags: nowait postinstall skipifsilent shellexec
+
+[UninstallRun]
+; Remove only the per-user Startup shortcut created by this product (the
+; launcher checks its own marker and never removes a foreign same-name entry).
+Filename: "{app}\runtime\python\python.exe"; Parameters: "-B ""{app}\scripts\windows_launcher.py"" --uninstall-cleanup"; WorkingDir: "{app}"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "TouchUIStandaloneStartupCleanup"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}"

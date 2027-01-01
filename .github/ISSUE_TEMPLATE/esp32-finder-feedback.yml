@@ -1,0 +1,138 @@
+name: ESP32 Finder experimental feedback
+description: Report a problem, a test result or a limitation you hit with the experimental ESP32 Finder firmware
+title: "[ESP32 Finder]: "
+# Labels are applied by a maintainer after triage (the repository has no
+# dedicated label yet; GitHub silently ignores unknown label names).
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing the experimental ESP32 Finder. This is a developer preview, not a production product: STOP and mount sync are disabled in the default configuration and must not be used with a real mount.
+
+        **Please do not upload:** Gateway tokens, pairing codes, device secrets, real device identifiers (serial numbers, device IDs), private network addresses, or full unedited logs / screenshots. Redact them before posting. The ESP32 must be connected over USB to a Windows PC running SharpCap and the TouchUI Bridge — it cannot talk to a camera directly.
+  - type: input
+    id: finder_version
+    attributes:
+      label: Finder version
+      description: "Finder / firmware version shown in Settings → About or System Status (for example 0.2.0-finder.alpha.1) and the commit or release you built from."
+      placeholder: "Example: 0.2.0-finder.alpha.1 (commit abc1234)"
+    validations:
+      required: true
+  - type: input
+    id: board
+    attributes:
+      label: ESP32 board model and hardware revision
+      description: Board name, chip revision and display/touch module if known.
+      placeholder: "Example: Waveshare ESP32-P4-WIFI6-Touch-LCD-4B, ESP32-P4 rev1.x, ST7703 + GT911"
+    validations:
+      required: true
+  - type: dropdown
+    id: build_kind
+    attributes:
+      label: Firmware build
+      options:
+        - Default build (CONFIG_TOUCHUI_FINDER_SIM_STOP not set)
+        - Unknown / not sure
+        - SIM-only build (CONFIG_TOUCHUI_FINDER_SIM_STOP=y, simulated STOP only)
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      placeholder: "Example: Windows 11 24H2 (26100)"
+    validations:
+      required: true
+  - type: input
+    id: sharpcap
+    attributes:
+      label: SharpCap version
+      placeholder: "Example: SharpCap 4.1.14325 64-bit (Pro)"
+    validations:
+      required: true
+  - type: input
+    id: camera
+    attributes:
+      label: Camera used
+      description: Model and driver/connection type. Mask any serial number.
+      placeholder: "Example: ZWO ASI585MC (native driver) or Test Camera 1"
+    validations:
+      required: true
+  - type: input
+    id: usb
+    attributes:
+      label: USB connection method
+      description: Which board port is connected and how (USB OTG product link, CH343 debug port, hub, cable).
+      placeholder: "Example: ESP32-P4 USB OTG port → PC USB 3 port (direct, no hub)"
+    validations:
+      required: true
+  - type: dropdown
+    id: feature
+    attributes:
+      label: Feature with the problem
+      options:
+        - Live preview (display, zoom, pan, reconnect)
+        - Exposure / Gain
+        - Camera selection
+        - Plate solving (Solve) or Solve Assist
+        - Object identification / sky overlay
+        - Electronic finder alignment (optical alignment)
+        - Target lock
+        - Angular reticles
+        - Night / Deep Night display
+        - Orientation / display settings
+        - USB connection, pairing or authentication
+        - System status / diagnostics
+        - Build or firmware compilation
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: Exact on-screen text, state shown in System Status and anything unexpected.
+    validations:
+      required: true
+  - type: dropdown
+    id: reproducible
+    attributes:
+      label: Is it reliably reproducible?
+      options:
+        - Yes, every time
+        - Sometimes
+        - Once only
+        - Not tried to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Redacted logs (optional)
+      description: Only short, edited excerpts. Remove tokens, pairing codes, device secrets, device identifiers, network addresses and personal paths first.
+      render: text
+  - type: checkboxes
+    id: redaction_confirm
+    attributes:
+      label: Confirmations
+      options:
+        - label: I removed tokens, pairing codes, device secrets, real device identifiers and private network details from logs and screenshots.
+          required: true
+        - label: I understand STOP and mount sync are simulator-only in this preview and were not used with a real mount.
+          required: true

@@ -26,6 +26,8 @@ docs/*
 !docs/OBSERVING_EXPERIMENTAL.md
 !docs/RELEASE_REVIEW.md
 !docs/LIVE_PREVIEW_EVALUATION.md
+!docs/SOLVE_VALIDITY.md
+!docs/ESP32_FINDER.md
 PROJECT_TIMELINE.md
 Sharpcap Bridge-MVP开发任务书.md
 experiments/
@@ -47,6 +49,9 @@ scripts/*
 !scripts/native_console.py
 !scripts/sharpcap_observing_start.py
 !scripts/start_observing_gateway.ps1
+!scripts/usb_pairing_dialog.py
+!scripts/headless_startup.py
+!scripts/windows_startup_shortcut.ps1
 
 # Build outputs and internal prototypes
 dist/
@@ -63,3 +68,11 @@ docs/developer/*
 !docs/project/
 docs/project/*
 !docs/project/field-tests.md
+
+# ESP32-P4 firmware generated / managed files
+firmware/build/
+firmware/managed_components/
+firmware/components/gen_bmgr_codes/
+firmware/dependencies.lock
+firmware/sdkconfig
+firmware/sdkconfig.old

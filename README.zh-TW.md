@@ -1,3 +1,9 @@
+> [!NOTE]
+> **實驗分支 — ESP32 Finder**
+>
+> 本分支包含實驗性的 ESP32 觸控螢幕支援。
+> 現有 TouchUI for SharpCap 正式發布版本請使用 main 分支。
+
 <p align="center">
   <img src="assets/pockethc.svg" width="76" height="76" alt="TouchUI for SharpCap 標誌">
 </p>
@@ -31,6 +37,46 @@ TouchUI 透過 SharpCap 內建的 [IronPython 指令碼介面](docs/ARCHITECTURE
 ## 本次更新（0.1.0-preview-20261223）
 
 - **原生控制台精簡最佳化**：Windows 原生控制台改用更短的標題與說明、單行 ✓/× 狀態列、曝光與增益快捷預設、更大的調焦按鈕和分段星表分類，卡片順序調整為 相機 → 底座 → 解析與標註 → 星表 → 拍攝 → 調焦器；啟動器設定頁在 150% Windows 縮放下也無需捲動即可完整顯示。
+
+## 目前功能進展
+
+**目前可用（Control 體驗：桌面/手機 `/control` 與 Windows 原生控制台）：**
+
+- **控制控制台**：相機曝光/增益/Binning/色彩空間/輸出格式；可選低影格率唯讀即時預覽；顯示拉伸、縮放與夜視模式；`儲存畫面` 所見畫面儲存；原始 PNG/FITS 單幀與有界 AVI/SER 錄製；相機公開溫度/製冷時的溫度與製冷控制；SharpCap 目標名稱、夜視模式、保持喚醒與原生即時畫面快捷項；已運行 Live Stacking 會話（暫停/繼續/重設/自動拉伸/自動白平衡/儲存，絕不啟動或停止疊加）；SharpCap 中已連線 ASCOM/ASCOM Alpaca 底座的 Tracking、GoTo、Sync、Stop 與按住移動；SharpCap 已選取的 ASCOM 電動調焦器絕對移動/步進/停止；離線 Messier/OpenNGC/亮星星表與 SharpCap 解析/深空標註。
+- **Windows 啟動器與原生控制台**：觸控優先啟動器（本機/手機配對、可選無螢幕主機啟動旗標，全部預設關閉且僅 Level 1 登入後啟動）以及深色原生 Tk 控制台（相機、底座、解析/標註、星表、拍攝、調焦器）。
+- **可選 ESP32-P4 USB 觸控尋星器**：倉庫包含韌體與主機 USB 中繼，已實作離線星表、4" 觸控優先介面、夜視主題、相機選擇、解析/Solve Assist、目標鎖定、預覽效能最佳化與模擬可靠性/長穩工具；仍屬**開發中、非預設開箱工作流程**。預設產品仍是 Windows 啟動器 + 瀏覽器 `/control` + 可選原生控制台。
+
+*以下為仍在驗證中的工程進展，尚未成為公開發布功能。*
+
+- **Phase 15 Stop & Sync（尋星器）**：模擬層級實作了窄命令 `finder.stop` STOP 路徑與明確主鏡中心 Solve & Sync（`finder.sync.prepare/confirm/cancel/status`），包含受保護的一次性 `SyncTo` 寫入、WCS/校準/新鮮度綁定、STOP/Sync 競態與韌體 `SIM ONLY` UI。預設韌體、中繼、適配器與 Gateway 寫入口維持**關閉**；生產實機啟用**未開啟**，仍需獨立設計與批准（生產開關、生產優先通道、真實配對/會話綁定、回滾方案）。
+- **驗證狀態**：Phase 15 通過 L1 模擬/離線驗收；在隔離 Windows 10 測試主機（SharpCap 4.1.14211 + Test Camera 1 + ASCOM OmniSim，合成綁定）完成主機側 L2：預設關閉、經模擬通道 STOP、解析中 STOP、真實 Test Camera 盲解、Tracking=false 的 Sync 拒絕路徑，以及在隔離夾具中成功主鏡 Solve & Sync（一次原生模擬驅動 `SyncTo`，重放被消耗，解析失效）。另有一塊 ESP32-P4 實板已燒錄 **SIM-only** 韌體，真實 USB 產品鏈路完成配對/認證與一般請求（真實 Windows 序列埠）；板子實體觸控點擊 SIM STOP / Solve & Sync 按鈕、真實相機/赤道儀/真星空主鏡精度以及生產實機啟用仍**未驗證**。詳見 [目前驗證狀態](docs/DEVELOPMENT.md)；內部 L2 證據與工程記錄不隨包發布。
+
+## ESP32 Finder（實驗分支）
+
+本分支新增 **ESP32 Finder**：面向目視天文觀測輔助的小型觸控螢幕——一塊 4 吋 USB 觸控螢幕放在望遠鏡旁，顯示執行 SharpCap 的電腦提供的即時畫面。ESP32 **不會直接連接相機**：影像擷取、解析與底座仍由 Windows 電腦上的 SharpCap、TouchUI Bridge（即 `main` 分支的現有產品）和 USB 中繼完成。目前沒有發布用韌體映像，請依原始碼建置。
+
+**已實作並通過離線驗證（僅主機模擬、瀏覽器與韌體編譯檢查；未做實板或真實天空驗證）：**
+
+- **Live Preview**：顯示 SharpCap 的有界唯讀即時預覽影格，支援觸控縮放/平移、雙擊縮放與沉浸檢視
+- **Exposure / Gain**：曝光/增益預設並回讀；**Camera Selection**：僅依 SharpCap 本身相機清單選擇，且需螢幕明確確認
+- **Plate Solving**（`Solve`）與離線星表的**物件識別** / 天區標註疊加；Solve Assist（有界暫時曝光）
+- **Electronic Finder Alignment**（電子同軸校準）：在設定頁記錄尋星相機視野中的哪個點對應主望遠鏡光軸
+- **Target Lock**：鎖定目標並顯示偏移；**Angular Reticles**：十字、Telrad 式 0.5° / 2° / 4° 與精密 0.25° / 0.5° / 1° 角距環，比例來自可信解析結果
+- **Night / Deep Night**：夜視/深夜晚間主題與紅色單色預覽、亮度與自動關螢幕選項
+- **USB connection**：經本機迴路中繼連接，使用一次性配對碼與每裝置獨立密鑰
+
+**歷史實板驗證（早期版本，非目前原始碼）：**
+
+- 核心觸控螢幕與預覽功能曾在較早的 ESP32-P4 韌體版本上做過實板驗證；早期 SIM-only 映像曾在真實 Windows USB 序列埠鏈路上完成配對與認證。
+
+**目前版本實板未驗證：**
+
+- 目前原始碼只完成離線回歸測試與韌體編譯驗證；最終實板燒錄、實體觸控、真實 SharpCap/相機/底座聯調、真實星空與長時間執行仍待驗證。
+- STOP 與主鏡 Solve & Sync 只是僅存在於模擬建置中的程式碼，**預設設定關閉**，**不可用於真實赤道儀/底座**。
+
+**未來規劃（尚未實作）：** 正式環境底座控制啟用、最終實板驗證及更多硬體的相容性測試。
+
+詳見 [docs/ESP32_FINDER.md](docs/ESP32_FINDER.md)（硬體、韌體建置步驟、配對、限制與意見回饋建議）。韌體原始碼（含工程說明與第三方聲明）位於本分支的 `firmware/` 目錄，不屬於 Windows 產品包。
 
 ## 在望遠鏡旁能做什麼？
 

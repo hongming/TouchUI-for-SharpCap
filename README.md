@@ -1,3 +1,9 @@
+> [!NOTE]
+> **Experimental branch — ESP32 Finder**
+>
+> This branch contains experimental ESP32 touchscreen support.
+> For the existing TouchUI for SharpCap release, please use the main branch.
+
 <p align="center">
   <img src="assets/pockethc.svg" width="76" height="76" alt="TouchUI for SharpCap logo">
 </p>
@@ -29,6 +35,46 @@ English · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md)
 ## What's new in 0.1.0-preview-20261223
 
 - **Native console refinement:** the Windows native console now uses shorter labels, a compact single-row ✓/× status header, quick exposure and gain presets, larger focuser controls and a segmented catalog filter, with cards ordered Camera → Mount → Solve & annotation → Catalog → Capture → Focuser; the launcher Settings page now fits without scrolling at 150% Windows scaling.
+
+## Current feature progress
+
+**Working today on the Control experience (desktop/phone `/control` and the Windows native console):**
+
+- **Control console:** camera exposure, gain, binning, colour space and output format; optional bounded read-only live preview; display stretch, zoom and night modes; `Save view` displayed-image save; raw PNG/FITS still capture and bounded AVI/SER recording; camera temperature and cooler controls when the camera exposes them; SharpCap target name, night mode, keep-awake and native live-view shortcuts; an already-running Live Stacking session (pause/resume/reset/auto stretch/auto white balance/save — never starts or stops stacking); selected ASCOM/ASCOM Alpaca mount Tracking, GoTo, Sync, Stop and hold-to-move jog; selected ASCOM electric focuser absolute move/step/stop; offline Messier/OpenNGC/bright-star catalogs and SharpCap Solve / Deep Sky Annotation.
+- **Windows launcher and native console:** touch-friendly launcher with local/phone pairing, optional standalone (headless) startup flags (all default off; Level 1 post-sign-in only), and the dark native Tk console for camera, mount, Solve/annotation, catalog, capture and focuser.
+- **Optional ESP32-P4 USB touch finder:** the firmware and host USB relay are in the repository, with offline catalogs, touch-first 4" display UI, night themes, camera selection, Solve/Solve Assist, target lock, preview performance work and simulated reliability/soak tooling. It is still **under active development and not a default off-the-shelf workflow**; the default product remains the Windows launcher + browser `/control` + optional native console.
+
+*The following engineering work is still under validation and is not a released public feature.*
+
+- **Phase 15 Stop & Sync (Finder):** simulation-level implementation of a narrow, simulator-only `finder.stop` STOP path and explicit main-axis Solve & Sync (`finder.sync.prepare/confirm/cancel/status`), including a protected one-time `SyncTo` write, WCS/calibration/freshness binding, STOP-vs-Sync races and firmware `SIM ONLY` UI. Default firmware, relay, adapter and Gateway write surfaces remain **closed**; production real-device enablement is **not enabled** and still requires separate design/approval (production switch, production priority channel, real pairing/session binding, rollback).
+- **Validation status:** Phase 15 passed its L1 simulated/offline acceptance; an isolated Windows 10 test host (SharpCap 4.1.14211 + Test Camera 1 + ASCOM OmniSim, synthetic binding) completed host-side L2 tests for default-closed behavior, STOP via the simulated channel, STOP during solve, real Test Camera blind solve, Sync rejection paths with Tracking off, and a successful main-axis Solve & Sync with one native simulated-driver `SyncTo` call (replay consumed; solve invalidated). A separate ESP32-P4 board was flashed with **SIM-only** firmware; its live USB product link paired/authenticated and handled ordinary requests with the real Windows serial transport. Physical board touch presses of the SIM STOP / Solve & Sync UI, real-sky/real camera-and-mount alignment accuracy, and production enablement remain **not verified**. See [current validation status](docs/DEVELOPMENT.md) for the latest test summary; internal L2 evidence and engineering records are not packaged.
+
+## ESP32 Finder (experimental branch)
+
+This branch adds **ESP32 Finder**, a small touchscreen companion designed for visual astronomy: a 4-inch USB touchscreen that sits next to the telescope and shows a live view from the computer running SharpCap. The ESP32 **never connects to the camera directly**: SharpCap, the TouchUI Bridge and the USB relay keep running on a Windows PC and on the `main` branch product. There is no release firmware image yet; build the firmware from source.
+
+**Implemented and verified offline (host simulation, browser and firmware build checks only — no real board or sky):**
+
+- **Live Preview** of SharpCap's bounded read-only preview frames; touch zoom/pan, double-tap zoom and immersive view
+- **Exposure / Gain** presets with readback; **Camera Selection** from SharpCap's own camera list (only after an explicit on-screen confirmation)
+- **Plate Solving** (`Solve`) and **Object Identification** / sky annotation overlay from offline catalogs; Solve Assist (bounded temporary exposure)
+- **Electronic** finder **Alignment**: the settings page records which point of the finder camera's field is the main telescope's optical axis
+- **Target Lock** and **Angular Reticles** (crosshair, Telrad-style 0.5° / 2° / 4°, precision 0.25° / 0.5° / 1° rings drawn from a trusted plate-solve scale)
+- **Night / Deep Night** display themes with a red monochrome preview, brightness and screen-off options
+- **USB connection** through a loopback relay with a one-time pairing code and per-device secret
+
+**Verified on real hardware in earlier builds (historical, not current source):**
+
+- Core touchscreen and preview functions were exercised on an earlier build of the ESP32-P4 board; an earlier SIM-only image paired and authenticated over the real Windows USB serial transport.
+
+**Not verified on hardware for the current version:**
+
+- The current source revision has offline regression tests and firmware build verification only; final board flashing, physical touch, real SharpCap/camera/mount sessions, real sky and long runs are still pending.
+- STOP and main-axis Solve & Sync exist only as simulator-only code that is **disabled in the default configuration** and are **not available for real mounts**.
+
+**Planned (not implemented):** production mount-control enablement, final hardware validation and broader hardware compatibility testing.
+
+See [docs/ESP32_FINDER.md](docs/ESP32_FINDER.md) for hardware, firmware build steps, pairing, limitations and feedback guidance. The firmware source (including its engineering notes and third-party notices) lives in the `firmware/` directory of this branch and is not part of the Windows product package.
 
 ## At the telescope
 
