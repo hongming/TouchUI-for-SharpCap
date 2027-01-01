@@ -1659,6 +1659,32 @@ class LauncherUiTests(unittest.TestCase):
             for label in labels:
                 self.assertLessEqual(label.winfo_reqwidth(), limit,
                                      (code, label.cget('text')))
+            # The About note is fitted to the About card itself (not only to
+            # the page): its requested width never exceeds the card's inner
+            # width, and when it is shortened it ends in an ellipsis.
+            import tkinter as tk
+            cards = [c for c in body.winfo_children() if isinstance(c, tk.Frame)]
+            self.assertTrue(cards, code)
+            card = cards[0]
+            inner = card.winfo_width() - 2 * ui.theme.px(14) - 2
+            self.assertGreater(inner, 40, code)
+            card_labels = []
+            stack = [card]
+            while stack:
+                node = stack.pop()
+                for child in node.winfo_children():
+                    if child.winfo_class() == 'Label':
+                        card_labels.append(child)
+                    stack.append(child)
+            notes = [l for l in card_labels
+                     if 'SharpCap' in str(l.cget('text'))
+                     and len(str(l.cget('text'))) > len('TouchUI for SharpCap')]
+            self.assertTrue(notes, code)
+            for note in notes:
+                self.assertLessEqual(note.winfo_reqwidth(), inner + 1,
+                                     (code, note.cget('text'), inner))
+                self.assertIn(str(note.cget('text'))[-1], u'。.…',
+                              (code, note.cget('text')))
             self.assertLessEqual(ui.scroll.inner.winfo_reqheight(),
                                  expected_h, code)
 
