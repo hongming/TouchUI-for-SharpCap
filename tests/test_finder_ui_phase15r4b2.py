@@ -157,12 +157,17 @@ class FixtureLayoutTests(unittest.TestCase):
         self.assertIn('#include "p15_host_clock.h"', (BENCH / 'bench_glue.c').read_text(encoding='utf-8'))
         self.assertIn("getattr(r4a4.B.Bench(r4a4._harness('sim')).lib, 'p15_bench_host_clock_ns')", r4a3)
         self.assertNotIn('_sp_lib', r4a3)
-        self.assertIn('def _usb_harness_check(self, exe):', r0)
+        # the probe is a module function, not a TestCase method: r2/r3/r4
+        # call _build_usb_harness() on throw-away R0BCapabilityTests
+        # instances, whose Python cleanups run at return and replace
+        # TestCase._outcome (cleanups bound to them are not run)
+        self.assertIn('def _usb_harness_probe(exe):', r0)
+        self.assertNotIn('def _usb_harness_check(', r0)
+        self.assertNotIn('self._usb_harness_check', r0)
         self.assertIn("'usb_r0 probe exit 0x%08X (expected 0): %s'", r0)
-        # a cached exe is only reused when the probe passes; the result is
-        # stored after the probe session ends (throw-away instances run their
-        # Python cleanups at return)
-        self.assertIn("Path(cached).is_file() and self._usb_harness_check(cached)", r0)
+        # a cached exe is only reused when the probe passes (and is rebuilt
+        # otherwise); the outcome is stored at the end of every path
+        self.assertIn("Path(cached).is_file() and _usb_harness_probe(cached)", r0)
         self.assertIn('_USB_PROBE_ERROR[\'msg\'] = msg', r0)
         # 15R4B-7 (fifth round): the PE DLL export list keeps only symbols the
         # bench objects define (GNU ld refuses to export header-only names
