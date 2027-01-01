@@ -1392,6 +1392,12 @@ class LauncherUI(object):
                         fg=self.color('muted'),
                         font=self.theme.fonts.get('small', self.theme.fonts['body']),
                         anchor='w', justify='left')
+        # 15R4B-7: a Label's *requested* width is the width of its current
+        # text as Tk measures it.  The note starts as an ellipsis and is
+        # filled up to the measured space available in the About card on
+        # every configure, so it is always one line and never wider than the
+        # card, whatever the host font metrics are (X11 Tk / Windows).
+        self._settings_note = (note, note_text, about)
         try:
             self._ellipsize_settings_note(note, note_text)
         except Exception:
@@ -1413,24 +1419,62 @@ class LauncherUI(object):
         try:
             if not label.winfo_exists():
                 return
-            avail = label.winfo_width()
-            if avail <= 1:
+            avail = self._settings_note_avail()
+            if avail <= 0:
+                return
+            full_text = str(full_text).strip()
+            # Tk's own requested width of the Label decides whether the note
+            # fits the About card; font.measure() may under-report on X11 Tk.
+            if label.cget('text') != full_text:
+                label.configure(text=full_text)
+            label.update_idletasks()
+            if label.winfo_reqwidth() <= avail:
                 return
             font = self.theme.fonts.get('small', self.theme.fonts['body'])
-            text = full_text
-            if font.measure(text) > avail:
-                lo, hi = 0, len(full_text)
-                while lo < hi:
-                    mid = (lo + hi + 1) // 2
-                    if font.measure(full_text[:mid].rstrip() + '…') <= avail:
-                        lo = mid
-                    else:
-                        hi = mid - 1
-                text = full_text[:lo].rstrip() + '…' if lo > 0 else '…'
+            lo, hi = 0, len(full_text)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                cand = full_text[:mid].rstrip() + '…' if mid > 0 else '…'
+                if font.measure(cand) > avail:
+                    hi = mid - 1
+                    continue
+                if label.cget('text') != cand:
+                    label.configure(text=cand)
+                    label.update_idletasks()
+                r = label.winfo_reqwidth()
+                if r > 0 and r > avail:
+                    hi = mid - 1
+                else:
+                    lo = mid
+            text = full_text[:lo].rstrip() + '…' if lo > 0 else '…'
             if label.cget('text') != text:
                 label.configure(text=text)
         except Exception:
             pass
+
+    def _settings_note_avail(self):
+        """Width available to the About note text (pixels)."""
+        try:
+            info = getattr(self, '_settings_note', None)
+            avail = 0
+            if info:
+                about = info[2]
+                if about.winfo_exists():
+                    w = about.winfo_width()
+                    if w > 1:
+                        avail = w - 2 * self.s(14) - 4
+            if avail <= 0:
+                # The card was not laid out yet (withdrawn window): use the
+                # geometry the Settings page gets on a 360 px wide window.
+                try:
+                    root_w = max(self.root.winfo_width(),
+                                 int(self._initial_width))
+                except Exception:
+                    root_w = self.s(360)
+                avail = int(root_w) - 2 * self.s(PAGE_PAD_X) - 2 * self.s(14) - 4
+            return max(40, avail)
+        except Exception:
+            return 0
 
     def _standalone_startup_subtitle(self, settings, shortcut):
         state = (shortcut or {}).get('state') or 'unknown'
