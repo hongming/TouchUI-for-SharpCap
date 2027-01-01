@@ -21,6 +21,22 @@ from scripts.launcher_theme import (CORNER, HEADER_HEIGHT, PAGE_PAD_X,
                                     WINDOW_WIDTH, Theme)
 
 
+def normalize_minimized_placement(flags, show_cmd):
+    """Clear a pending "restore to maximized" from a minimized placement.
+
+    A launch path may start the app with a maximized show state and
+    ``start_minimized`` iconifies it before the startup guard runs; Windows
+    then remembers WPF_RESTORETOMAXIMIZED and a later taskbar restore fills
+    the screen instead of returning to the compact portrait window.  Keep
+    the window minimized but make the next restore use its normal geometry.
+    """
+    flags = int(flags or 0)
+    show_cmd = int(show_cmd or 0)
+    if show_cmd in (2, 6, 7) and (flags & 0x0002):
+        return flags & ~0x0002, 7
+    return flags, show_cmd
+
+
 class ScrollArea(tk.Frame):
     """Vertical-only scroll area used by settings, diagnostics and logs."""
 
@@ -152,8 +168,12 @@ class LauncherUI(object):
         self.pin_copy = None
         self.pin_feedback = None
         self.allow_lan_switch = None
+        self.usb_status_label = None
+        self.usb_toggle_button = None
         self._startup_guard_after = None
         self._startup_guard_after_late = None
+        self._startup_guard_after_late2 = None
+        self._startup_guard_after_map = None
         self._startup_guard_after_idle = None
         self._setup_window()
         self._build_shell()
@@ -200,10 +220,23 @@ class LauncherUI(object):
                 80, self._apply_compact_startup_window)
             self._startup_guard_after_late = self.root.after(
                 400, self._apply_compact_startup_window)
+            # The OS can apply a maximized launch show state slightly later
+            # (after start_minimized already iconified the window); check once
+            # more while minimized so the restore-to-maximized flag is cleared.
+            self._startup_guard_after_late2 = self.root.after(
+                1000, self._apply_compact_startup_window)
         except Exception:
             self._startup_guard_after_idle = None
             self._startup_guard_after = None
             self._startup_guard_after_late = None
+            self._startup_guard_after_late2 = None
+        # Taskbar restore / deiconify: re-check so a launch path that made the
+        # window remember "restore to maximized" still lands on the compact
+        # portrait size when the user brings the launcher back.
+        try:
+            self.root.bind('<Map>', self._on_root_map, add='+')
+        except Exception:
+            pass
 
     def _win32_window_frame(self):
         if os.name != 'nt':
@@ -233,6 +266,8 @@ class LauncherUI(object):
                     hwnd = 0
             zoomed_os = bool(user32 and hwnd and user32.IsZoomed(hwnd))
             if state in ('iconic', 'withdrawn') and not zoomed_os:
+                if os.name == 'nt' and hwnd:
+                    self._clear_restore_to_maximized(user32, hwnd)
                 return
             restored = False
             if state in ('zoomed', 'maximized'):
@@ -250,6 +285,61 @@ class LauncherUI(object):
                     height > self._initial_height):
                 self.root.geometry('%dx%d' % (self._initial_width,
                                               self._initial_height))
+        except Exception:
+            pass
+
+    def _on_root_map(self, event=None):
+        if getattr(self.app, 'closed', False):
+            return
+        try:
+            handle = self._startup_guard_after_map
+            if handle:
+                try:
+                    self.root.after_cancel(handle)
+                except Exception:
+                    pass
+            self._startup_guard_after_map = self.root.after(
+                30, self._apply_compact_startup_window)
+        except Exception:
+            pass
+
+    def _clear_restore_to_maximized(self, user32, hwnd):
+        """Keep a minimized window minimized but clear WPF_RESTORETOMAXIMIZED."""
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            class POINT(ctypes.Structure):
+                _fields_ = [('x', wintypes.LONG), ('y', wintypes.LONG)]
+
+            class RECT(ctypes.Structure):
+                _fields_ = [('left', wintypes.LONG), ('top', wintypes.LONG),
+                            ('right', wintypes.LONG), ('bottom', wintypes.LONG)]
+
+            class WINDOWPLACEMENT(ctypes.Structure):
+                _fields_ = [('length', wintypes.UINT), ('flags', wintypes.UINT),
+                            ('showCmd', wintypes.UINT),
+                            ('ptMinPosition', POINT),
+                            ('ptMaxPosition', POINT),
+                            ('rcNormalPosition', RECT)]
+
+            user32.GetWindowPlacement.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(WINDOWPLACEMENT)]
+            user32.GetWindowPlacement.restype = wintypes.BOOL
+            user32.SetWindowPlacement.argtypes = [
+                wintypes.HANDLE, ctypes.POINTER(WINDOWPLACEMENT)]
+            user32.SetWindowPlacement.restype = wintypes.BOOL
+            placement = WINDOWPLACEMENT()
+            placement.length = ctypes.sizeof(WINDOWPLACEMENT)
+            if not user32.GetWindowPlacement(hwnd, ctypes.byref(placement)):
+                return
+            flags, show_cmd = normalize_minimized_placement(
+                placement.flags, placement.showCmd)
+            if (flags == placement.flags and show_cmd == placement.showCmd):
+                return
+            placement.flags = flags
+            placement.showCmd = show_cmd
+            user32.SetWindowPlacement(hwnd, ctypes.byref(placement))
         except Exception:
             pass
 
@@ -273,6 +363,8 @@ class LauncherUI(object):
 
     def destroy(self):
         for attr in ('_startup_guard_after', '_startup_guard_after_late',
+                     '_startup_guard_after_late2',
+                     '_startup_guard_after_map',
                      '_startup_guard_after_idle'):
             handle = getattr(self, attr, None)
             if handle:
@@ -468,6 +560,80 @@ class LauncherUI(object):
         lbl.pack(fill='x')
         return card
 
+    # -- USB relay compact status ----------------------------------------
+    def _usb_status_key(self):
+        state = ((self.app.usb_status or {}).get('state') or 'disabled')
+        return {
+            'disabled': 'USB 中继已关闭',
+            'stopped': 'USB 中继已关闭',
+            'waiting_device': '等待 USB 触控屏',
+            'connecting': '正在连接 USB 触控屏',
+            'unpaired': 'USB 触控屏等待确认',
+            'paired': 'USB 触控屏已配对',
+            'connected': 'USB 触控屏已连接',
+            'port_busy': 'USB 串口被占用',
+            'probe_failed': '等待 USB 触控屏',
+        }.get(state, 'USB 中继已关闭')
+
+    def usb_status_text(self):
+        key = self._usb_status_key()
+        state = ((self.app.usb_status or {}).get('state') or 'disabled')
+        gateway = (self.app.snapshot or {}).get('gateway') or {}
+        if state == 'connected' and self.app.snapshot and not gateway.get('health_ok'):
+            key = 'USB 触控屏已连接（等待控制服务）'
+        return self.app._t('USB 触控屏：{status}', status=self.app._t(key))
+
+    def usb_status_color(self):
+        state = ((self.app.usb_status or {}).get('state') or 'disabled')
+        if state == 'connected':
+            return self.color('success')
+        if state in ('port_busy', 'probe_failed'):
+            return self.color('warn')
+        if state in ('paired', 'connecting', 'unpaired'):
+            return self.color('blue')
+        return self.color('muted')
+
+    def _add_usb_status_row(self, body, pady=(0, 0)):
+        row = tk.Frame(body, bg=self.color('window'))
+        row.pack(pady=pady)
+        label = self.make_label(row, self.usb_status_text(), style='small',
+                                fg=self.usb_status_color())
+        label.pack(side='left')
+        enabled = bool((self.app.usb_status or {}).get('enabled'))
+        busy = bool(getattr(self.app, '_usb_busy', False) or self.app.busy)
+        button = TouchButton(
+            row, self.theme,
+            text=self.app._t('关闭 USB 中继' if enabled else '启用 USB 中继'),
+            command=self.app.toggle_usb_relay, kind='link', height=36,
+            state='disabled' if busy else 'normal',
+            text_color=self.color('blue'))
+        button.pack(side='left', padx=(self.s(8), 0))
+        self.usb_status_label = label
+        self.usb_toggle_button = button
+
+    def update_usb_status(self):
+        if getattr(self.app, 'closed', False):
+            return
+        label = getattr(self, 'usb_status_label', None)
+        if label is not None:
+            try:
+                if label.winfo_exists():
+                    label.configure(text=self.usb_status_text(),
+                                    fg=self.usb_status_color())
+            except Exception:
+                pass
+        button = getattr(self, 'usb_toggle_button', None)
+        if button is not None:
+            try:
+                if button.winfo_exists():
+                    enabled = bool((self.app.usb_status or {}).get('enabled'))
+                    busy = bool(getattr(self.app, '_usb_busy', False) or self.app.busy)
+                    button.configure(
+                        text=self.app._t('关闭 USB 中继' if enabled else '启用 USB 中继'),
+                        state='disabled' if busy else 'normal')
+            except Exception:
+                pass
+
     # -- rendering --------------------------------------------------------
     def render(self, preserve_scroll=True):
         if self.app.closed:
@@ -491,6 +657,15 @@ class LauncherUI(object):
         self.pin_copy = None
         self.pin_feedback = None
         self.allow_lan_switch = None
+        self.usb_status_label = None
+        self.usb_toggle_button = None
+        self.standalone_state_label = None
+        self.standalone_detail_label = None
+        self.standalone_track_labels = []
+        self.standalone_retry_button = None
+        self.standalone_cancel_button = None
+        self.standalone_master_row = None
+        self.standalone_rows = {}
         self._mirror_aliases()
         if self.page_frame is not None:
             try:
@@ -809,6 +984,7 @@ class LauncherUI(object):
             footer.pack(pady=(self.s(8), 0))
             self.allow_lan_switch = None
         self.note = footer if not gateway.get('lan_enabled') else None
+        self._add_usb_status_row(body, pady=(self.s(4), 0))
         self._mirror_aliases()
 
     def _content_logical_h(self):
@@ -869,6 +1045,12 @@ class LauncherUI(object):
             command=self.app.open_native_console, kind='secondary', height=48,
             state='disabled' if (self.app.busy or self.app.pin_opening) else 'normal')
         self.native_console_button.pack(pady=(self.s(8), 0))
+        self.usb_pairing_button = TouchButton(
+            body, self.theme, text=self.app._t('USB 触控屏配对…'),
+            command=self.app.open_usb_pairing, kind='secondary', height=48,
+            state='disabled' if (self.app.busy or self.app.pin_opening) else 'normal')
+        self.usb_pairing_button.pack(pady=(self.s(8), 0))
+        self._add_usb_status_row(body, pady=(self.s(4), 0))
         note = self.make_label(body, self.app._t('此连接码仅用于本机，手机请扫码连接。'),
                                style='small', fg=self.color('muted'))
         note.pack(pady=(self.s(8), 0))
@@ -890,6 +1072,12 @@ class LauncherUI(object):
             command=self.app.open_native_console, kind='secondary', height=48,
             state='disabled' if (self.app.busy or self.app.pin_opening) else 'normal')
         self.native_console_button.pack(pady=(self.s(8), 0))
+        self.usb_pairing_button = TouchButton(
+            body, self.theme, text=self.app._t('USB 触控屏配对…'),
+            command=self.app.open_usb_pairing, kind='secondary', height=48,
+            state='disabled' if (self.app.busy or self.app.pin_opening) else 'normal')
+        self.usb_pairing_button.pack(pady=(self.s(8), 0))
+        self._add_usb_status_row(body, pady=(self.s(4), 0))
         if self.app.pin_feedback_key:
             feedback_text = self.app._t(self.app.pin_feedback_key)
         else:
@@ -1162,6 +1350,10 @@ class LauncherUI(object):
                      subtitle=code_sub,
                      state='disabled' if (not self.app.short_code or self.app.busy) else 'normal',
                      gap=3)
+        self.add_row(body, self.app._t('无屏主机启动'),
+                     self.app.show_standalone_settings, icon='play',
+                     subtitle=self.app.standalone_summary_text(), height=50,
+                     state='disabled' if self.app.busy else 'normal', gap=3)
 
         self._group_heading(body, self.app._t('帮助与诊断'), top=2)
         self.add_row(body, self.app._t('连接诊断'),
@@ -1197,6 +1389,178 @@ class LauncherUI(object):
         back = self.add_button(body, self.app._t('返回启动器'),
                                self.app.go_back, kind='link', height=44)
         back.pack(pady=(self.s(2), self.s(0)))
+
+    def _standalone_startup_subtitle(self, settings, shortcut):
+        state = (shortcut or {}).get('state') or 'unknown'
+        if state == 'enabled':
+            return self.app._t('已启用 · 登录 Windows 后自动启动')
+        if state == 'stale':
+            return self.app._t('启动项指向旧位置，可重新启用以更新')
+        if state == 'conflict':
+            return self.app._t('同名启动项不属于本产品，未改动')
+        if state == 'source_manual_only':
+            return self.app._t('源码版本仅支持手动启动')
+        if state == 'unsupported':
+            return self.app._t('仅 Windows 安装版可用')
+        if state == 'disabled':
+            return self.app._t('未启用')
+        return self.app._t('无法确认启动项状态')
+
+    def _render_standalone_settings(self):
+        body = self._prepare(scroll=True, pad_y=14)
+        title = self.make_label(body, self.app._t('无屏主机启动'), style='title',
+                                anchor='w')
+        title.pack(fill='x', pady=(0, self.s(2)))
+        intro = self.make_label(
+            body,
+            self.app._t('登录 Windows 后按需准备本机运行环境；默认全部关闭，必须由用户明确开启。'),
+            style='small', fg=self.color('muted'), anchor='w', justify='left',
+            margin=40)
+        intro.pack(fill='x', pady=(0, self.s(8)))
+        status = self.app.standalone_status
+        if not isinstance(status, dict):
+            self.make_label(body, self.app._t('正在检查…'), style='small',
+                            fg=self.color('muted'), anchor='w').pack(
+                                fill='x', pady=(0, self.s(8)))
+            status = {}
+        settings = status.get('settings') or {}
+        shortcut = status.get('shortcut') or {}
+        enabled = bool(settings.get('enabled'))
+        busy = bool(getattr(self.app, '_standalone_settings_busy', False) or
+                    self.app.busy)
+        master_state = 'disabled' if busy else 'normal'
+        master = self.add_row(
+            body, self.app._t('无屏主机模式'),
+            lambda: self.app.toggle_standalone('enabled'), icon='play',
+            subtitle=(self.app._t('已启用') if enabled else
+                      self.app._t('已关闭（默认）')),
+            state=master_state, gap=3)
+        self.standalone_master_row = master
+        self.standalone_rows = {'enabled': master}
+        entries = (
+            ('start_at_signin', '登录 Windows 后启动'),
+            ('start_minimized', '启动后最小化'),
+            ('start_gateway', '自动启动本机 Gateway'),
+            ('usb_display', '恢复已配对的 USB 显示屏'),
+            ('start_sharpcap', 'SharpCap 未运行时启动'),
+        )
+        for key, label in entries:
+            if key == 'start_at_signin':
+                subtitle = self._standalone_startup_subtitle(settings, shortcut)
+            elif not enabled:
+                subtitle = self.app._t('未启用（先开启无屏主机模式）')
+            else:
+                subtitle = (self.app._t('已启用') if settings.get(key) else
+                            self.app._t('未启用'))
+            state = 'normal' if (enabled and not busy) else 'disabled'
+            row = self.add_row(
+                body, self.app._t(label),
+                lambda k=key: self.app.toggle_standalone(k), icon='check',
+                subtitle=subtitle, state=state, gap=2)
+            self.standalone_rows[key] = row
+        if getattr(self.app, 'standalone_settings_note', None):
+            note = self.add_card(body, bg='scrim', padx=14, pady=8)
+            note.pack(fill='x', pady=(self.s(4), self.s(6)))
+            self.make_label(note, self.app.standalone_settings_note,
+                            style='small', fg=self.color('warn'), anchor='w',
+                            justify='left', margin=40).pack(fill='x')
+        self.note_box(
+            body,
+            self.app._t('仅 Level 1：Windows 登录后按下方设置准备本机运行环境。不绕过登录或锁屏，不安装服务，不修改防火墙、局域网或自动登录设置，不自动连接相机或移动望远镜。源码版本不会创建登录启动项。'))
+        if busy:
+            self.make_label(body, self.app._t('正在保存…'), style='small',
+                            fg=self.color('muted'), anchor='w').pack(
+                                fill='x', pady=(0, self.s(4)))
+        back = self.add_button(body, self.app._t('返回设置'), self.app.go_back,
+                               kind='link', height=44)
+        back.pack(pady=(self.s(2), self.s(0)))
+
+    def _standalone_tone_color(self, tone):
+        return {'ok': self.color('success'),
+                'warn': self.color('warn'),
+                'error': self.color('danger')}.get(tone, self.color('muted'))
+
+    def _standalone_state_color(self, state):
+        if state == 'READY':
+            return self.color('success')
+        if state == 'ERROR':
+            return self.color('danger')
+        if state == 'DEGRADED':
+            return self.color('warn')
+        return self.color('muted')
+
+    def _render_standalone(self):
+        body = self._prepare(scroll=True, pad_y=14)
+        view = self.app.standalone_view()
+        title = self.make_label(body, self.app._t('无屏主机启动'), style='title',
+                                anchor='w')
+        title.pack(fill='x', pady=(0, self.s(4)))
+        state = self.make_label(
+            body, '●  ' + view['state_text'], style='status',
+            fg=self._standalone_state_color(view['state']), anchor='w')
+        state.pack(fill='x', pady=(self.s(2), self.s(4)))
+        self.standalone_state_label = state
+        detail_text = view.get('detail_text') or self.app._t('正在等待启动状态…')
+        detail = self.make_label(body, detail_text, style='body',
+                                 fg=self.color('text'), anchor='w',
+                                 justify='left', margin=40)
+        detail.pack(fill='x', pady=(0, self.s(8)))
+        self.standalone_detail_label = detail
+        card = self.add_card(body, bg='card', padx=14, pady=8)
+        card.pack(fill='x', pady=(0, self.s(8)))
+        self.standalone_track_labels = []
+        for label_text, value_text, tone in view['rows']:
+            row = tk.Frame(card, bg=self.color('card'))
+            row.pack(fill='x', pady=self.s(2))
+            self.make_label(row, label_text, style='small_bold',
+                            fg=self.color('muted'), anchor='w',
+                            wrap=False).pack(side='left', padx=(0, self.s(12)))
+            value = self.make_label(row, value_text, style='small',
+                                    fg=self._standalone_tone_color(tone),
+                                    anchor='e')
+            value.pack(side='right')
+            self.standalone_track_labels.append(value)
+        self.note_box(
+            body,
+            self.app._t('关闭窗口会停止本启动器启动的 Gateway 与 USB 中继，不会停止 SharpCap、相机或底座；可在启动器设置中关闭无屏主机模式。'))
+        retry = self.add_button(
+            body, self.app._t('重试'), self.app.retry_standalone,
+            icon='refresh', kind='secondary', height=48,
+            state='normal' if view.get('retry') else 'disabled')
+        retry.pack(fill='x', pady=(0, self.s(6)))
+        self.standalone_retry_button = retry
+        cancel = self.add_button(
+            body, self.app._t('取消启动'), self.app.cancel_standalone,
+            kind='secondary', height=48,
+            state='normal' if view.get('cancel') else 'disabled')
+        cancel.pack(fill='x', pady=(0, self.s(6)))
+        self.standalone_cancel_button = cancel
+        self._mirror_aliases()
+
+    def update_standalone_status(self):
+        if getattr(self.app, 'closed', False) or self.app.page != 'standalone':
+            return
+        view = self.app.standalone_view()
+        try:
+            if self.standalone_state_label is not None:
+                self.standalone_state_label.configure(
+                    text='●  ' + view['state_text'],
+                    fg=self._standalone_state_color(view['state']))
+            if self.standalone_detail_label is not None:
+                self.standalone_detail_label.configure(
+                    text=view.get('detail_text') or
+                    self.app._t('正在等待启动状态…'))
+            for widget, row in zip(self.standalone_track_labels, view['rows']):
+                widget.configure(text=row[1],
+                                 fg=self._standalone_tone_color(row[2]))
+            if self.standalone_retry_button is not None:
+                self.standalone_retry_button.configure(
+                    state='normal' if view.get('retry') else 'disabled')
+            if self.standalone_cancel_button is not None:
+                self.standalone_cancel_button.configure(
+                    state='normal' if view.get('cancel') else 'disabled')
+        except Exception:
+            pass
 
     def _render_diagnostics(self):
         body = self._prepare(scroll=True, pad_y=14)

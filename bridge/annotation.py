@@ -8,6 +8,7 @@ import json
 import math
 
 from bridge.core import BridgeError
+from bridge.solve_validity import frame_binding
 
 TARGET_LIMIT = 100
 
@@ -53,31 +54,6 @@ def normalise_targets(targets):
             'source': str(target.get('source', 'client catalog')),
         })
     return result
-
-
-def frame_binding(frame, orientation_deg=None, mirror=None):
-    """Create the binding object; frame is the adapter's scalar metadata."""
-    if not isinstance(frame, dict) or not frame.get('frame_end_utc') or frame.get('frame_index') is None:
-        raise BridgeError('no_frame', 'A displayed frame with identity is required')
-    identity = [frame.get('camera'), int(frame['frame_index']), str(frame['frame_end_utc']),
-                int(frame.get('width', 0)), int(frame.get('height', 0)),
-                int(frame.get('bit_depth', 0)), str(frame.get('colour_space', '')),
-                frame.get('binning')]
-    frame_id = frame.get('frame_id') or json.dumps(identity, separators=(',', ':'), sort_keys=True)
-    binding = {
-        'image_id': frame_id, 'frame_id': frame_id,
-        'camera_id': str(frame.get('camera', '')),
-        'frame_index': int(frame['frame_index']),
-        'frame_end_utc': str(frame['frame_end_utc']),
-        'width': int(frame.get('width', 0)), 'height': int(frame.get('height', 0)),
-        'bit_depth': int(frame.get('bit_depth', 0)),
-        'colour_space': str(frame.get('colour_space', '')),
-        'binning': frame.get('binning'),
-        'crop': frame.get('crop') or [0, 0, int(frame.get('width', 0)), int(frame.get('height', 0))],
-        'orientation_deg': None if orientation_deg is None else float(orientation_deg),
-        'mirror': mirror,
-    }
-    return frame_id, binding
 
 
 def calibration_digest(frame_id, wcs):

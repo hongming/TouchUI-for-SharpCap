@@ -54,6 +54,13 @@ CONTROL_ADAPTER_COMMANDS = (
     'mount.stop',
     'mount.sync',
     'mount.tracking.set',
+    'optics.angular_scale',
+    'optics.calibration.reset',
+    'optics.calibration.save',
+    'optics.eyepiece.select',
+    'optics.fov',
+    'optics.profile.select',
+    'optics.profiles',
     'scope.keep_awake.set',
     'scope.live_view.restore',
     'scope.night_mode.set',
@@ -64,6 +71,11 @@ CONTROL_ADAPTER_COMMANDS = (
     'sharpcap.annotation.stop',
     'sharpcap.reticule.set',
     'sharpcap.reticule.status',
+    'sky.annotation.targets',
+    'sky.target.resolve',
+    'solve.assist.start',
+    'solve.assist.status',
+    'solve.assist.cancel',
 )
 
 CONTROL_ALLOWED_COMMANDS = frozenset(

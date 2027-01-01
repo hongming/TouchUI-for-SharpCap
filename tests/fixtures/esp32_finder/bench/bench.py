@@ -1,0 +1,155 @@
+"""ctypes driver for the 15R4A-4 host harness (real firmware main.c compiled
+against the header-level LVGL stand-in).  Nothing in this module renders
+pixels: it inspects the stand-in object tree, the firmware's own UI state and
+the recorded commands.  Not product code."""
+import ctypes, time, os
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+class ObjInfo(ctypes.Structure):
+    _fields_ = [
+        ('id', ctypes.c_int), ('kind', ctypes.c_int), ('parent_id', ctypes.c_int),
+        ('x', ctypes.c_int), ('y', ctypes.c_int), ('w', ctypes.c_int), ('h', ctypes.c_int),
+        ('lx', ctypes.c_int), ('ly', ctypes.c_int),
+        ('flags', ctypes.c_uint32), ('bg_opa', ctypes.c_uint8), ('opa', ctypes.c_uint8),
+        ('bg_color', ctypes.c_uint32), ('has_bg_color', ctypes.c_int),
+        ('visible', ctypes.c_int), ('clickable', ctypes.c_int),
+        ('child_index', ctypes.c_int), ('nchild', ctypes.c_int),
+        ('clipped_by_parent', ctypes.c_int), ('text', ctypes.c_char * 128),
+        ('root', ctypes.c_int),
+    ]
+
+
+class UiCmd(ctypes.Structure):
+    _fields_ = [('kind', ctypes.c_uint8), ('index', ctypes.c_uint8), ('gen', ctypes.c_uint16)]
+
+
+class OpticsRequest(ctypes.Structure):
+    """Mirror of the firmware's optics_request_t (main.c) for the harness trace."""
+    _fields_ = [('inflight', ctypes.c_bool), ('op', ctypes.c_int), ('seq', ctypes.c_uint32),
+                ('profile_id', ctypes.c_char * 48), ('x', ctypes.c_float), ('y', ctypes.c_float),
+                ('geometry_key', ctypes.c_char * 48)]
+
+
+def _lib_ext():
+    """Library suffix of the host build: Mach-O .dylib on macOS, ELF .so on
+    Linux (compile.sh links the same path)."""
+    return 'dylib' if sys.platform == 'darwin' else 'so'
+
+
+def build(out_dir, variant='sim'):
+    subprocess.run(['sh', os.path.join(HERE, 'compile.sh'), out_dir, variant], check=True,
+                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return os.path.join(out_dir, variant, 'bench.' + _lib_ext())
+
+
+class Bench(object):
+    def __init__(self, path):
+        # 15R4A-4: dyld keys loaded images by (vol, inode, mtime): loading the
+        # same file twice in one Python process would return the first image
+        # (and its firmware static state).  Each boot therefore gets its own
+        # private copy (own inode) of the path-namespaced shim; the shim then
+        # dlopen()s the unique bench library under a fresh link-map namespace.
+        import tempfile, shutil, subprocess
+        d = tempfile.mkdtemp(prefix='p15boot-')
+        p = os.path.join(d, 'bench.' + _lib_ext())
+        shutil.copyfile(path, p)
+        # dyld folds images that share an install name / LC_UUID / vnode, so
+        # every boot gets its own copy of BOTH the build library (unique
+        # install name) and the shim; the shim is pointed at that copy via
+        # P15_BENCH_LIB (read in its constructor).
+        build_lib = None
+        gen = os.path.join(os.path.dirname(path), 'p15_ns_gen.c')
+        if os.path.isfile(gen):
+            import re as _re
+            # 15R4B-3: close the file explicitly (ResourceWarning /
+            # PytestUnraisableExceptionWarning from an unclosed file)
+            with open(gen, encoding='utf-8') as fh:
+                m = _re.search(r': "([^"]+\.(?:dylib|so))"', fh.read())
+            build_lib = m.group(1) if m else None
+        if build_lib and os.path.isfile(build_lib):
+            dst = os.path.join(d, os.path.basename(build_lib))
+            shutil.copyfile(build_lib, dst)
+            if sys.platform == 'darwin':
+                subprocess.run(['install_name_tool', '-id', dst, dst], check=True, timeout=20,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.environ['P15_BENCH_LIB'] = dst
+        if sys.platform == 'darwin':
+            subprocess.run(['install_name_tool', '-id', p, p], check=True, timeout=20,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self._build_copy = dst if build_lib and os.path.isfile(build_lib) else None
+        self._copy_dir = d
+        self.lib = ctypes.CDLL(p)
+        L = self.lib
+        L.p15_now_us.restype = ctypes.c_int64
+        L.p15_run_timers.restype = ctypes.c_int
+        L.p15_queue_depth.restype = ctypes.c_int
+        L.p15_obj_count.restype = ctypes.c_int
+        L.p15_hit_test.restype = ctypes.c_int
+        L.p15_preview_point_allowed.restype = ctypes.c_int
+        for n in ('p15_usb_link_last_path', 'p15_usb_link_last_body', 'p15_usb_log_get'):
+            getattr(L, n).restype = ctypes.c_char_p
+        L.p15_set_sim_stop.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint32, ctypes.c_int]
+        L.p15_build_view.argtypes = [ctypes.POINTER(ctypes.c_float)]
+        L.p15_cal_status.argtypes = [ctypes.POINTER(ctypes.c_float)]
+        L.p15_get_pan.argtypes = [ctypes.POINTER(ctypes.c_float), ctypes.POINTER(ctypes.c_float)]
+        L.p15_get_zoom.argtypes = [ctypes.POINTER(ctypes.c_float)]
+        L.p15_get_view_h.argtypes = [ctypes.POINTER(ctypes.c_int)]
+        L.p15_set_pan.argtypes = [ctypes.c_float, ctypes.c_float]
+        L.p15_apply_zoom.argtypes = [ctypes.c_float]
+        L.p15_obj_get.argtypes = [ctypes.c_int, ctypes.POINTER(ObjInfo)]
+        L.p15_queue_pop.argtypes = [ctypes.POINTER(UiCmd)]
+        L.p15_optics_pending_request.argtypes = [ctypes.POINTER(OpticsRequest)] if hasattr(L, 'p15_optics_pending_request') else None
+        L.p15_state_dump.argtypes = [ctypes.c_char_p, ctypes.c_int]
+        L.p15_ui_state_dump.argtypes = [ctypes.c_char_p, ctypes.c_int]
+        L.p15_usb_push_response.argtypes = [ctypes.c_int, ctypes.c_char_p]
+        L.p15_q_add.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p]
+
+    def now_us(self):
+        return int(self.lib.p15_now_us())
+
+    def advance(self, us):
+        self.lib.p15_advance_us(ctypes.c_int64(int(us)))
+
+    def q(self, match, status, body):
+        self.lib.p15_q_add(match.encode(), status, body.encode())
+
+    def tick(self):
+        self.lib.p15_run_timers()
+
+    def touch(self, pts):
+        n = len(pts)
+        xs = (ctypes.c_int * max(1, n))(*[p[0] for p in pts]) if n else (ctypes.c_int * 1)(0)
+        ys = (ctypes.c_int * max(1, n))(*[p[1] for p in pts]) if n else (ctypes.c_int * 1)(0)
+        self.lib.p15_set_touch(n, xs, ys)
+
+    def state(self):
+        buf = ctypes.create_string_buffer(4096)
+        self.lib.p15_state_dump(buf, 4096)
+        return buf.value.decode()
+
+    def ui_state(self):
+        buf = ctypes.create_string_buffer(4096)
+        self.lib.p15_ui_state_dump(buf, 4096)
+        return buf.value.decode()
+
+    def usb_log(self):
+        """Every usb_link_request the firmware's own code made (path + body),
+        in order (the stub stringifies path and body only, no headers)."""
+        n = self.lib.p15_usb_log_count()
+        return [self.lib.p15_usb_log_get(i).decode('utf-8', 'replace') for i in range(n)]
+
+    def usb_last(self):
+        return (self.lib.p15_usb_link_last_path().decode('utf-8', 'replace'),
+                self.lib.p15_usb_link_last_body().decode('utf-8', 'replace'))
+
+    def view(self):
+        arr = (ctypes.c_float * 16)()
+        ok = self.lib.p15_build_view(arr)
+        keys = ('view_x', 'view_y', 'view_w', 'view_h', 'zoom', 'pan_x', 'pan_y', 'img_w', 'img_h',
+                'frame_w', 'frame_h', 'scale', 'img_left', 'img_top', 'valid', 'axis_set')
+        return ok, dict(zip(keys, list(arr)))

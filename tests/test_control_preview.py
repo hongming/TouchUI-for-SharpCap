@@ -101,6 +101,7 @@ class FakeFrameAdapter(FakeAdapter):
                 'exposure_ms': 500,
                 'frames_remaining': 7,
                 'reused': False,
+                'frame_end_utc': '2026-12-24T12:00:00.0000000Z',
                 'output_size': [640, 360],
             }
 
@@ -120,19 +121,35 @@ class ParameterTests(unittest.TestCase):
     def test_defaults_and_validation(self):
         self.assertEqual(validate_live_params({}), {
             'max_frames': 240, 'max_seconds': 60.0,
-            'max_edge': 960, 'jpeg_quality': 72})
+            'max_edge': 960, 'jpeg_quality': 72, 'auto_stretch': False})
         self.assertEqual(validate_live_params({'max_frames': 1, 'max_seconds': 1,
                                                'max_edge': 1280,
                                                'jpeg_quality': 85})['max_edge'], 1280)
+        # Phase 05 comparison set uses 720 px at several JPEG qualities.
+        self.assertEqual(validate_live_params({'max_edge': 720, 'jpeg_quality': 65}),
+                         {'max_frames': 240, 'max_seconds': 60.0,
+                          'max_edge': 720, 'jpeg_quality': 65,
+                          'auto_stretch': False})
+        self.assertTrue(validate_live_params({'auto_stretch': True})['auto_stretch'])
         for bad in ({'unknown': 1}, {'max_frames': 0}, {'max_frames': 601},
                     {'max_frames': True}, {'max_seconds': 0}, {'max_seconds': 121},
                     {'max_edge': 800}, {'jpeg_quality': 49}, {'jpeg_quality': 86},
-                    {'jpeg_quality': True}):
+                    {'jpeg_quality': True}, {'auto_stretch': 1}, {'auto_stretch': 'yes'}):
             with self.assertRaises(BridgeError) as caught:
                 validate_live_params(bad)
             self.assertEqual(caught.exception.code, 'invalid_params', bad)
         with self.assertRaises(BridgeError):
             validate_live_params([])
+        # Phase 12B: optional preview-session owner (non-secret client tag).
+        named = validate_live_params({'owner': 'touchui-finder'})
+        self.assertEqual(named['owner'], 'touchui-finder')
+        self.assertEqual(validate_live_params({'owner': 'host:ui_1'})['owner'], 'host:ui_1')
+        for bad in ({'owner': None}, {'owner': ''}, {'owner': 'x' * 65},
+                    {'owner': 'bad owner'}, {'owner': 'bad/owner'},
+                    {'owner': 5}, {'owner': True}, {'owner': ['a']}):
+            with self.assertRaises(BridgeError) as caught:
+                validate_live_params(bad)
+            self.assertEqual(caught.exception.code, 'invalid_params', bad)
 
     def test_state_classification(self):
         self.assertEqual(classify_preview_state(100, 100), 'live')
@@ -140,6 +157,13 @@ class ParameterTests(unittest.TestCase):
         self.assertEqual(classify_preview_state(None, 100), 'unknown')
         self.assertEqual(classify_preview_state(10000, None), 'waiting')
         self.assertEqual(classify_preview_state(40000, None), 'stalled')
+        # Long exposure: 2 s exposure still live at 2.9 s, waiting (not
+        # stalled) through the bounded 15 s wait window, stalled only past it.
+        self.assertEqual(classify_preview_state(2900, 2000), 'live')
+        self.assertEqual(classify_preview_state(5900, 2000), 'waiting')
+        self.assertEqual(classify_preview_state(15000, 2000), 'waiting')
+        self.assertEqual(classify_preview_state(15001, 2000), 'stalled')
+        self.assertEqual(classify_preview_state(29000, 30000), 'live')
 
 
 class ControllerTests(unittest.TestCase):
@@ -170,6 +194,65 @@ class ControllerTests(unittest.TestCase):
         self.assertTrue(stopped['stopped'])
         self.assertEqual(self.controller.status({}), {'state': 'idle'})
         self.assertFalse(self.controller.session_active())
+
+    def test_preview_session_ownership(self):
+        self._attach_fake_capture()
+        # Started by the finder device: it owns its session.
+        started = self.controller.start({'max_seconds': 30, 'max_frames': 10,
+                                         'owner': 'touchui-finder'})
+        self.assertTrue(started['owned'])
+        session_id = started['session_id']
+        # Another client joining sees the same session but never owns it.
+        other = self.controller.start({'max_seconds': 30, 'owner': 'browser'})
+        self.assertEqual(other['session_id'], session_id)
+        self.assertFalse(other['owned'])
+        legacy = self.controller.start({'max_seconds': 30})
+        self.assertEqual(legacy['session_id'], session_id)
+        self.assertFalse(legacy['owned'])
+        # A non-owner cannot stop (or hijack) the finder's preview session;
+        # legacy ownerless stop calls cannot either.
+        for owner in ('browser', 'other-client', None):
+            params = {'session_id': session_id}
+            if owner is not None:
+                params['owner'] = owner
+            with self.assertRaises(BridgeError) as caught:
+                self.controller.stop(params)
+            self.assertEqual(caught.exception.code, 'not_owner')
+            self.assertTrue(self.controller.session_active())
+        # The finder can only stop with its own owner tag, then the session
+        # really ends; no other client's session is left behind.
+        stopped = self.controller.stop({'session_id': session_id,
+                                        'owner': 'touchui-finder'})
+        self.assertTrue(stopped['stopped'])
+        self.assertFalse(self.controller.session_active())
+        # A session started by another client cannot be stopped by the finder.
+        browser = self.controller.start({'max_seconds': 30, 'owner': 'browser'})
+        self.assertTrue(browser['owned'])
+        for owner in ('touchui-finder', None):
+            params = {'session_id': browser['session_id']}
+            if owner is not None:
+                params['owner'] = owner
+            with self.assertRaises(BridgeError) as caught:
+                self.controller.stop(params)
+            self.assertEqual(caught.exception.code, 'not_owner')
+            self.assertTrue(self.controller.session_active())
+        # The owning client can stop it; legacy no-owner callers keep working.
+        self.controller.stop({'session_id': browser['session_id'], 'owner': 'browser'})
+        self.assertFalse(self.controller.session_active())
+        legacy_session = self.controller.start({'max_seconds': 30})
+        self.assertTrue(legacy_session['owned'])
+        self.controller.stop({'session_id': legacy_session['session_id']})
+        self.assertFalse(self.controller.session_active())
+
+    def test_start_auto_stretch_opt_in_hook(self):
+        calls = []
+        self.adapter._enable_continuous_auto_stretch_native = lambda: calls.append(True)
+        self.controller.start({'max_seconds': 10})
+        self.assertEqual(calls, [])
+        self.controller.stop({})
+        self.controller.start({'max_seconds': 10, 'auto_stretch': True})
+        self.assertEqual(calls, [True])
+        self.controller.stop({})
 
     def test_start_admission_refusals(self):
         self.adapter.control_priority.set()
@@ -233,6 +316,11 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual(frame['frames_remaining'], 0)
         self.assertEqual(frame['state'], 'live')
         self.assertEqual(frame['session_id'], started['session_id'])
+        # Host monotonic timing fields are added for Phase 05 diagnostics;
+        # reused cached frames have no encode time.
+        for key in ('acquire_ms', 'total_ms', 'encode_ms'):
+            self.assertIsInstance(frame[key], (int, float))
+            self.assertGreaterEqual(frame[key], 0.0)
         with self.assertRaises(BridgeError) as caught:
             self.controller.frame({'session_id': started['session_id']})
         self.assertEqual(caught.exception.code, 'preview_session_exhausted')
@@ -498,7 +586,36 @@ class GatewayExtensionTests(unittest.TestCase):
         self.assertEqual(headers.get('X-Frames-Remaining'), '7')
         self.assertEqual(headers.get('X-Preview-Width'), '640')
         self.assertEqual(headers.get('X-Preview-Height'), '360')
+        self.assertEqual(headers.get('X-Frame-End-Utc'), '2026-12-24T12:00:00.0000000Z')
+        self.assertEqual(headers.get('X-Live-Reused'), '0')
         self.assertEqual(self.adapter.frame_calls, 2)
+
+    def test_frame_route_camera_geometry_headers(self):
+        self.adapter.frame_result = {
+            'path': self.adapter.frame_path,
+            'jpeg_bytes': len(JPEG),
+            'state': 'live',
+            'frame_age_ms': 80,
+            'exposure_ms': 500,
+            'frames_remaining': 5,
+            'reused': True,
+            'frame_end_utc': '2026-12-24T12:00:00.0000000Z',
+            'frame_index': 42,
+            'output_size': [720, 540],
+            'camera_frame_size': [1280, 960],
+            'binning': 2,
+            'crop': [32, 16, 1280, 960],
+        }
+        self.adapter.command_handlers['live_preview.frame'] = (
+            lambda params: dict(self.adapter.frame_result))
+        status, headers, _ = self.request('/api/live/frame', bearer=TOKEN,
+                                          session=SESSION)
+        self.assertEqual(status, 200)
+        self.assertEqual(headers.get('X-Camera-Frame-Width'), '1280')
+        self.assertEqual(headers.get('X-Camera-Frame-Height'), '960')
+        self.assertEqual(headers.get('X-Camera-Binning'), '2')
+        self.assertEqual(headers.get('X-Camera-Crop'), '32,16,1280,960')
+        self.assertEqual(headers.get('X-Frame-Index'), '42')
 
     def test_frame_route_maps_errors_and_rejects_bad_files(self):
         with tempfile.NamedTemporaryFile(delete=False) as outside:
@@ -510,6 +627,7 @@ class GatewayExtensionTests(unittest.TestCase):
             (BridgeError('preview_session_exhausted', 'Exhausted'), 410),
             (BridgeError('session_not_found', 'Missing'), 404),
             (BridgeError('busy', 'Busy'), 429),
+            (BridgeError('not_owner', 'Not owner'), 429),
             (BridgeError('camera_disconnected', 'Camera'), 503),
             (BridgeError('preview_failed', 'Failed'), 502),
         ]

@@ -170,8 +170,9 @@ class ObservingExtension(object):
         super()._display_cache_invalidated()
         self.preview_cache = None
 
-    def _after_identify_started(self):
+    def _after_identify_started(self, binding=None):
         self.annotation_calibration = None
+        super()._after_identify_started(binding)
 
     def _check_capture_extension(self):
         with self.session_lock:

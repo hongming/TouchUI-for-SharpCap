@@ -24,7 +24,7 @@ LIVE_MAX_SECONDS_DEFAULT = 60.0
 LIVE_MAX_FRAMES_HARD = 600
 LIVE_MAX_SECONDS_HARD = 120.0
 LIVE_MAX_EDGE_DEFAULT = 960
-LIVE_MAX_EDGE_CHOICES = (640, 960, 1280)
+LIVE_MAX_EDGE_CHOICES = (640, 720, 960, 1280)
 LIVE_JPEG_QUALITY_DEFAULT = 72
 LIVE_JPEG_QUALITY_MIN = 50
 LIVE_JPEG_QUALITY_MAX = 85
@@ -206,7 +206,8 @@ def validate_live_params(params):
         params = {}
     if not isinstance(params, dict):
         raise BridgeError('invalid_params', 'params must be an object')
-    allowed = {'max_frames', 'max_seconds', 'max_edge', 'jpeg_quality'}
+    allowed = {'max_frames', 'max_seconds', 'max_edge', 'jpeg_quality',
+               'auto_stretch', 'owner'}
     unknown = set(params) - allowed
     if unknown:
         raise BridgeError('invalid_params', 'Unsupported live preview parameters')
@@ -220,13 +221,25 @@ def validate_live_params(params):
         raise BridgeError('invalid_params', 'max_seconds must be 1..120')
     max_edge = params.get('max_edge', LIVE_MAX_EDGE_DEFAULT)
     if isinstance(max_edge, bool) or max_edge not in LIVE_MAX_EDGE_CHOICES:
-        raise BridgeError('invalid_params', 'max_edge must be 640, 960 or 1280')
+        raise BridgeError('invalid_params', 'max_edge must be 640, 720, 960 or 1280')
     jpeg_quality = params.get('jpeg_quality', LIVE_JPEG_QUALITY_DEFAULT)
     if (isinstance(jpeg_quality, bool) or not isinstance(jpeg_quality, int) or
             not LIVE_JPEG_QUALITY_MIN <= jpeg_quality <= LIVE_JPEG_QUALITY_MAX):
         raise BridgeError('invalid_params', 'jpeg_quality must be an integer 50..85')
-    return {'max_frames': int(max_frames), 'max_seconds': float(max_seconds),
-            'max_edge': int(max_edge), 'jpeg_quality': int(jpeg_quality)}
+    auto_stretch = params.get('auto_stretch', False)
+    if not isinstance(auto_stretch, bool):
+        raise BridgeError('invalid_params', 'auto_stretch must be a boolean')
+    result = {'max_frames': int(max_frames), 'max_seconds': float(max_seconds),
+              'max_edge': int(max_edge), 'jpeg_quality': int(jpeg_quality),
+              'auto_stretch': auto_stretch}
+    if 'owner' in params:
+        owner = params.get('owner')
+        if (not isinstance(owner, str) or not 1 <= len(owner) <= 64 or
+                any(ch not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-'
+                    for ch in owner)):
+            raise BridgeError('invalid_params', 'owner must be a short client identifier')
+        result['owner'] = owner
+    return result
 
 
 def classify_preview_state(frame_age_ms, exposure_ms=None):
@@ -292,7 +305,7 @@ class ControlPreviewController(object):
         with self.lock:
             self._clear_locked()
 
-    def _public_locked(self, session):
+    def _public_locked(self, session, owner=None):
         if session is None:
             return {'state': 'idle'}
         now = time.monotonic()
@@ -303,6 +316,11 @@ class ControlPreviewController(object):
             state = 'expired'
         else:
             state = 'active'
+        # A session has one owning client.  Joiners can read frames but must
+        # not stop or replace a session they do not own.  Legacy callers that
+        # omit owner only own legacy (ownerless) sessions; they never own a
+        # session created by a tagged client such as the finder.
+        owned = session.get('owner') == owner
         return {
             'state': state,
             'session_id': session['id'],
@@ -316,6 +334,7 @@ class ControlPreviewController(object):
             'jpeg_quality': session['jpeg_quality'],
             'started_utc': session['started_utc'],
             'expires_utc': session['expires_utc'],
+            'owned': owned,
         }
 
     def start_prewarm(self):
@@ -418,6 +437,7 @@ class ControlPreviewController(object):
 
     def start(self, params):
         config = validate_live_params(params)
+        owner = config.get('owner')
         priority = getattr(self.adapter, 'control_priority', None)
         if priority is not None and priority.is_set():
             raise BridgeError('control_priority', 'A manual move is being admitted')
@@ -440,6 +460,13 @@ class ControlPreviewController(object):
                     raise BridgeError('busy', 'Do not start preview during a capture')
                 self.adapter._note_device(camera)
                 generation = int((getattr(self.adapter, '_device_state', None) or {}).get('generation') or 0)
+                if config.get('auto_stretch'):
+                    enable = getattr(self.adapter, '_enable_continuous_auto_stretch_native', None)
+                    if callable(enable):
+                        try:
+                            enable()
+                        except Exception:
+                            pass
                 return str(camera), bool(getattr(camera, 'IsTestCamera', False)), generation
 
             camera_name, is_test, generation = self.adapter.invoke(begin)
@@ -452,9 +479,10 @@ class ControlPreviewController(object):
                               existing['camera'] == camera_name and
                               existing.get('device_generation') == generation)
                     if active:
-                        # Another tab joins the existing finite session; it
-                        # does not renew or extend the frame/time budget.
-                        return self._public_locked(existing)
+                        # Another client joins the existing finite session; it
+                        # does not renew or extend the frame/time budget and
+                        # does not take ownership away from its creator.
+                        return self._public_locked(existing, owner)
                     self._clear_locked()
                 self.session = {
                     'id': str(uuid.uuid4()),
@@ -462,6 +490,7 @@ class ControlPreviewController(object):
                     'is_test_camera': is_test,
                     'generation': generation,
                     'device_generation': generation,
+                    'owner': owner,
                     'started': now,
                     'started_utc': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                     'deadline': now + config['max_seconds'],
@@ -475,7 +504,7 @@ class ControlPreviewController(object):
                     'jpeg_quality': config['jpeg_quality'],
                 }
                 self.cache = None
-                return self._public_locked(self.session)
+                return self._public_locked(self.session, owner)
         finally:
             if solves is not None:
                 solves.lock.release()
@@ -487,17 +516,25 @@ class ControlPreviewController(object):
             return self._public_locked(self.session)
 
     def stop(self, params):
-        if not isinstance(params, dict) or set(params) - {'session_id'}:
+        if not isinstance(params, dict) or set(params) - {'session_id', 'owner'}:
             raise BridgeError('invalid_params', 'Unsupported live preview stop parameters')
         session_id = params.get('session_id')
         if session_id is not None and not _valid_session_id(session_id):
             raise BridgeError('invalid_params', 'session_id must be an 8..128 character string')
+        owner = params.get('owner')
+        if 'owner' in params and (
+                not isinstance(owner, str) or not 1 <= len(owner) <= 64 or
+                any(ch not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-'
+                    for ch in owner)):
+            raise BridgeError('invalid_params', 'owner must be a short client identifier')
         with self.lock:
             session = self.session
             if session is None:
                 return {'state': 'idle', 'stopped': True}
             if session_id is not None and session_id != session['id']:
                 raise BridgeError('session_not_found', 'Live preview session was not found')
+            if session.get('owner') != owner:
+                raise BridgeError('not_owner', 'Preview session belongs to another client')
             self._clear_locked()
             return {'state': 'stopped', 'stopped': True,
                     'session_id': session['id'],
@@ -537,13 +574,16 @@ class ControlPreviewController(object):
         if preview_lock is not None and not preview_lock.acquire(False):
             raise BridgeError('busy', 'A preview export is already active')
         try:
+            frame_started = time.monotonic()
             # Keep only the frame-read/bitmap-clone inside SharpCap's UI
             # dispatcher.  Scaling and JPEG encoding happen on the Bridge
             # request thread so the UI thread stays free between frames.
             try:
+                invoke_started = time.monotonic()
                 acquired = self.adapter.invoke(
                     lambda: self._acquire_native(camera_name, device_generation,
                                                  max_edge, jpeg_quality))
+                invoke_ms = (time.monotonic() - invoke_started) * 1000.0
             except BridgeError as error:
                 if error.code in ('camera_disconnected', 'camera_changed',
                                   'camera_reconnected'):
@@ -555,8 +595,14 @@ class ControlPreviewController(object):
                 raise BridgeError('preview_failed', str(error))
             if 'cached_result' in acquired:
                 result = dict(acquired['cached_result'])
+                result['encode_ms'] = 0.0
             else:
+                encode_started = time.monotonic()
                 result = dict(self._encode_native(acquired))
+                result['encode_ms'] = round(
+                    (time.monotonic() - encode_started) * 1000.0, 2)
+            result['acquire_ms'] = round(invoke_ms, 2)
+            result['total_ms'] = round((time.monotonic() - frame_started) * 1000.0, 2)
             result['frames_remaining'] = remaining
             result['session_id'] = session_id
             result['state'] = classify_preview_state(result.get('frame_age_ms'),
@@ -612,6 +658,7 @@ class ControlPreviewController(object):
 
     def _acquire_native(self, camera_name, device_generation, max_edge, jpeg_quality):
         """UI-thread part: validate camera, read displayed frame, clone bitmap."""
+        ui_started = time.monotonic()
         if self.artifact_directory is None:
             raise BridgeError('unsupported', 'Preview output directory not configured')
         camera = self.adapter.camera()
@@ -702,6 +749,8 @@ class ControlPreviewController(object):
                 for key in ('frame_index', 'frame_flags', 'frame_age_ms'):
                     result[key] = metadata[key]
                 result['reused'] = True
+                result['ui_acquire_ms'] = round(
+                    (time.monotonic() - ui_started) * 1000.0, 2)
                 return {'cached_result': result}
             bitmap = frame.GetFrameBitmap()
             source = bitmap.Clone()
@@ -715,7 +764,9 @@ class ControlPreviewController(object):
             source = None
             return {'source': transferred, 'metadata': metadata,
                     'end_timestamp': end_timestamp, 'cache_key': cache_key,
-                    'max_edge': max_edge, 'jpeg_quality': jpeg_quality}
+                    'max_edge': max_edge, 'jpeg_quality': jpeg_quality,
+                    'ui_acquire_ms': round(
+                        (time.monotonic() - ui_started) * 1000.0, 2)}
         except BridgeError:
             raise
         except Exception as error:
@@ -796,9 +847,11 @@ class ControlPreviewController(object):
                 'frame_age_ms': frame_age_ms,
                 'exposure_ms': metadata['exposure_ms'],
                 'binning': metadata['binning'],
+                'crop': metadata.get('crop'),
                 'max_edge': max_edge,
                 'jpeg_quality': jpeg_quality,
                 'reused': False,
+                'ui_acquire_ms': acquired.get('ui_acquire_ms'),
             }
             self.cache = {'key': cache_key, 'result': result}
             return result
@@ -886,7 +939,7 @@ class ControlLivePreviewHTTPExtension(object):
             return 410
         if code == 'session_not_found':
             return 404
-        if code in ('busy', 'control_priority'):
+        if code in ('busy', 'control_priority', 'not_owner'):
             return 429
         if code == 'invalid_params':
             return 400
@@ -953,10 +1006,37 @@ class ControlLivePreviewHTTPExtension(object):
                 except (TypeError, ValueError):
                     pass
         handler.send_header('X-Live-Reused', '1' if result.get('reused') else '0')
+        frame_end = result.get('frame_end_utc')
+        if frame_end:
+            # Read-only source metadata: lets the device tell a genuinely new
+            # exposure from a re-issued/cached frame without parsing timestamps.
+            handler.send_header('X-Frame-End-Utc', str(frame_end))
+        frame_index = result.get('frame_index')
+        if frame_index is not None:
+            try:
+                handler.send_header('X-Frame-Index', str(int(frame_index)))
+            except (TypeError, ValueError):
+                pass
         size = result.get('output_size') or []
         if isinstance(size, list) and len(size) == 2:
             handler.send_header('X-Preview-Width', str(int(size[0])))
             handler.send_header('X-Preview-Height', str(int(size[1])))
+        frame_size = result.get('camera_frame_size') or []
+        if isinstance(frame_size, list) and len(frame_size) == 2:
+            handler.send_header('X-Camera-Frame-Width', str(int(frame_size[0])))
+            handler.send_header('X-Camera-Frame-Height', str(int(frame_size[1])))
+        binning = result.get('binning')
+        if binning is not None:
+            text = str(binning).replace('\r', '').replace('\n', '')[:24]
+            if text:
+                handler.send_header('X-Camera-Binning', text)
+        crop = result.get('crop')
+        if isinstance(crop, list) and len(crop) == 4:
+            try:
+                handler.send_header('X-Camera-Crop', '%d,%d,%d,%d' % (
+                    int(crop[0]), int(crop[1]), int(crop[2]), int(crop[3])))
+            except (TypeError, ValueError):
+                pass
         handler.end_headers()
         try:
             handler.wfile.write(jpeg)

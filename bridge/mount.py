@@ -112,7 +112,13 @@ def _flag_optional(obj, name):
     if obj is None:
         return None, False
     try:
-        return bool(getattr(obj, name)), True
+        value = getattr(obj, name)
+    except Exception:
+        return None, False
+    if value is None:
+        return None, False
+    try:
+        return bool(value), True
     except Exception:
         return None, False
 
@@ -675,6 +681,9 @@ def _property_text(obj, name):
 def _mount_state(mount, identity):
     ascom = _ascom_mount(mount)
     alignment_mode, alignment_error = _property_text(ascom, 'AlignmentMode')
+    tracking, tracking_readable = _flag_optional(mount, 'Tracking')
+    slewing, slewing_readable = _flag_optional(mount, 'Slewing')
+    connected, connected_readable = _flag_optional(mount, 'Connected')
     return {
         'identity': identity,
         'ra_hours': _number(mount, 'RA'),
@@ -685,8 +694,11 @@ def _mount_state(mount, identity):
         'alignment_mode_available': alignment_error is None,
         'alignment_mode_error': alignment_error,
         'at_park': _flag(mount, 'Parked'),
-        'tracking': _flag(mount, 'Tracking'),
-        'slewing': _flag(mount, 'Slewing'),
+        # Unknown/None/raising reads stay None and are never coerced to False.
+        'tracking': tracking if tracking_readable else None,
+        'tracking_readable': tracking_readable,
+        'slewing': slewing if slewing_readable else None,
+        'slewing_readable': slewing_readable,
         'can_goto': _flag(mount, 'CanGoto'),
         'can_sync': _flag(mount, 'CanSync'),
         'can_slew_async': _flag(ascom, 'CanSlewAsync'),
@@ -694,7 +706,8 @@ def _mount_state(mount, identity):
         'can_move_axis': _flag(mount, 'CanMoveAxis'),
         'can_stop': _callable_optional(mount, 'Stop'),
         'can_set_tracking': _flag(ascom, 'CanSetTracking'),
-        'connected': _flag(mount, 'Connected'),
+        'connected': connected if connected_readable else None,
+        'connected_readable': connected_readable,
     }
 
 
@@ -795,21 +808,152 @@ def _jog_expired(jog):
 
 
 def _stop_preserving_tracking(mount):
-    """Stop motion without silently clearing an operator's Tracking state.
+    """Stop motion and report whether an existing Tracking state survived.
 
     Some ASCOM drivers implement Stop() as a full motion stop and may clear
-    Tracking.  This helper restores the prior Tracking value only when it was
-    already enabled; it never enables tracking that was off.
+    Tracking.  Restore True only when it was already readably True before the
+    Stop call; never enable tracking that was off or unreadable.  Every
+    Tracking write and its verification result is reported for auditing; a
+    failed/unconfirmed restore is never reported as preserved.
     """
-    tracking = bool(getattr(mount, 'Tracking', False))
+    tracking_before, before_readable = _flag_optional(mount, 'Tracking')
+    info = {
+        'tracking_before': tracking_before,
+        'tracking_before_readable': before_readable,
+        'tracking_after_stop': None,
+        'tracking_after_stop_readable': False,
+        'tracking_write_attempted': False,
+        'tracking_write_succeeded': None,
+        'tracking_preserved': None,
+        'tracking_after': None,
+        'tracking_after_readable': False,
+        'error': None,
+    }
+    stop_error = None
     try:
         mount.Stop()
-    finally:
-        if tracking and not bool(getattr(mount, 'Tracking', False)):
+    except Exception as error:
+        stop_error = error
+    after, after_readable = _flag_optional(mount, 'Tracking')
+    info['tracking_after_stop'] = after
+    info['tracking_after_stop_readable'] = after_readable
+    info['tracking_after'] = after
+    info['tracking_after_readable'] = after_readable
+    if before_readable and tracking_before is True:
+        if after_readable and after is True:
+            info['tracking_preserved'] = True
+        elif after_readable and after is False:
+            info['tracking_write_attempted'] = True
             try:
                 mount.Tracking = True
-            except Exception:
-                pass
+                verified, verified_ok = _flag_optional(mount, 'Tracking')
+                info['tracking_after'] = verified
+                info['tracking_after_readable'] = verified_ok
+                info['tracking_write_succeeded'] = bool(verified_ok and verified is True)
+                info['tracking_preserved'] = info['tracking_write_succeeded']
+                if not info['tracking_preserved']:
+                    info['error'] = 'tracking_restore_unconfirmed'
+            except Exception as error:
+                info['tracking_write_succeeded'] = False
+                info['tracking_preserved'] = False
+                info['error'] = 'tracking_restore_failed: ' + str(error)
+        else:
+            info['tracking_preserved'] = False
+            info['error'] = 'tracking_readback_unknown'
+    elif not before_readable:
+        # Unreadable Tracking: never attempt an enabling write.
+        info['tracking_preserved'] = None
+        info['error'] = 'tracking_unreadable_no_write'
+    else:
+        # Originally readably False: Stop must not enable Tracking here.
+        if after_readable and after is False:
+            info['tracking_preserved'] = True
+        else:
+            info['tracking_preserved'] = False
+            info['error'] = 'tracking_changed_while_initially_off'
+    if stop_error is not None:
+        raise stop_error
+    return info
+
+
+FINDER_SYNC_TRACKING_MESSAGE = '\u8bf7\u5148\u5728\u4e3b\u673a\u786e\u8ba4\u8ddf\u8e2a'
+
+
+def finder_mount_signature(identity):
+    """Stable non-secret mount identity fields bound to a Sync intent."""
+    if not isinstance(identity, dict):
+        return None
+    return {
+        'device_key': _device_key(identity),
+        'mount_name': identity.get('mount_name'),
+        'mount_type': identity.get('mount_type'),
+        'hardware_type': identity.get('hardware_type'),
+        'ascom_type': identity.get('ascom_type'),
+        'driver_name': identity.get('driver_name'),
+        'driver_description': identity.get('driver_description'),
+        'driver_info': identity.get('driver_info'),
+        'driver_version': identity.get('driver_version'),
+        'mount_object_id': identity.get('mount_object_id'),
+        'ascom_object_id': identity.get('ascom_object_id'),
+    }
+
+
+def mount_sync_prerequisites(mount, identity=None):
+    """Strict read-only pre-submit checks shared by prepare and final guard.
+
+    Unknown/unreadable required state is refused; Tracking is only read and
+    never changed.  No driver command is issued here.
+    """
+    if identity is None:
+        identity = mount_identity(mount)
+    if not isinstance(identity, dict) or not identity.get('allowed'):
+        raise BridgeError('mount_not_allowed',
+                          (identity or {}).get('reason') or 'Mount is not allowed')
+    can_sync, can_sync_readable = _flag_optional(mount, 'CanSync')
+    if not can_sync_readable:
+        raise BridgeError('capability_unavailable', 'Mount CanSync is unreadable')
+    if can_sync is not True:
+        raise BridgeError('capability_unavailable', 'Mount does not support Sync')
+    connection = _connection_readback(mount)
+    if not connection.get('connected_confirmed'):
+        if connection.get('disconnected_confirmed'):
+            raise BridgeError('mount_disconnected', 'Selected mount is not connected')
+        raise BridgeError('connection_unreadable',
+                          'Selected mount connection state is unreadable')
+    tracking, tracking_readable = _flag_optional(mount, 'Tracking')
+    if not tracking_readable or tracking is None:
+        raise BridgeError('tracking_unreadable', 'Mount Tracking state is unreadable')
+    if tracking is not True:
+        raise BridgeError('tracking_required', FINDER_SYNC_TRACKING_MESSAGE)
+    slewing, slewing_readable = _flag_optional(mount, 'Slewing')
+    if not slewing_readable or slewing is None:
+        raise BridgeError('slewing_unreadable', 'Mount Slewing state is unreadable')
+    if slewing is not False:
+        raise BridgeError('mount_slewing', 'Mount is slewing; Sync was refused')
+    parked, parked_readable = _flag_optional(mount, 'Parked')
+    if not parked_readable or parked is None:
+        raise BridgeError('parked_unreadable', 'Mount Parked state is unreadable')
+    if parked is not False:
+        raise BridgeError('mount_parked', 'Mount is parked; Sync was refused')
+    try:
+        epoch = getattr(mount, 'Epoch', None)
+        epoch_text = '' if epoch is None else str(epoch).strip()
+    except Exception:
+        epoch = None
+        epoch_text = ''
+    if not epoch_text or epoch_text.upper() == 'UNKNOWN':
+        raise BridgeError('mount_epoch_unknown', 'Mount did not report a usable epoch')
+    return {
+        'identity': identity,
+        'signature': finder_mount_signature(identity),
+        'connection': connection,
+        'tracking': tracking,
+        'slewing': slewing,
+        'parked': parked,
+        'epoch': epoch_text,
+        'can_sync': can_sync,
+    }
+
 
 
 class MountController(object):
@@ -1074,9 +1218,13 @@ class MountController(object):
         if current is not None and current.get('invalidated'):
             raise BridgeError(current['invalidated'],
                               'Task device was lost; refusing to operate a reconnected or replacement device')
+        request_received = time.monotonic()
+        callback_times = {}
+
         # Deliberately no task lock: Stop must be schedulable while a long
         # StartSlewToAsync task is in progress.
         def do_stop():
+            callback_times['native_callback_entered'] = time.monotonic()
             mount, identity = guarded_mount(self.application)
             if current is not None and current.get('invalidated'):
                 raise BridgeError(current['invalidated'],
@@ -1103,35 +1251,85 @@ class MountController(object):
                 jog_stop = {'reconnected': bool(jog.get('stop_on_reconnected_device')),
                             'attempts': int(jog.get('stop_attempts', 0)) + 1}
                 stopped_jog = jog
+            callback_times['native_enter'] = time.monotonic()
             try:
-                _stop_preserving_tracking(mount)
+                tracking = _stop_preserving_tracking(mount)
             except Exception as error:
+                callback_times['native_return'] = time.monotonic()
                 raise BridgeError('mount_stop_failed', _error_text(error))
+            callback_times['native_return'] = time.monotonic()
             if current is not None:
                 current['stop_requested'] = True
                 try:
                     current['source'].Cancel()
                 except Exception:
                     pass
-            return identity, mount, jog_stop, stopped_jog
+            return identity, mount, jog_stop, stopped_jog, tracking
         stop_started = time.monotonic()
-        identity, _, jog_stop, stopped_jog = self.invoke(do_stop)
+        identity, _, jog_stop, stopped_jog, tracking = self.invoke(do_stop)
         if stopped_jog is not None:
             self._clear_jog(stopped_jog)
         stop_call_ms = round((time.monotonic() - stop_started) * 1000, 1)
         stopped = False
+        reason = 'slewing_observation_timeout'
         deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline:
+        while True:
             def observed():
                 selected = selected_mount(self.application)
                 if selected is None:
-                    raise BridgeError('mount_changed', 'Mount disappeared while observing Stop')
-                if current is not None and _device_key(mount_identity(selected)) != current['device_key']:
-                    raise BridgeError('mount_changed', 'Selected mount changed while observing Stop')
-                return _flag(selected, 'Slewing')
-            slewing = self.invoke(observed)
-            if not slewing:
+                    return 'mount_changed', None
+                selected_identity = mount_identity(selected)
+                if _device_key(selected_identity) != _device_key(identity):
+                    return 'mount_changed', None
+                if current is not None and _device_key(selected_identity) != current['device_key']:
+                    return 'mount_changed', None
+                # Confirm stop only on the same connected device/connection
+                # generation; a disconnected or unreadable connection can
+                # never prove Slewing=False is a fresh trustworthy read.
+                connection = _connection_readback(selected)
+                if connection['disconnected_confirmed']:
+                    return 'disconnected', None
+                if not connection['connected_confirmed']:
+                    return 'connection_unreadable', None
+                slewing, readable = _flag_optional(selected, 'Slewing')
+                if not readable or slewing is None:
+                    return 'unknown', None
+                return 'read', slewing
+            try:
+                status_name, slewing = self.invoke(observed)
+            except BridgeError as error:
+                wrapped = BridgeError('mount_stop_failed', _error_text(error))
+                # The native Stop call was already submitted; observation
+                # failure must not become a pre-call refusal.
+                wrapped.native_attempted = True
+                raise wrapped
+            except Exception as error:
+                wrapped = BridgeError('mount_stop_failed', _error_text(error))
+                wrapped.native_attempted = True
+                raise wrapped
+            if status_name == 'mount_changed':
+                error = BridgeError('mount_changed',
+                                    'Selected mount changed while observing Stop')
+                # The native Stop call was already submitted; the adapter must
+                # surface an unconfirmed result rather than a pre-call refusal.
+                error.native_attempted = True
+                raise error
+            if status_name in ('disconnected', 'connection_unreadable'):
+                # A lost connection cannot be re-confirmed as the same
+                # generation inside this stop window; report unconfirmed.
+                reason = ('mount_disconnected'
+                          if status_name == 'disconnected'
+                          else 'connection_unreadable')
+                break
+            if status_name == 'unknown':
+                reason = 'slewing_unreadable'
+            elif slewing is False:
                 stopped = True
+                reason = None
+                break
+            else:
+                reason = 'still_slewing'
+            if time.monotonic() >= deadline:
                 break
             time.sleep(0.1)
         if current is not None and current['state'] not in TERMINAL:
@@ -1147,9 +1345,22 @@ class MountController(object):
             else:
                 current['state'] = 'cancelling'
         return {'state': 'cancelled' if stopped else 'stopping', 'stopped': stopped,
+                'unconfirmed': not stopped,
+                'reason': reason,
                 'stop_call_ms': stop_call_ms,
                 'observe_ms': round((time.monotonic() - stop_started) * 1000 - stop_call_ms, 1),
                 'jog_stop': jog_stop,
+                'tracking': tracking,
+                'timings': {
+                    'request_received_to_callback_ms': round(
+                        (callback_times.get('native_callback_entered', request_received) - request_received) * 1000, 3),
+                    'callback_to_native_enter_ms': round(
+                        (callback_times.get('native_enter', callback_times.get('native_callback_entered', request_received)) -
+                         callback_times.get('native_callback_entered', request_received)) * 1000, 3),
+                    'native_call_ms': round(
+                        (callback_times.get('native_return', time.monotonic()) -
+                         callback_times.get('native_enter', time.monotonic())) * 1000, 3),
+                },
                 'mount': self.invoke(self._read_mount), 'identity': identity}
 
     def _clear_jog(self, expected=None):
@@ -1591,6 +1802,60 @@ class MountController(object):
                 return self.invoke(apply)
             finally:
                 self.jog_lock.release()
+        finally:
+            self.lock.release()
+
+    def finder_sync_submit(self, precheck, commit):
+        """Protected Finder Sync submission used only by simulation binding.
+
+        ``precheck(mount, identity)`` runs on SharpCap's UI dispatcher and
+        must re-run all read-only capability/identity/15D checks.  The host
+        ``_position_for_mount`` conversion happens once after precheck.
+        ``commit(identity, mount, target)`` is the short atomic submission
+        boundary immediately before ``mount.SyncTo(position)``; it must not
+        block on STOP.  STOP never acquires ``self.lock`` so it remains
+        schedulable while this call waits or a driver call blocks.
+        """
+        if not callable(precheck) or not callable(commit):
+            raise BridgeError('invalid_params', 'Sync guards are required')
+        if not self.lock.acquire(False):
+            raise BridgeError('busy', 'A mount task is already active')
+        try:
+            if not self._idle_or_terminal():
+                raise BridgeError('busy', 'A mount task is already active')
+            self._refresh()
+            if not self._idle_or_terminal():
+                raise BridgeError('busy', 'A mount task is already active')
+            if self.has_active_jog():
+                raise BridgeError('busy', 'A jog is active; stop it before Sync')
+
+            def do_sync():
+                mount, identity = guarded_mount(self.application)
+                if self.jog is not None:
+                    raise BridgeError('busy', 'A jog is active; stop it before Sync')
+                checked = precheck(mount, identity)
+                if not isinstance(checked, dict):
+                    raise BridgeError('invalid_params', 'Sync precheck returned no target')
+                ra_hours = checked.get('ra_hours')
+                dec_deg = checked.get('dec_deg')
+                epoch_name = checked.get('epoch', 'J2000')
+                _validate_coordinates(ra_hours, dec_deg)
+                _parse_epoch(epoch_name)
+                position, target = _position_for_mount(
+                    mount, ra_hours, dec_deg, epoch_name)
+                commit(identity, mount, target)
+                before = _mount_state(mount, identity)
+                try:
+                    mount.SyncTo(position)
+                except Exception as error:
+                    wrapped = BridgeError('mount_sync_failed', _error_text(error))
+                    wrapped.native_attempted = True
+                    raise wrapped
+                return {'identity': identity, 'target': target,
+                        'before': before,
+                        'after': _mount_state(mount, identity),
+                        'native_attempted': True}
+            return self.invoke(do_sync)
         finally:
             self.lock.release()
 

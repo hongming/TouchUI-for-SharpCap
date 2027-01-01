@@ -49,6 +49,10 @@ try:
                                        translate)
 except ImportError:
     from launcher_i18n import (UI_LANGUAGE_NAMES, has_key as has_ui_key, translate)
+try:
+    from scripts import headless_startup
+except ImportError:
+    import headless_startup
 DEFAULT_HOST = '127.0.0.1'
 DEFAULT_PORT = 8080
 BRIDGE_PORT = 8765
@@ -287,11 +291,18 @@ def _bridge_ui_probe(token, host, port, timeout):
 
 
 def bridge_ping(token, host=DEFAULT_HOST, port=BRIDGE_PORT, timeout=1.5,
-               ui_timeout=3.0):
-    """Probe the Bridge protocol and its SharpCap UI dispatcher."""
+               ui_timeout=3.0, ui_probe=True):
+    """Probe the Bridge protocol and (optionally) its SharpCap UI dispatcher.
+
+    ``ui_probe=False`` is used by the periodic Phase 11 host diagnostics
+    sampler: the listener ``ping`` proves the adapter is loaded without
+    queuing a ``display.get`` command on SharpCap's UI thread every cycle.
+    """
+    # ui_ok is tri-state: True/False from a real UI probe, None when the
+    # probe was deliberately skipped (ui_probe=False) or ping never worked.
     result = {'reachable': False, 'ping_ok': False, 'protocol': None,
               'backend': None, 'adapter_commands': None, 'error': None,
-              'ui_ok': False, 'ui_error': None}
+              'ui_ok': None, 'ui_error': None}
     if not token:
         result['error'] = 'token_unavailable'
         return result
@@ -317,7 +328,7 @@ def bridge_ping(token, host=DEFAULT_HOST, port=BRIDGE_PORT, timeout=1.5,
                 result['error'] = error.get('code') or 'bridge_error'
     except (OSError, ValueError, UnicodeError) as error:
         result['error'] = type(error).__name__
-    if result['ping_ok']:
+    if result['ping_ok'] and ui_probe:
         ui_ok, ui_error = _bridge_ui_probe(token, host, port, ui_timeout)
         result['ui_ok'] = ui_ok
         result['ui_error'] = ui_error
@@ -470,7 +481,14 @@ class LauncherBackend(object):
                  include_preview_fps=None, allow_lan=False,
                  lan_address_finder=detect_lan_address,
                  pair_request_fn=create_pair_request,
-                 pairing_status_fn=pairing_status_request):
+                 pairing_status_fn=pairing_status_request,
+                 usb_manager=None, usb_store_path=None, usb_settings_path=None,
+                 usb_transport_factory=None, usb_discover_ports_fn=None,
+                 usb_token_loader=None, usb_events=None, usb_probe_timeout=6.0,
+                 process_probe_reliable=None, standalone_settings_path=None,
+                 startup_shortcut=None, startup_dir=None,
+                 startup_platform=None, startup_installed=None,
+                 camera_probe_fn=None, preview_probe_fn=None):
         self.root = Path(root)
         self.language = normalize_ui_language(
             language if language is not None else load_ui_language())
@@ -506,6 +524,27 @@ class LauncherBackend(object):
         self.lan_address_finder = lan_address_finder
         self.pair_request_fn = pair_request_fn
         self.pairing_status_fn = pairing_status_fn
+        self.usb_manager = usb_manager
+        self.usb_store_path = usb_store_path
+        self.usb_settings_path = usb_settings_path
+        self.usb_transport_factory = usb_transport_factory
+        self.usb_discover_ports_fn = usb_discover_ports_fn
+        self.usb_token_loader = usb_token_loader
+        self.usb_events = usb_events
+        self.usb_probe_timeout = usb_probe_timeout
+        if process_probe_reliable is None:
+            # The default finder is reliable on Windows (tasklist) and when
+            # psutil is available; injected finders (tests) are trusted too.
+            process_probe_reliable = (process_finder is not find_processes or
+                                      os.name == 'nt' or _psutil_module() is not None)
+        self.process_probe_reliable = bool(process_probe_reliable)
+        self.standalone_settings_path = standalone_settings_path
+        self.startup_shortcut = startup_shortcut
+        self.startup_dir = startup_dir
+        self.startup_platform = startup_platform
+        self.startup_installed = startup_installed
+        self.camera_probe_fn = camera_probe_fn
+        self.preview_probe_fn = preview_probe_fn
         self._lock = threading.RLock()
         self._owned = None
 
@@ -590,25 +629,42 @@ class LauncherBackend(object):
                                self._owned_verified())
         return result
 
-    def _probe_bridge(self):
+    def _probe_bridge(self, ui_probe=True):
         if self.token:
+            if not ui_probe:
+                try:
+                    return self.bridge_probe_fn(self.token, self.host,
+                                                self.bridge_port, ui_probe=False)
+                except TypeError:
+                    pass
             return self.bridge_probe_fn(self.token, self.host, self.bridge_port)
         return {'reachable': self.tcp_probe(self.host, self.bridge_port, 0.7),
                 'ping_ok': False, 'protocol': None, 'backend': None,
                 'error': self.token_error or 'token_unavailable'}
 
-    def probe(self):
+    def probe(self, ui_probe=True):
         sharpcap = self.process_finder(['sharpcap.exe'])
-        bridge = self._probe_bridge()
+        bridge = self._probe_bridge(ui_probe=ui_probe)
         bridge['capability_matches'] = self._bridge_capability_matches(bridge)
         gateway = self._probe_gateway()
         return {'checked_utc': _utc(),
                 'sharpcap': {'running': bool(sharpcap), 'processes': sharpcap},
                 'bridge': bridge,
                 'gateway': gateway,
+                'usb': self.usb_status(),
                 'token_available': bool(self.token),
                 'token_error': self.token_error,
                 'owned_alive': self._owned_alive()}
+
+    def standalone_probe(self):
+        """Periodic workflow evidence without queuing a UI-thread probe.
+
+        Reuses the existing Gateway health check, SharpCap process detection,
+        Bridge listener ping (``ui_probe=False``) and USB relay snapshot so the
+        standalone loop does not add another status source or compete with
+        preview/solve work on SharpCap's UI dispatcher.
+        """
+        return self.probe(ui_probe=False)
 
     # -- ownership --------------------------------------------------------
     def _owned_alive(self):
@@ -687,6 +743,336 @@ class LauncherBackend(object):
         return {'ok': True, 'action': 'native_started',
                 'pid': getattr(process, 'pid', None),
                 'message': self._t('原生控制台已打开；关闭本启动器不会自动关闭它。')}
+
+    def _load_usb_token(self):
+        if self.token:
+            return self.token
+        from bridge.config import load_token
+        return load_token()
+
+    def _ensure_usb_manager(self):
+        # The startup supervisor (start_usb_auto) and a concurrent probe
+        # (usb_status from the standalone/periodic poll) can race here; two
+        # UsbRelayManager instances would each try to open the same COM port
+        # (one gets access denied and the launcher reports the loser's
+        # state forever).  Create the single manager under the backend lock.
+        with self._lock:
+            if self.usb_manager is None:
+                from bridge.usb_session import UsbRelayManager
+                self.usb_manager = UsbRelayManager(
+                    gateway_port=self.port, gateway_host=self.host,
+                    store_path=self.usb_store_path,
+                    settings_path=self.usb_settings_path,
+                    transport_factory=self.usb_transport_factory,
+                    token_loader=self.usb_token_loader or self._load_usb_token,
+                    events=self.usb_events,
+                    discover_ports_fn=self.usb_discover_ports_fn,
+                    probe_timeout=self.usb_probe_timeout,
+                    host_probe=self.diagnostics_probe)
+            return self.usb_manager
+
+    def diagnostics_probe(self):
+        """Read-only, secret-free host probe for the device System Status page.
+
+        Reuses the existing Gateway /health check, the launcher's SharpCap
+        process detection and the Bridge listener ping.  Never returns the
+        token, paths or process lists.
+        """
+        result = {'gateway': {'status': 'unknown', 'build': None},
+                  'sharpcap': {'status': 'unknown'},
+                  'adapter': {'status': 'unknown', 'backend': None}}
+        try:
+            health = self.health_getter(self.host, self.port, 1.0)
+            body = (health.get('json') or {}) if isinstance(health, dict) else {}
+            if isinstance(body, dict) and body.get('gateway') == 'up':
+                result['gateway'] = {'status': 'ready', 'build': body.get('build')}
+            elif self._owned_alive():
+                result['gateway'] = {'status': 'starting', 'build': None}
+            else:
+                result['gateway'] = {'status': 'unavailable', 'build': None}
+        except Exception:
+            result['gateway'] = {'status': 'unknown', 'build': None}
+        try:
+            processes = self.process_finder(['sharpcap.exe'])
+            if not self.process_probe_reliable:
+                sharpcap = 'unknown'
+            else:
+                sharpcap = 'running' if processes else 'offline'
+            result['sharpcap'] = {'status': sharpcap}
+        except Exception:
+            result['sharpcap'] = {'status': 'unknown'}
+        try:
+            token = self.token
+            if not token and self.usb_token_loader is not None:
+                try:
+                    token = self.usb_token_loader()
+                except Exception:
+                    token = None
+            if not token:
+                token = self._load_usb_token()
+            if token:
+                try:
+                    bridge = self.bridge_probe_fn(token, self.host,
+                                                  self.bridge_port, ui_probe=False)
+                except TypeError:
+                    bridge = self.bridge_probe_fn(token, self.host,
+                                                  self.bridge_port)
+                if isinstance(bridge, dict) and bridge.get('ping_ok'):
+                    result['adapter'] = {'status': 'ready',
+                                         'backend': bridge.get('backend')}
+                elif isinstance(bridge, dict) and bridge.get('error') == 'token_unavailable':
+                    result['adapter'] = {'status': 'unknown', 'backend': None}
+                else:
+                    result['adapter'] = {'status': 'unavailable', 'backend': None}
+        except Exception:
+            result['adapter'] = {'status': 'unknown', 'backend': None}
+        return result
+
+    # -- standalone startup (Phase 12) ------------------------------------
+    def standalone_settings(self):
+        return headless_startup.load_standalone_settings(self.standalone_settings_path)
+
+    def _ensure_startup_shortcut(self):
+        if self.startup_shortcut is None:
+            self.startup_shortcut = headless_startup.StartupShortcut(
+                self.root, startup_dir=self.startup_dir,
+                platform=self.startup_platform,
+                installed=self.startup_installed)
+        return self.startup_shortcut
+
+    def startup_shortcut_status(self):
+        try:
+            return self._ensure_startup_shortcut().status()
+        except Exception as error:
+            return {'supported': False, 'platform': sys.platform,
+                    'installed': False,
+                    'name': headless_startup.SHORTCUT_FILENAME,
+                    'state': 'unknown', 'exists': False, 'owned': False,
+                    'target_matches': False, 'error': type(error).__name__}
+
+    def standalone_status(self):
+        settings = self.standalone_settings()
+        return {'settings': settings,
+                'shortcut': self.startup_shortcut_status(),
+                'mode': 'standalone' if settings.get('enabled') else 'desktop'}
+
+    def _standalone_result(self, ok, action, message, send_status=True):
+        result = {'ok': bool(ok), 'action': action, 'message': message}
+        if send_status:
+            result['status'] = self.standalone_status()
+        return result
+
+    def set_standalone_option(self, key, enabled):
+        """Persist one explicit opt-in; manage only our own Startup entry."""
+        if key not in headless_startup.OPTION_KEYS:
+            return self._standalone_result(
+                False, 'invalid_option', self._t('无效的无屏主机设置项。'),
+                send_status=False)
+        enabled = bool(enabled)
+        path = self.standalone_settings_path
+        settings = headless_startup.load_standalone_settings(path)
+        shortcut = self._ensure_startup_shortcut()
+        if key == 'enabled':
+            if not enabled:
+                shortcut_result = shortcut.disable()
+                settings['enabled'] = False
+                settings['start_at_signin'] = False
+                if not headless_startup.save_standalone_settings(settings, path):
+                    return self._standalone_result(
+                        False, 'save_failed', self._t('保存无屏主机设置失败。'),
+                        send_status=False)
+                if (not shortcut_result.get('ok') and
+                        shortcut_result.get('action') == 'conflict'):
+                    return self._standalone_result(
+                        True, 'disabled_conflict',
+                        self._t('无屏主机模式已关闭；同名登录启动项不属于本产品，未改动。'))
+                return self._standalone_result(
+                    True, 'disabled', self._t('无屏主机模式已关闭，登录启动项已移除。'))
+            settings['enabled'] = True
+            if not headless_startup.save_standalone_settings(settings, path):
+                return self._standalone_result(
+                    False, 'save_failed', self._t('保存无屏主机设置失败。'),
+                    send_status=False)
+            return self._standalone_result(True, 'enabled',
+                                           self._t('无屏主机模式已启用。'))
+        if not settings.get('enabled'):
+            return self._standalone_result(
+                False, 'standalone_disabled', self._t('请先开启无屏主机模式。'))
+        if key == 'start_at_signin':
+            messages = {
+                'conflict': '同名登录启动项不属于本产品，未改动。',
+                'source_manual_only': '源码版本不支持创建登录启动项；请手动启动，或使用 Windows 安装版。',
+                'unsupported': '当前环境不支持 Windows 登录启动项。',
+                'inspect_failed': '无法确认登录启动项状态，未做改动。',
+                'error': '写入登录启动项失败。',
+            }
+            if enabled:
+                shortcut_result = shortcut.enable()
+                if shortcut_result.get('ok'):
+                    settings['start_at_signin'] = True
+                    if not headless_startup.save_standalone_settings(settings, path):
+                        return self._standalone_result(
+                            False, 'save_failed',
+                            self._t('保存无屏主机设置失败。'))
+                    action = str(shortcut_result.get('action') or 'created')
+                    if action == 'updated':
+                        message = self._t('登录启动项已更新。')
+                    elif action == 'unchanged':
+                        message = self._t('登录启动项已是最新。')
+                    else:
+                        message = self._t('登录启动项已启用。')
+                    return self._standalone_result(True, action, message)
+                settings['start_at_signin'] = False
+                headless_startup.save_standalone_settings(settings, path)
+                action = str(shortcut_result.get('action') or 'error')
+                return self._standalone_result(
+                    False, action, self._t(messages.get(action, '写入登录启动项失败。')))
+            shortcut_result = shortcut.disable()
+            settings['start_at_signin'] = False
+            headless_startup.save_standalone_settings(settings, path)
+            if shortcut_result.get('ok'):
+                action = str(shortcut_result.get('action') or 'removed')
+                if action == 'already_absent':
+                    message = self._t('登录启动项已不存在。')
+                elif action == 'not_supported':
+                    message = self._t('当前环境不支持 Windows 登录启动项。')
+                else:
+                    message = self._t('登录启动项已关闭。')
+                return self._standalone_result(True, action, message)
+            action = str(shortcut_result.get('action') or 'error')
+            return self._standalone_result(
+                False, action, self._t(messages.get(action, '写入登录启动项失败。')))
+        settings[key] = enabled
+        if not headless_startup.save_standalone_settings(settings, path):
+            return self._standalone_result(
+                False, 'save_failed', self._t('保存无屏主机设置失败。'))
+        return self._standalone_result(True, 'updated',
+                                       self._t('无屏主机设置已更新。'))
+
+    def cleanup_startup_shortcut(self):
+        try:
+            return self._ensure_startup_shortcut().cleanup()
+        except Exception as error:
+            return {'ok': False, 'action': 'exception',
+                    'error': type(error).__name__}
+
+    _READ_ONLY_BRIDGE_PROBES = ('camera.get', 'live_preview.status')
+
+    def _standalone_token(self):
+        token = self.token
+        if not token and self.usb_token_loader is not None:
+            try:
+                token = self.usb_token_loader()
+            except Exception:
+                token = None
+        if not token:
+            try:
+                token = self._load_usb_token()
+            except Exception:
+                token = None
+        return token
+
+    def bridge_read(self, command, params=None, timeout=2.0):
+        """Send one read-only, existing Bridge probe; never a state-changing call."""
+        if command not in self._READ_ONLY_BRIDGE_PROBES:
+            return {'ok': False, 'error': 'unsupported_probe', 'result': None}
+        token = self._standalone_token()
+        if not token:
+            return {'ok': False, 'error': 'token_unavailable', 'result': None}
+        try:
+            with socket.create_connection((self.host, int(self.bridge_port)),
+                                          timeout=timeout) as conn:
+                conn.settimeout(timeout)
+                request = {'id': str(uuid.uuid4()), 'token': token,
+                           'command': command, 'params': dict(params or {})}
+                conn.sendall((json.dumps(request) + '\n').encode('utf-8'))
+                data = conn.makefile('rb').readline(1024 * 1024)
+                if not data:
+                    return {'ok': False, 'error': 'closed', 'result': None}
+                body = json.loads(data.decode('utf-8'))
+                if not isinstance(body, dict):
+                    return {'ok': False, 'error': 'invalid_response', 'result': None}
+                if body.get('ok') is True:
+                    result = body.get('result')
+                    return {'ok': True, 'error': None,
+                            'result': result if isinstance(result, dict) else {}}
+                error = body.get('error') or {}
+                code = error.get('code') if isinstance(error, dict) else None
+                return {'ok': False, 'error': code or 'bridge_error', 'result': None}
+        except socket.timeout:
+            return {'ok': False, 'error': 'timeout', 'result': None}
+        except (OSError, ValueError, UnicodeError) as error:
+            return {'ok': False, 'error': type(error).__name__, 'result': None}
+
+    def camera_state(self, timeout=2.0):
+        if self.camera_probe_fn is not None:
+            try:
+                result = self.camera_probe_fn()
+            except Exception:
+                result = None
+            if isinstance(result, dict):
+                return result
+            return {'status': 'unknown', 'name': None}
+        response = self.bridge_read('camera.get', {}, timeout=timeout)
+        if not response.get('ok'):
+            return {'status': 'unknown', 'name': None}
+        return headless_startup.camera_status_from_result(response.get('result'))
+
+    def preview_state(self, timeout=2.0):
+        if self.preview_probe_fn is not None:
+            try:
+                result = self.preview_probe_fn()
+            except Exception:
+                result = None
+            return result if result in ('active', 'idle', 'unknown') else 'unknown'
+        response = self.bridge_read('live_preview.status', {}, timeout=timeout)
+        if not response.get('ok'):
+            return 'unknown'
+        return headless_startup.preview_status_from_result(response.get('result'))
+
+    def usb_status(self):
+        try:
+            return self._ensure_usb_manager().snapshot()
+        except Exception as error:
+            return {'enabled': False, 'state': 'disabled',
+                    'last_error': type(error).__name__, 'port': None,
+                    'paired_count': 0, 'pending_count': 0}
+
+    def start_usb_auto(self):
+        try:
+            return self._ensure_usb_manager().start_auto()
+        except Exception as error:
+            return {'enabled': False, 'state': 'disabled',
+                    'last_error': type(error).__name__}
+
+    def set_usb_enabled(self, enabled):
+        try:
+            snapshot = self._ensure_usb_manager().set_enabled(bool(enabled))
+            return {'ok': True, 'action': 'updated', 'snapshot': snapshot}
+        except Exception as error:
+            return {'ok': False, 'action': 'exception',
+                    'message': self._t('无法切换 USB 中继：{type}',
+                                       type=type(error).__name__)}
+
+    def open_usb_pairing(self):
+        """Ensure the launcher-owned relay pairing session is active."""
+        try:
+            snapshot = self._ensure_usb_manager().open_pairing()
+        except Exception as error:
+            return {'ok': False, 'action': 'usb_pairing_unavailable',
+                    'message': self._t('启动 USB 触控屏配对失败：{type}',
+                                       type=type(error).__name__)}
+        return {'ok': True, 'action': 'usb_pairing_opened',
+                'snapshot': snapshot,
+                'message': self._t('USB 触控屏配对窗口已打开。')}
+
+    def shutdown_usb(self):
+        manager = self.usb_manager
+        if manager is not None:
+            try:
+                manager.shutdown()
+            except Exception:
+                pass
 
     def set_allow_lan(self, enabled, timeout=20.0):
         """Apply the opt-in LAN setting; restart only a Gateway we own."""
@@ -1197,10 +1583,10 @@ class LauncherApp(object):
     """
 
     ROOT_PAGES = ('checking', 'idle', 'ready', 'gateway_stopped',
-                  'missing_bridge')
+                  'missing_bridge', 'standalone')
     PAIR_PAGES = ('phone_qr', 'phone_help')
 
-    def __init__(self, root, backend):
+    def __init__(self, root, backend, standalone_start=False):
         self.root = root
         self.backend = backend
         self.language = normalize_ui_language(
@@ -1247,6 +1633,13 @@ class LauncherApp(object):
         self._log_entries = []
         self._pump_after = None
         self._language_poll_counter = 0
+        self._usb_poll_counter = 0
+        self._usb_op = 0
+        self._usb_busy = False
+        self._usb_dialog = None
+        self.usb_status = {'enabled': False, 'state': 'disabled',
+                           'port': None, 'paired_count': 0,
+                           'pending_count': 0}
         self.language_menu_open = False
         self._language_menu_page = None
         self.page = 'checking'
@@ -1254,6 +1647,35 @@ class LauncherApp(object):
                               'starting': None, 'phone_paired': None,
                               'error': None}
         self._initial_probe_done = False
+        self.standalone_start_requested = bool(standalone_start)
+        self.standalone_mode = False
+        self._standalone_settings = None
+        self._standalone_engine = None
+        self._standalone_camera = {'status': 'unknown', 'name': None}
+        self._standalone_preview = None
+        self._standalone_probe_inflight = False
+        self._standalone_poll_counter = 0
+        self._standalone_camera_at = 0.0
+        self._standalone_last_report = None
+        self._standalone_settings_busy = False
+        self._standalone_settings_op = 0
+        self.standalone_status = None
+        self.standalone_settings_note = None
+        if self.standalone_start_requested:
+            try:
+                standalone = self.backend.standalone_settings()
+            except Exception:
+                standalone = None
+            if isinstance(standalone, dict) and standalone.get('enabled'):
+                self.standalone_mode = True
+                self._standalone_settings = dict(standalone)
+                self._standalone_engine = (
+                    headless_startup.StandaloneStartupEngine(standalone))
+                self._standalone_engine.start(time.time())
+                self.page = 'standalone'
+                self._back_targets['standalone'] = None
+                self._initial_probe_done = True
+                self._back_targets['error'] = None
         self.start_spinner = None
         self.queue = queue.Queue()
         from scripts.launcher_ui import LauncherUI
@@ -1264,7 +1686,20 @@ class LauncherApp(object):
         except Exception:
             pass
         self._pump()
+        try:
+            initial_usb = self.backend.start_usb_auto()
+            if isinstance(initial_usb, dict):
+                self.usb_status = initial_usb
+        except Exception:
+            pass
         self.refresh()
+        if self.standalone_mode:
+            self.log_key('无屏主机启动：按 Standalone 设置准备本机运行环境。')
+            if (self._standalone_settings or {}).get('start_minimized'):
+                try:
+                    self.root.after(60, self._minimize_for_standalone)
+                except Exception:
+                    pass
 
     # -- basic helpers ----------------------------------------------------
     def _t(self, key, **variables):
@@ -1338,7 +1773,8 @@ class LauncherApp(object):
     def can_open_settings(self):
         if self.closed:
             return False
-        if self.page in ('settings', 'checking', 'starting', 'phone_enabling'):
+        if self.page in ('settings', 'standalone_settings', 'checking',
+                         'starting', 'phone_enabling'):
             return False
         if self.busy and self.busy_kind in ('start_all', 'lan_enable',
                                             'lan_disable', 'pair', 'stop'):
@@ -1445,12 +1881,429 @@ class LauncherApp(object):
                     self.log_key('操作失败：{type}', type=type(error).__name__)
         if not self.closed:
             self._poll_shared_language()
+            self._poll_usb_status()
+            try:
+                self._tick_standalone()
+            except Exception as error:
+                self.log_key('操作失败：{type}', type=type(error).__name__)
             self._pump_after = self.root.after(100, self._pump)
+
+    def _poll_usb_status(self):
+        self._usb_poll_counter += 1
+        if self._usb_poll_counter < 5:
+            return
+        self._usb_poll_counter = 0
+        try:
+            status = self.backend.usb_status()
+        except Exception:
+            return
+        if not isinstance(status, dict):
+            return
+        changed = status != self.usb_status
+        self.usb_status = status
+        if changed and not self.closed:
+            try:
+                self.ui.update_usb_status()
+            except Exception:
+                pass
+
+    def toggle_usb_relay(self):
+        if self.closed or self._usb_busy:
+            return
+        desired = not bool((self.usb_status or {}).get('enabled'))
+        self._usb_busy = True
+        self._usb_op += 1
+        op = self._usb_op
+        try:
+            self.ui.update_usb_status()
+        except Exception:
+            pass
+        self._run(lambda: self.backend.set_usb_enabled(desired),
+                  lambda result: self._on_usb_toggled(result, op, desired))
+
+    def _on_usb_toggled(self, result, op, desired):
+        if self.closed or op != self._usb_op:
+            return
+        self._usb_busy = False
+        if isinstance(result, dict) and result.get('ok'):
+            snapshot = result.get('snapshot')
+            if not isinstance(snapshot, dict):
+                try:
+                    snapshot = self.backend.usb_status()
+                except Exception:
+                    snapshot = self.usb_status
+            if isinstance(snapshot, dict):
+                self.usb_status = snapshot
+            self.log_key('USB 中继已启用。' if desired else 'USB 中继已关闭。')
+        else:
+            self.log_key('无法切换 USB 中继：{type}', type='error')
+        try:
+            self.ui.update_usb_status()
+        except Exception:
+            pass
+
+    # -- standalone startup (Phase 12) ------------------------------------
+    def _minimize_for_standalone(self):
+        if self.closed:
+            return
+        self._minimize_after = None
+        self._minimize_started_at = time.time()
+        self._minimize_completed = False
+        self.log_key('启动器已最小化到任务栏；可从任务栏恢复。')
+        self._minimize_standalone_attempt()
+
+    def _minimize_standalone_attempt(self):
+        if self.closed or getattr(self, '_minimize_completed', False):
+            return
+        try:
+            state = str(self.root.state())
+        except Exception:
+            state = ''
+        if state == 'iconic':
+            self._minimize_completed = True
+            return
+        try:
+            self.root.iconify()
+        except Exception:
+            pass
+        # At Windows sign-in the window may not be mapped yet when the first
+        # iconify() runs, so keep checking briefly until it is actually iconic.
+        # Once observed iconic this stops, so a later user restore is kept.
+        started = float(getattr(self, '_minimize_started_at', 0.0) or 0.0)
+        if time.time() - started < 12.0:
+            try:
+                self._minimize_after = self.root.after(
+                    250, self._minimize_standalone_retry)
+            except Exception:
+                self._minimize_after = None
+
+    def _minimize_standalone_retry(self):
+        if self.closed or not self.standalone_mode:
+            return
+        if getattr(self, '_minimize_completed', False):
+            return
+        self._minimize_standalone_attempt()
+
+    def _standalone_state_text(self, state):
+        return self._t(headless_startup.STATE_TEXT.get(state, '正在初始化'))
+
+    def _standalone_detail_text(self, detail):
+        if not detail:
+            return ''
+        template = headless_startup.DETAIL_TEXT.get(detail)
+        if not template:
+            return ''
+        return self._t(template, port=getattr(self.backend, 'port', '?'))
+
+    def _tick_standalone(self):
+        engine = self._standalone_engine
+        if engine is None or self.closed or not engine.started:
+            return
+        self._standalone_poll_counter += 1
+        # The Tk pump runs every 100 ms: 2.0 s while READY, 1.0 s while
+        # starting or recovering.  No fixed startup sleeps.
+        interval = 20 if engine.state == 'READY' else 10
+        if (self._standalone_poll_counter >= interval and
+                not self._standalone_probe_inflight):
+            self._standalone_poll_counter = 0
+            self._start_standalone_probe()
+        self._standalone_advance()
+
+    def _start_standalone_probe(self):
+        engine = self._standalone_engine
+        if engine is None or self.closed:
+            return
+        self._standalone_probe_inflight = True
+        generation = engine.generation
+        now = time.time()
+        check_camera = (now - float(self._standalone_camera_at or 0.0)) >= 4.0
+        if check_camera:
+            self._standalone_camera_at = now
+
+        def probe():
+            fn = getattr(self.backend, 'standalone_probe', None)
+            if fn is None:
+                fn = self.backend.probe
+            snapshot = fn()
+            camera = None
+            preview = None
+            bridge = (snapshot or {}).get('bridge') or {}
+            adapter_up = (bool(bridge.get('ping_ok')) and
+                          bridge.get('ui_ok', True) is not False)
+            if adapter_up:
+                if check_camera:
+                    try:
+                        camera = self.backend.camera_state()
+                    except Exception:
+                        camera = {'status': 'unknown', 'name': None}
+                try:
+                    preview = self.backend.preview_state()
+                except Exception:
+                    preview = 'unknown'
+            return {'snapshot': snapshot, 'camera': camera,
+                    'preview': preview, 'check_camera': check_camera,
+                    'gen': generation}
+        self._run(probe, self._on_standalone_probe)
+
+    def _on_standalone_probe(self, result):
+        self._standalone_probe_inflight = False
+        engine = self._standalone_engine
+        if self.closed or engine is None:
+            return
+        if not isinstance(result, dict) or result.get('gen') != engine.generation:
+            return
+        snapshot = result.get('snapshot')
+        if isinstance(snapshot, dict) and snapshot.get('action') != 'exception':
+            self._update_snapshot(snapshot)
+        if result.get('check_camera'):
+            camera = result.get('camera')
+            self._standalone_camera = (dict(camera) if isinstance(camera, dict)
+                                       else {'status': 'unknown', 'name': None})
+        preview = result.get('preview')
+        if preview is not None:
+            self._standalone_preview = (preview if preview in ('active', 'idle', 'unknown')
+                                        else 'unknown')
+        bridge = ((snapshot or {}).get('bridge') or {}) if isinstance(snapshot, dict) else {}
+        if not bridge.get('ping_ok'):
+            self._standalone_camera = {'status': 'unknown', 'name': None}
+            self._standalone_preview = None
+            self._standalone_camera_at = 0.0
+        self._standalone_advance()
+
+    def _standalone_facts(self):
+        snapshot = self.snapshot or {}
+        sharpcap = snapshot.get('sharpcap') or {}
+        bridge = snapshot.get('bridge') or {}
+        camera = self._standalone_camera or {}
+        preview = self._standalone_preview
+        return {
+            'gateway': snapshot.get('gateway') or {},
+            'owned_alive': bool(snapshot.get('owned_alive')),
+            'sharpcap_running': bool(sharpcap.get('running')),
+            'sharpcap_known': bool(getattr(self.backend, 'process_probe_reliable', True)),
+            'bridge': bridge,
+            'camera_status': camera.get('status') or 'unknown',
+            'preview_active': ((preview == 'active')
+                               if preview in ('active', 'idle') else None),
+            'usb': self.usb_status or {},
+            'token_available': snapshot.get('token_available', True),
+        }
+
+    def _standalone_advance(self):
+        engine = self._standalone_engine
+        if engine is None or self.closed or not engine.started:
+            return
+        now = time.time()
+        actions = engine.poll(now, self._standalone_facts())
+        for action, generation in actions:
+            self._start_standalone_action(action, generation)
+        report = engine.report()
+        previous = self._standalone_last_report
+        self._standalone_last_report = report
+        if (previous is None or previous.get('state') != report.get('state') or
+                previous.get('detail') != report.get('detail')):
+            state_text = self._standalone_state_text(report.get('state'))
+            detail_text = self._standalone_detail_text(report.get('detail'))
+            if detail_text:
+                self.log_key('无屏主机启动：{state}（{detail}）',
+                             state=state_text, detail=detail_text)
+            else:
+                self.log_key('无屏主机启动：{state}', state=state_text)
+        if self.page == 'standalone':
+            try:
+                self.ui.update_standalone_status()
+            except Exception:
+                pass
+
+    def _start_standalone_action(self, action, generation):
+        def run():
+            if action == 'start_gateway':
+                return self.backend.start_gateway(timeout=20.0)
+            if action == 'start_sharpcap':
+                return self.backend.start_sharpcap(
+                    timeout=SHARPCAP_RUNSCRIPT_TIMEOUT)
+            if action == 'enable_usb':
+                return self.backend.set_usb_enabled(True)
+            return {'ok': False, 'action': 'unsupported'}
+        self._run(run, lambda result, a=action, g=generation:
+                  self._on_standalone_action(a, g, result))
+
+    def _on_standalone_action(self, action, generation, result):
+        engine = self._standalone_engine
+        if self.closed or engine is None:
+            return
+        if not isinstance(result, dict):
+            result = {'ok': False, 'action': 'exception'}
+        if generation != engine.generation:
+            return
+        ok = bool(result.get('ok'))
+        if action == 'enable_usb' and ok:
+            snapshot = result.get('snapshot')
+            if isinstance(snapshot, dict):
+                self.usb_status = snapshot
+        if action == 'start_sharpcap' and ok:
+            # The launch action returns only after the bridge answered both
+            # ping and the UI dispatcher.  Adopt that evidence for the
+            # advance below; otherwise the pre-launch probe snapshot
+            # (SharpCap.exe present, script still loading) would briefly log
+            # "Adapter unavailable / Run Script" during a clean startup.
+            bridge = result.get('bridge')
+            if isinstance(bridge, dict) and bridge.get('ping_ok'):
+                snapshot = dict(self.snapshot or {})
+                snapshot['bridge'] = dict(bridge)
+                sharpcap = dict(snapshot.get('sharpcap') or {})
+                sharpcap['running'] = True
+                snapshot['sharpcap'] = sharpcap
+                self.snapshot = snapshot
+                self._standalone_camera_at = 0.0
+        code = str(result.get('action') or '')
+        retryable = True
+        if action == 'start_gateway' and code == 'refused':
+            retryable = False
+        if action == 'start_sharpcap' and code in ('sharpcap_not_found',
+                                                   'script_not_found'):
+            retryable = False
+        engine.complete(action, ok, time.time(), generation=generation,
+                        retryable=retryable)
+        self._standalone_advance()
+
+    def cancel_standalone(self):
+        if self.closed:
+            return
+        engine = self._standalone_engine
+        if engine is not None:
+            engine.cancel(time.time())
+        self.standalone_mode = False
+        self._standalone_engine = None
+        self._standalone_probe_inflight = False
+        self._standalone_last_report = None
+        self.log_key('无屏主机启动已取消。')
+        self._show_runtime_root()
+
+    def retry_standalone(self):
+        engine = self._standalone_engine
+        if self.closed or engine is None or not engine.started:
+            return
+        engine.retry(time.time())
+        self._standalone_poll_counter = 0
+        self._standalone_advance()
+
+    def standalone_view(self):
+        engine = self._standalone_engine
+        if engine is None:
+            report = {'state': 'INITIALIZING', 'detail': None, 'tracks': {},
+                      'started': False, 'cancelled': False}
+        else:
+            report = engine.report()
+        state = report.get('state') or 'INITIALIZING'
+        tracks = report.get('tracks') or {}
+        rows = []
+        for key, label in (('gateway', 'Gateway'), ('sharpcap', 'SharpCap'),
+                           ('adapter', 'Bridge 脚本'), ('camera', '相机'),
+                           ('usb', 'USB 显示屏'), ('preview', '预览')):
+            value = tracks.get(key, 'unknown')
+            rows.append((
+                self._t(label),
+                self._t(headless_startup.TRACK_TEXT.get(value, '未知')),
+                headless_startup.TRACK_TONE.get(value, 'muted')))
+        return {
+            'state': state,
+            'state_text': self._standalone_state_text(state),
+            'detail_text': self._standalone_detail_text(report.get('detail')),
+            'rows': rows,
+            'retry': bool(engine is not None and engine.started and
+                          (state in ('ERROR', 'DEGRADED') or
+                           report.get('next_attempt') or
+                           report.get('detail') == 'sharpcap_exited')),
+            'cancel': bool(engine is not None and engine.started),
+        }
+
+    # -- standalone settings page ----------------------------------------
+    def standalone_summary_text(self):
+        try:
+            settings = self.backend.standalone_settings()
+        except Exception:
+            settings = {}
+        if not isinstance(settings, dict) or not settings.get('enabled'):
+            return self._t('已关闭（默认）')
+        return self._t('已启用')
+
+    def show_standalone_settings(self):
+        if self.closed or self.busy:
+            return
+        self._back_targets['standalone_settings'] = 'settings'
+        self.page = 'standalone_settings'
+        self.standalone_settings_note = None
+        if self.standalone_status is None:
+            try:
+                settings = self.backend.standalone_settings()
+            except Exception:
+                settings = {}
+            self.standalone_status = {
+                'settings': settings if isinstance(settings, dict) else {},
+                'shortcut': {'state': 'unknown', 'supported': False},
+                'mode': ('standalone' if (isinstance(settings, dict) and
+                                          settings.get('enabled')) else 'desktop')}
+        self._render()
+        self._load_standalone_status()
+
+    def _load_standalone_status(self):
+        self._standalone_settings_op += 1
+        op = self._standalone_settings_op
+        self._run(self.backend.standalone_status,
+                  lambda result: self._on_standalone_status(result, op))
+
+    def _on_standalone_status(self, result, op):
+        if self.closed or op != self._standalone_settings_op:
+            return
+        if isinstance(result, dict) and isinstance(result.get('settings'), dict):
+            self.standalone_status = result
+        if self.page == 'standalone_settings':
+            self._render(preserve_scroll=True)
+
+    def toggle_standalone(self, key):
+        if (self.closed or self._standalone_settings_busy or self.busy or
+                key not in headless_startup.OPTION_KEYS):
+            return
+        status = self.standalone_status or {}
+        settings = status.get('settings') or {}
+        if key == 'start_at_signin':
+            shortcut = status.get('shortcut') or {}
+            current = (bool(settings.get('start_at_signin')) and
+                       shortcut.get('state') in ('enabled', 'stale'))
+        else:
+            current = bool(settings.get(key))
+        desired = not current
+        self._standalone_settings_busy = True
+        self._standalone_settings_op += 1
+        op = self._standalone_settings_op
+        if self.page == 'standalone_settings':
+            self._render(preserve_scroll=True)
+        self._run(lambda: self.backend.set_standalone_option(key, desired),
+                  lambda result: self._on_standalone_option(result, op))
+
+    def _on_standalone_option(self, result, op):
+        if self.closed or op != self._standalone_settings_op:
+            return
+        self._standalone_settings_busy = False
+        if isinstance(result, dict):
+            status = result.get('status')
+            if isinstance(status, dict):
+                self.standalone_status = status
+            message = result.get('message')
+            if message:
+                self.standalone_settings_note = str(message)
+                self.log(str(message))
+        if self.page == 'standalone_settings':
+            self._render(preserve_scroll=True)
 
     # -- snapshot / runtime state ----------------------------------------
     def _update_snapshot(self, snapshot):
         previous_pid = ((self.snapshot or {}).get('gateway') or {}).get('pid')
         self.snapshot = snapshot
+        usb = (snapshot or {}).get('usb')
+        if isinstance(usb, dict):
+            self.usb_status = usb
         self.runtime_state = classify_runtime_state(snapshot)
         gateway = (snapshot or {}).get('gateway') or {}
         if not gateway.get('health_ok') or not gateway.get('lan_enabled'):
@@ -1531,6 +2384,9 @@ class LauncherApp(object):
         self._render()
 
     def _show_runtime_root(self):
+        if self.standalone_mode:
+            self._enter_root('standalone')
+            return
         state = self.runtime_state
         if state == 'checking':
             self._enter_root('checking')
@@ -1750,6 +2606,8 @@ class LauncherApp(object):
             self.open_local_console()
         elif action == 'open_native_console':
             self.open_native_console()
+        elif action == 'open_usb_pairing':
+            self.open_usb_pairing()
         elif action == 'open_observing':
             self.open_observing_page()
 
@@ -2644,6 +3502,96 @@ class LauncherApp(object):
                         retry_action='open_native_console',
                         back_target='local', origin='action')
 
+    def open_usb_pairing(self):
+        if self.closed or self.busy:
+            return
+        if self._usb_dialog is not None:
+            try:
+                window = self._usb_dialog.root
+                if window.winfo_exists():
+                    window.deiconify()
+                    window.lift()
+                    try:
+                        window.focus_force()
+                    except Exception:
+                        pass
+                    return
+            except Exception:
+                pass
+            self._usb_dialog = None
+        try:
+            result = self.backend.open_usb_pairing()
+        except Exception as error:
+            result = {'ok': False,
+                      'message': self._t('启动 USB 触控屏配对失败：{type}',
+                                         type=type(error).__name__)}
+        if isinstance(result, dict) and result.get('ok'):
+            snapshot = result.get('snapshot')
+            if isinstance(snapshot, dict):
+                self.usb_status = snapshot
+            try:
+                import tkinter as tk
+                from scripts.usb_pairing_dialog import UsbPairingDialog
+                manager = getattr(self.backend, 'usb_manager', None)
+                if manager is None:
+                    raise RuntimeError('usb manager unavailable')
+                top = tk.Toplevel(self.root)
+                try:
+                    top.transient(self.root)
+                except Exception:
+                    pass
+                self._usb_dialog = UsbPairingDialog(
+                    top, session=manager,
+                    on_close=self._on_usb_dialog_closed,
+                    language=self.language)
+            except Exception as error:
+                self._usb_dialog = None
+                self.log_key('启动 USB 触控屏配对失败：{type}',
+                             type=type(error).__name__)
+                self.show_error(self._t('无法打开 USB 触控屏配对'),
+                                self._t('启动 USB 触控屏配对失败。'),
+                                retry_label=self._t('重试打开'),
+                                retry_action='open_usb_pairing',
+                                back_target='local', origin='action')
+                return
+            self.pin_feedback_key = 'USB 触控屏配对窗口已打开。'
+            self.log_key('USB 触控屏配对窗口已打开。')
+            if self.page == 'error':
+                back = self._back_targets.get('error') or 'local'
+                self.error_state = None
+                self.page = back if back in ('local', 'desktop', 'ready') else 'local'
+                self._render()
+            elif self.pin_feedback is not None:
+                try:
+                    self.pin_feedback.configure(
+                        text=self._t(self.pin_feedback_key), fg=self.ui.color('success'))
+                except Exception:
+                    pass
+            try:
+                self.ui.update_usb_status()
+            except Exception:
+                pass
+            return
+        message = (result.get('message') if isinstance(result, dict) else None) or \
+            self._t('启动 USB 触控屏配对失败。')
+        self.log_key('启动 USB 触控屏配对失败。')
+        self.show_error(self._t('无法打开 USB 触控屏配对'), message,
+                        retry_label=self._t('重试打开'),
+                        retry_action='open_usb_pairing',
+                        back_target='local', origin='action')
+
+    def _on_usb_dialog_closed(self):
+        self._usb_dialog = None
+
+    def _close_usb_dialog(self):
+        dialog = self._usb_dialog
+        self._usb_dialog = None
+        if dialog is not None:
+            try:
+                dialog.close()
+            except Exception:
+                pass
+
     def open_observing_page(self):
         if self.busy or self.closed:
             return
@@ -2772,7 +3720,7 @@ class LauncherApp(object):
     # -- close ------------------------------------------------------------
     def _cancel_callbacks(self):
         for attr in ('_pump_after', '_pin_feedback_after', '_pair_tick_after',
-                     '_pair_poll_after'):
+                     '_pair_poll_after', '_minimize_after'):
             handle = getattr(self, attr, None)
             if handle:
                 try:
@@ -2788,6 +3736,15 @@ class LauncherApp(object):
     def on_close(self):
         if self.closed:
             return
+        # Stop the standalone state machine before any shutdown notice dialog:
+        # Tk message boxes pump the event loop, which must not spawn a new
+        # Gateway after stop_owned_gateway() already stopped the old one.
+        if self._standalone_engine is not None:
+            try:
+                self._standalone_engine.cancel(time.time())
+            except Exception:
+                pass
+            self._standalone_engine = None
         from tkinter import messagebox
         gateway = (self.snapshot or {}).get('gateway') or {}
         lan_active = bool(gateway.get('lan_enabled') or
@@ -2802,6 +3759,14 @@ class LauncherApp(object):
                 confirmed = True
         if not confirmed:
             return
+        self._close_usb_dialog()
+        usb_was_enabled = bool((self.usb_status or {}).get('enabled'))
+        try:
+            self.backend.shutdown_usb()
+        except Exception:
+            pass
+        if usb_was_enabled:
+            self.log_key('USB 中继已停止并释放串口。')
         stop_result = None
         if gateway.get('owned'):
             try:
@@ -3111,19 +4076,29 @@ def main(argv=None):
                                                       'round16' / 'launcher-ui-smoke.json'))
     parser.add_argument('--start-all', action='store_true',
                         help='auto-run the one-step SharpCap+Bridge+Gateway start')
+    parser.add_argument('--standalone-startup', action='store_true',
+                        help='login/startup entry: run the opt-in standalone '
+                             'startup workflow when standalone mode is enabled')
+    parser.add_argument('--uninstall-cleanup', action='store_true',
+                        help='remove only the Startup entry created by this '
+                             'product; never touches settings or tokens')
     args = parser.parse_args(argv)
     language = load_ui_language()
     token, token_error = read_token(PROJECT_ROOT, language)
     backend = LauncherBackend(root=PROJECT_ROOT, host=args.host, port=args.port,
                               token=token, token_error=token_error, language=language)
+    if args.uninstall_cleanup:
+        result = backend.cleanup_startup_shortcut()
+        print(json.dumps(result, ensure_ascii=False, sort_keys=True))
+        return 0
     if args.self_test:
         return run_self_test(backend, args.json_out)
     if args.ui_smoke:
         return run_ui_smoke(backend, args.ui_smoke_out)
     import tkinter as tk
     root = tk.Tk()
-    app = LauncherApp(root, backend)
-    if args.start_all:
+    app = LauncherApp(root, backend, standalone_start=args.standalone_startup)
+    if args.start_all and not args.standalone_startup:
         def auto_start():
             if app.closed:
                 return

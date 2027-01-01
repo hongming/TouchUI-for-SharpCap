@@ -31,6 +31,9 @@ if previous_server is not None:
     previous_solves = getattr(previous_server.router.adapter, 'solves', None)
     if previous_solves is not None and previous_solves.has_active_snapshot():
         raise RuntimeError('Cancel or finish the solve before restarting TouchUI for SharpCap')
+    previous_assist = getattr(previous_server.router.adapter, 'solve_assist', None)
+    if previous_assist is not None and previous_assist.active():
+        raise RuntimeError('Wait for Solve Assist to finish before restarting TouchUI for SharpCap')
 
 # Validate imports and configuration before stopping the existing listener.
 import bridge.config
@@ -38,12 +41,19 @@ import bridge.control_api
 import bridge.core
 import bridge.controls
 import bridge.control_preview
+import bridge.finder_stop
 import bridge.solar
 import bridge.solve
 import bridge.sharpcap_control
 import bridge.sharpcap_features
+import bridge.eyepiece_fov
+import bridge.optics_profiles
+import bridge.target_lock
+import bridge.solve_assist
 for module in (bridge.config, bridge.control_api, bridge.core, bridge.controls, bridge.control_preview,
-               bridge.solar, bridge.solve, bridge.sharpcap_control, bridge.sharpcap_features):
+               bridge.finder_stop, bridge.solar, bridge.solve, bridge.eyepiece_fov, bridge.optics_profiles,
+               bridge.target_lock, bridge.solve_assist, bridge.sharpcap_features,
+               bridge.sharpcap_control):
     importlib.reload(module)
 
 artifact_directory = os.path.join(PROJECT_ROOT, 'artifacts')

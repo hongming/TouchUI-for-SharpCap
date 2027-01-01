@@ -570,6 +570,49 @@ class BackendTests(unittest.TestCase):
         self.assertFalse(fallback['auto_login'])
         self.assertEqual(fallback['url'], 'http://127.0.0.1:9/control')
 
+    def test_usb_lifecycle_backend_delegates_to_manager(self):
+        class StubManager(object):
+            def __init__(self):
+                self.calls = []
+
+            def start_auto(self):
+                self.calls.append('start_auto')
+                return {'enabled': True, 'state': 'waiting_device'}
+
+            def snapshot(self):
+                self.calls.append('snapshot')
+                return {'enabled': True, 'state': 'connected'}
+
+            def set_enabled(self, enabled):
+                self.calls.append(('set_enabled', enabled))
+                return {'enabled': bool(enabled),
+                        'state': 'waiting_device' if enabled else 'disabled'}
+
+            def open_pairing(self):
+                self.calls.append('open_pairing')
+                return {'enabled': True, 'state': 'waiting_device'}
+
+            def shutdown(self):
+                self.calls.append('shutdown')
+
+        manager = StubManager()
+        backend = self.backend(usb_manager=manager)
+        self.assertEqual(backend.start_usb_auto()['state'], 'waiting_device')
+        self.assertEqual(backend.probe()['usb']['state'], 'connected')
+        result = backend.set_usb_enabled(False)
+        self.assertTrue(result['ok'])
+        self.assertFalse(result['snapshot']['enabled'])
+        opened = backend.open_usb_pairing()
+        self.assertTrue(opened['ok'])
+        self.assertEqual(opened['action'], 'usb_pairing_opened')
+        backend.shutdown_usb()
+        self.assertIn('start_auto', manager.calls)
+        self.assertIn(('set_enabled', False), manager.calls)
+        self.assertIn('open_pairing', manager.calls)
+        self.assertIn('shutdown', manager.calls)
+        blob = json.dumps([result, opened])
+        self.assertNotIn(TOKEN, blob)
+
     def test_ui_offers_control_and_observing_pages(self):
         launcher_text = Path(launcher.__file__).read_text(encoding='utf-8')
         ui_text = (ROOT / 'scripts' / 'launcher_ui.py').read_text(encoding='utf-8')
@@ -1014,6 +1057,67 @@ class PrimaryViewTests(unittest.TestCase):
             self.assertFalse(launcher.failure_is_retryable({'ok': False, 'action': action}))
 
 
+class FakeUsbManager(object):
+    def __init__(self):
+        self.status_result = {
+            'enabled': True, 'state': 'waiting_device', 'port': None,
+            'last_error': None, 'paired_count': 0, 'pending_count': 0,
+            'transport_open': False, 'protocol_seen': False,
+            'paired_seen': False, 'authenticated': False,
+        }
+        self.pending_list = []
+        self.paired_map = {}
+        self.calls = []
+        self.shutdown_calls = 0
+
+    def status(self):
+        result = dict(self.status_result)
+        result['pending_count'] = len(self.pending_list)
+        result['paired_count'] = len(self.paired_map)
+        return result
+
+    def snapshot(self):
+        return self.status()
+
+    def pending(self):
+        return [dict(item) for item in self.pending_list]
+
+    def paired(self):
+        return {key: dict(value) for key, value in self.paired_map.items()}
+
+    def confirm(self, device_id, label=''):
+        self.calls.append(('confirm', device_id, label))
+        for item in list(self.pending_list):
+            if item['device_id'] == device_id:
+                self.pending_list.remove(item)
+                self.paired_map[device_id] = {'label': label or device_id,
+                                               'paired_at': 1.0}
+                self.status_result['enabled'] = True
+                self.status_result['state'] = 'connected'
+                return True
+        return False
+
+    def revoke(self, device_id):
+        self.calls.append(('revoke', device_id))
+        removed = self.paired_map.pop(device_id, None) is not None
+        if removed:
+            self.status_result['state'] = 'waiting_device'
+        return removed
+
+    def set_enabled(self, enabled):
+        self.calls.append(('set_enabled', bool(enabled)))
+        self.status_result['enabled'] = bool(enabled)
+        self.status_result['state'] = 'waiting_device' if enabled else 'disabled'
+        if not enabled:
+            self.status_result['port'] = None
+        return self.status()
+
+    def shutdown(self):
+        self.shutdown_calls += 1
+        self.status_result['enabled'] = False
+        self.status_result['state'] = 'stopped'
+
+
 class FakeLauncherBackend(object):
     def __init__(self, root, snapshot=None, capabilities=None, token=TOKEN):
         import copy
@@ -1039,6 +1143,11 @@ class FakeLauncherBackend(object):
         self.pairing_status_result = None
         self.local_login_result = None
         self.native_console_result = None
+        self.usb_pairing_result = None
+        self.usb_enabled_result = None
+        self.usb_manager = FakeUsbManager()
+        self.usb_auto_started = False
+        self.usb_shutdown = False
         self.pairing_status_fn = None
         self.pair_expires_in = 600
         self.pairing_flow_id = 'flow_0123456789abcdef'
@@ -1153,6 +1262,32 @@ class FakeLauncherBackend(object):
             return dict(self.native_console_result)
         return {'ok': True, 'action': 'native_started', 'pid': 9876,
                 'message': 'Native console opened'}
+
+    def open_usb_pairing(self):
+        self.calls.append('open_usb_pairing')
+        if isinstance(self.usb_pairing_result, dict):
+            return dict(self.usb_pairing_result)
+        return {'ok': True, 'action': 'usb_pairing_opened',
+                'snapshot': self.usb_manager.status(),
+                'message': 'USB pairing opened'}
+
+    def start_usb_auto(self):
+        self.usb_auto_started = True
+        return self.usb_manager.status()
+
+    def usb_status(self):
+        if isinstance(self.usb_enabled_result, dict):
+            return dict(self.usb_enabled_result)
+        return self.usb_manager.status()
+
+    def set_usb_enabled(self, enabled):
+        self.calls.append(('set_usb_enabled', bool(enabled)))
+        snapshot = self.usb_manager.set_enabled(enabled)
+        return {'ok': True, 'action': 'updated', 'snapshot': snapshot}
+
+    def shutdown_usb(self):
+        self.usb_shutdown = True
+        self.usb_manager.shutdown()
 
     def shutdown_notice(self, snapshot=None):
         return 'notice'
@@ -1405,7 +1540,7 @@ class LauncherUiTests(unittest.TestCase):
         self.assertEqual(root.geometry_value, '%dx%d' % (
             launcher_theme.WINDOW_WIDTH, launcher_theme.WINDOW_HEIGHT))
         self.assertEqual(len(root.idle), 1)
-        self.assertEqual([delay for delay, _ in root.timers], [80, 400])
+        self.assertEqual([delay for delay, _ in root.timers], [80, 400, 1000])
 
         # Simulate Windows applying a maximized show state after the window
         # has been mapped by the event loop.
@@ -1426,7 +1561,7 @@ class LauncherUiTests(unittest.TestCase):
         # Destroy cancels all deferred callbacks so stale roots are untouched.
         ui.destroy()
         self.assertEqual(set(root.cancelled),
-                         {'idle-1', 'after-1', 'after-2'})
+                         {'idle-1', 'after-1', 'after-2', 'after-3'})
 
     def test_tall_narrow_launcher_header_and_settings_fit(self):
         from scripts import launcher_theme
@@ -1461,7 +1596,7 @@ class LauncherUiTests(unittest.TestCase):
             body = ui.scroll.inner.winfo_children()[0]
             rows = [child for child in body.winfo_children()
                     if isinstance(child, TouchButton) and child.kind == 'row']
-            self.assertEqual(len(rows), 6, code)
+            self.assertEqual(len(rows), 7, code)
             for row in rows:
                 texts = [item for item in row.find_all()
                          if row.type(item) == 'text']
@@ -1712,6 +1847,178 @@ class LauncherUiTests(unittest.TestCase):
         log_text = '\n'.join(app._log_text(e) for e in app._log_entries)
         self.assertIn('原生控制台已启动（PID 9876）', log_text)
         self.assertNotIn(TOKEN, log_text)
+
+    def test_open_usb_pairing_from_local_page(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        self.assertIsNotNone(app.ui.usb_pairing_button)
+        self.assertTrue(backend.usb_auto_started)
+        with mock.patch.object(launcher.webbrowser, 'open') as opened:
+            app.ui.usb_pairing_button.invoke()
+        opened.assert_not_called()
+        self.assertIn('open_usb_pairing', backend.calls)
+        joined = '\n'.join(self.texts())
+        self.assertIn('USB 触控屏配对窗口已打开。', joined)
+        log_text = '\n'.join(app._log_text(e) for e in app._log_entries)
+        self.assertIn('USB 触控屏配对窗口已打开。', log_text)
+        self.assertNotIn(TOKEN, log_text)
+        self.assertIsNotNone(app._usb_dialog)
+        app._usb_dialog.close()
+        self.assertIsNone(app._usb_dialog)
+        self.root.update()
+
+    def test_open_usb_pairing_failure_shows_retry_and_recovers(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        backend.usb_pairing_result = {
+            'ok': False, 'action': 'usb_pairing_unavailable',
+            'message': '启动 USB 触控屏配对失败：OSError'}
+        app.ui.usb_pairing_button.invoke()
+        self.assertEqual(app.page, 'error')
+        self.assertIn('无法打开 USB 触控屏配对', '\n'.join(self.texts()))
+        self.assertEqual((app.error_state or {}).get('retry_action'),
+                         'open_usb_pairing')
+        backend.usb_pairing_result = None
+        app.retry_from_error()
+        self.assertNotEqual(app.page, 'error')
+        self.assertIn('USB 触控屏配对窗口已打开。', '\n'.join(self.texts()))
+        self.assertIsNotNone(app._usb_dialog)
+        app._usb_dialog.close()
+        self.root.update()
+
+    def test_pairing_window_close_keeps_relay_reopen_reuses_window_and_revoke(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        manager = backend.usb_manager
+        manager.pending_list = [{
+            'device_id': 'p4-device-00000001', 'code': '654321',
+            'expires': 9999999999.0}]
+        manager.status_result.update(enabled=True, state='unpaired',
+                                     port='COM4', protocol_seen=True)
+        app.ui.usb_pairing_button.invoke()
+        dialog = app._usb_dialog
+        self.assertIsNotNone(dialog)
+        self.root.update()
+        self.assertEqual(dialog.code.cget('text'), '654321')
+        dialog.label_entry.delete(0, 'end')
+        dialog.label_entry.insert(0, 'Scope screen')
+        dialog._confirm()
+        self.root.update()
+        self.assertIn('p4-device-00000001', manager.paired_map)
+        self.assertEqual(manager.calls[-1][0], 'confirm')
+        # Closing only the pairing window must not stop the relay.
+        dialog.close()
+        self.root.update()
+        self.assertIsNone(app._usb_dialog)
+        self.assertEqual(manager.shutdown_calls, 0)
+        self.assertTrue(manager.status_result['enabled'])
+        # Reopen reuses the same launcher-owned manager and window.
+        app.ui.usb_pairing_button.invoke()
+        first = app._usb_dialog
+        self.assertIsNotNone(first)
+        opens = backend.calls.count('open_usb_pairing')
+        app.ui.usb_pairing_button.invoke()
+        self.assertIs(app._usb_dialog, first)
+        self.assertEqual(backend.calls.count('open_usb_pairing'), opens)
+        # Revoke removes the device and keeps the window usable.
+        first._revoke('p4-device-00000001')
+        self.root.update()
+        self.assertNotIn('p4-device-00000001', manager.paired_map)
+        self.assertEqual(manager.calls[-1][0], 'revoke')
+        first.close()
+        self.root.update()
+        # Compact launcher status reflects the manager after the window closes.
+        manager.status_result.update(enabled=True, state='connected',
+                                     port='COM4')
+        app._usb_poll_counter = 4
+        app._poll_usb_status()
+        self.root.update()
+        joined = '\n'.join(self.texts())
+        self.assertIn('USB 触控屏已连接', joined)
+        self.assertNotIn(TOKEN, joined)
+
+    def test_pairing_dialog_offers_enable_when_relay_disabled(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        manager = backend.usb_manager
+        manager.status_result.update(enabled=False, state='disabled')
+        app.ui.usb_pairing_button.invoke()
+        dialog = app._usb_dialog
+        self.assertIsNotNone(dialog)
+        self.root.update()
+        self.assertEqual(dialog.status.cget('text'), 'USB 中继已关闭')
+        self.assertTrue(dialog.enable_btn.winfo_manager())
+        dialog._enable()
+        self.root.update()
+        self.assertIn(('set_enabled', True), manager.calls)
+        self.assertEqual(manager.status_result['state'], 'waiting_device')
+        self.assertFalse(dialog.enable_btn.winfo_manager())
+        dialog.close()
+        self.root.update()
+
+    def test_launcher_toggles_usb_relay_and_updates_compact_status(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        button = app.ui.usb_toggle_button
+        self.assertIsNotNone(button)
+        self.assertEqual(button.cget('text'), '关闭 USB 中继')
+        button.invoke()
+        self.wait_for(lambda: not app._usb_busy and
+                     ('set_usb_enabled', False) in backend.calls)
+        self.root.update()
+        self.assertEqual(app.ui.usb_toggle_button.cget('text'), '启用 USB 中继')
+        self.assertIn('USB 中继已关闭', '\n'.join(self.texts()))
+        app.ui.usb_toggle_button.invoke()
+        self.wait_for(lambda: not app._usb_busy and
+                     ('set_usb_enabled', True) in backend.calls)
+        self.root.update()
+        self.assertEqual(app.ui.usb_toggle_button.cget('text'), '关闭 USB 中继')
+        log_text = '\n'.join(app._log_text(e) for e in app._log_entries)
+        self.assertIn('USB 中继已启用。', log_text)
+        self.assertNotIn(TOKEN, log_text)
+
+    def test_minimizing_launcher_keeps_usb_relay_and_pairing_window(self):
+        app, backend = self.make_ready_lan_app(lan=False)
+        app.on_card_local()
+        app.open_usb_pairing()
+        dialog = app._usb_dialog
+        self.assertIsNotNone(dialog)
+        self.root.withdraw()
+        self.root.update()
+        app._usb_poll_counter = 4
+        app._poll_usb_status()
+        self.root.update()
+        self.assertEqual(backend.usb_manager.shutdown_calls, 0)
+        self.assertIs(app._usb_dialog, dialog)
+        self.assertFalse(backend.usb_shutdown)
+        dialog.close()
+        self.root.update()
+
+    def test_close_launcher_releases_owned_usb_relay_only_after_confirmation(self):
+        app, backend = self.make_ready_lan_app(lan=True)
+        app.smoke = False
+        app.open_usb_pairing()
+        dialog = app._usb_dialog
+        self.assertIsNotNone(dialog)
+        with mock.patch('tkinter.messagebox.askyesno', return_value=False), \
+                mock.patch.object(self.root, 'destroy') as destroyed:
+            app.on_close()
+        destroyed.assert_not_called()
+        self.assertFalse(backend.usb_shutdown)
+        self.assertEqual(backend.usb_manager.shutdown_calls, 0)
+        self.assertIs(app._usb_dialog, dialog)
+        with mock.patch('tkinter.messagebox.askyesno', return_value=True), \
+                mock.patch('tkinter.messagebox.showinfo'), \
+                mock.patch.object(self.root, 'destroy') as destroyed:
+            app.on_close()
+        destroyed.assert_called_once()
+        self.assertTrue(backend.usb_shutdown)
+        self.assertEqual(backend.usb_manager.shutdown_calls, 1)
+        self.assertIsNone(app._usb_dialog)
+        log_text = '\n'.join(app._log_text(e) for e in app._log_entries)
+        self.assertIn('USB 中继已停止并释放串口。', log_text)
+        self.assertNotIn(TOKEN, log_text)
+        self.root.unbind_all('<MouseWheel>')
 
     def test_open_native_console_failure_shows_retry_and_recovers(self):
         app, backend = self.make_ready_lan_app(lan=False)

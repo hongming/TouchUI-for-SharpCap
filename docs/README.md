@@ -11,6 +11,7 @@
 | Check my camera, mount or browser | [Compatibility and field results](COMPATIBILITY.md) |
 | Recover from a connection or device problem | [Troubleshooting](TROUBLESHOOTING.md) |
 | Understand network access and movement safeguards | [Security and device safety](SECURITY.md) |
+| Use the optional ESP32-P4 USB touch finder | [ESP32 Finder quick guide](ESP32_FINDER.md) |
 
 ## Contribute
 

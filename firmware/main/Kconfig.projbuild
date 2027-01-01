@@ -1,0 +1,64 @@
+menu "TouchUI Finder"
+
+    config TOUCHUI_FINDER_VERBOSE_LOGS
+        bool "Verbose UART diagnostics (touch points, taps, pinch, zoom, frame cadence)"
+        default n
+        help
+            Print high-rate UI and preview diagnostics on the UART console
+            for bring-up and gesture debugging.  Leave disabled for normal
+            use.  Pairing secrets, pairing codes, HMAC tags and Gateway
+            tokens are never logged in any mode.
+
+    config TOUCHUI_FINDER_PREVIEW_MAX_EDGE
+        int "Live preview max edge (640, 720 or 960)"
+        range 640 960
+        default 720
+        help
+            Maximum edge in pixels sent to the Gateway live_preview.start
+            request.  The Gateway accepts 640, 720, 960 and 1280; this
+            firmware keeps the PSRAM preview buffers bounded to 960.
+            Phase 05 measurements: 720 px at quality 72 is the default
+            (1:1 with the 720x540 preview area, ~31 KB/frame, lower USB time);
+            960 px at quality 72 (or 60) remains selectable as the
+            high-detail option for deeper zoom.
+
+    config TOUCHUI_FINDER_PERF_DIAG
+        bool "Performance diagnostics (5 s aggregate UART timing/memory lines)"
+        default n
+        help
+            Print aggregated preview/command timing, USB byte rate, decode/
+            red-conversion/LVGL update time, stack high-water marks and heap
+            usage every 5 seconds on the UART console.  Off by default; no
+            high-rate logs unless explicitly enabled for measurement builds.
+            Secrets, pairing codes, HMAC tags and tokens are never logged.
+
+    config TOUCHUI_FINDER_PREVIEW_JPEG_QUALITY
+        int "Live preview JPEG quality (50-85)"
+        range 50 85
+        default 72
+        help
+            JPEG quality sent to the Gateway live_preview.start request.
+            The Gateway accepts 50..85; lower values reduce USB traffic.
+
+    config TOUCHUI_FINDER_SIM_STOP
+        bool "SIM ONLY: enable TouchUI Finder STOP write path (simulator builds only)"
+        default n
+        help
+            Phase 15B development-only simulation gate.  The default
+            production firmware must keep this disabled: no STOP button,
+            no finder.stop request and no STOP task are compiled.  Enable
+            only together with the host-side isolated simulation environment
+            (bridge/finder_sim.py); the UI displays SIM ONLY when enabled.
+
+    config TOUCHUI_FINDER_JPEG_HW_DECODE
+        bool "Experimental: ESP32-P4 native JPEG decoder (software fallback)"
+        default n
+        help
+            R06 experiment.  Decode live-preview JPEG through the ESP-IDF
+            P4 JPEG peripheral (jpeg_new_decoder_engine/jpeg_decoder_process)
+            into RGB565 with software esp_new_jpeg fallback on any error.
+            Default n: the existing software decoder remains the production
+            path until real 720/960 sample decode/image/overlay comparison
+            and timing evidence are collected on hardware.
+
+endmenu

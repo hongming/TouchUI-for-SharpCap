@@ -150,6 +150,7 @@ class SolveController(object):
         if completed is not None:
             job['state'], job['result'], job['error'] = completed
             job['finished'] = time.monotonic()
+            job['finished_at_utc'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
             job['after'] = self.invoke(self.snapshot)
 
     def _public(self):
@@ -160,6 +161,7 @@ class SolveController(object):
                 'sync_requested': False, 'mount_commands_issued': False,
                 'mapping_available': job.get('mapping') is not None,
                 'timeout_seconds': 60, 'elapsed_seconds': round((job.get('finished') or time.monotonic()) - job['started'], 3),
+                'finished_at_utc': job.get('finished_at_utc'),
                 'result': job.get('result'), 'error': job.get('error'),
                 'before': job['before'], 'after': job.get('after')}
 

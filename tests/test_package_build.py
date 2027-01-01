@@ -60,7 +60,7 @@ class UnifiedPackageBuildTests(unittest.TestCase):
                 'manual_entry': 'scripts/start_observing_gateway.ps1'})
             self.assertEqual(manifest['build_markers'], {
                 'gateway': 'touchui-control-20261220g',
-                'adapter': 'touchui-adapter-20261220b',
+                'adapter': 'touchui-adapter-20261225d',
                 'observing_gateway': 'internal-observing-20261216e',
                 'observing_adapter': 'sharpcap-features-20261216f'})
             self.assertEqual(manifest['source_manifest'], 'packaging/package-files.txt')

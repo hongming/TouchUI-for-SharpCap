@@ -1,0 +1,150 @@
+"""Phase 15R4B-2 - host test fixtures are repository files, not artifact copies.
+
+L1 offline only (file reads, in-memory hashing, git metadata of the local
+checkout; no network, no board, no serial port).
+
+The 15R4A raw-frame and bench host harnesses used to live in the ignored
+local `artifacts/phase15r4a/...` run trees and the raw-frame suite compiled an
+archived copy of `usb_link.c` instead of the product file.  These tests pin
+the repository layout and the properties that replace that copy:
+
+  * tests import the committed fixture trees only (no `artifacts/`, no
+    home-directory paths, no phase run ids) and the fixture files exist;
+  * the raw-frame harness compiles the CURRENT `firmware/main/usb_link.c`
+    (copied into the build directory at test time, host hooks under
+    `#ifdef HOST_RT_HOOKS`), and there is no second hand-maintained copy of
+    the product file next to the fixtures;
+  * the committed cJSON copy carries its MIT licence; the fixture directories
+    carry provenance notes; no byte-code cache or build output is committed;
+  * the fixture directories are not part of the packaged product.
+
+Run: python3 -B -m pytest -q -p no:cacheprovider tests/test_finder_ui_phase15r4b2.py
+"""
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+MAIN = ROOT / 'firmware' / 'main'
+RAWFIX = ROOT / 'firmware' / 'host_tests' / 'fixtures' / 'raw_frame'
+BENCH = ROOT / 'tests' / 'fixtures' / 'esp32_finder' / 'bench'
+RAWFREERTOS = ROOT / 'tests' / 'fixtures' / 'esp32_finder' / 'raw_frame' / 'freertos'
+FINDER_TESTS = ('tests/test_finder_ui_phase15r4a.py',
+                'tests/test_finder_ui_phase15r4a3.py',
+                'tests/test_finder_ui_phase15r4a4.py',
+                'tests/test_finder_ui_phase15r4a5.py',
+                'tests/test_finder_ui_phase15r4a6.py')
+
+
+class FixtureLayoutTests(unittest.TestCase):
+
+    def test_raw_frame_fixture_tree_is_complete(self):
+        for rel in ('usb_rt_tu.c', 'host_rt_hooks.inc', 'PROVENANCE.md',
+                    'sdkconfig_default.h', 'esp_err.h', 'esp_log.h',
+                    'esp_random.h', 'esp_timer.h', 'esp_heap_caps.h',
+                    'nvs.h', 'nvs_flash.h', 'tinyusb_cdc_acm.h',
+                    'mbedtls/md.h', 'mbedtls/sha256.h',
+                    'cJSON/cJSON.c', 'cJSON/cJSON.h'):
+            self.assertTrue((RAWFIX / rel).is_file(), rel)
+        for h in ('FreeRTOS.h', 'task.h', 'semphr.h', 'idf_additions.h',
+                  'queue.h'):
+            self.assertTrue((RAWFREERTOS / h).is_file(), h)
+
+    def test_bench_fixture_tree_is_complete(self):
+        for rel in ('compile.sh', 'bench.py', 'qnorm.py', 'bench_glue.c',
+                    'bench_main.c', 'bench_api.h', 'standin.c', 'standin.h',
+                    'standin_rt.c', 'fw_bridge.c', 'fw_bridge_lock.c',
+                    'app_main_return.c', 'lvgl.h', 'p15_ns.c',
+                    'sdkconfig.h', 'sdkconfig_sim.h', 'sdkconfig_default.h',
+                    'PROVENANCE.md', 'cJSON/cJSON.c', 'cJSON/cJSON.h',
+                    'freertos/FreeRTOS.h', 'bsp/esp-bsp.h'):
+            self.assertTrue((BENCH / rel).is_file(), rel)
+
+    def test_no_second_hand_maintained_copy_of_product_usb_link(self):
+        copies = sorted(p for p in list(RAWFIX.rglob('*')) + list(BENCH.rglob('*'))
+                        if p.is_file() and p.name in ('usb_link.c',
+                                                      'usb_link_patch.c'))
+        self.assertEqual(copies, [], 'archived usb_link copies must not be fixtures')
+        self.assertTrue((MAIN / 'usb_link.c').is_file())
+
+    def test_fixtures_carry_no_results_caches_or_binaries(self):
+        for tree in (RAWFIX, BENCH, RAWFIX.parent.parent):
+            for p in tree.rglob('*'):
+                if not p.is_file():
+                    continue
+                self.assertNotIn('__pycache__', p.parts, str(p))
+                self.assertNotIn('.pytest_cache', p.parts, str(p))
+                self.assertNotIn(p.suffix, ('.pyc', '.o', '.dylib', '.so',
+                                            '.bin', '.elf', '.log', '.jsonl',
+                                            '.png', '.jpg'), str(p))
+
+    def test_cjson_licence_and_identical_copies(self):
+        a = RAWFIX / 'cJSON'
+        b = BENCH / 'cJSON'
+        for name in ('cJSON.c', 'cJSON.h'):
+            ta = (a / name).read_text(encoding='utf-8')
+            tb = (b / name).read_text(encoding='utf-8')
+            self.assertEqual(ta, tb, name)
+            head = ta[:1500]
+            self.assertIn('Permission is hereby granted, free of charge', head)
+            self.assertIn('THE SOFTWARE IS PROVIDED "AS IS"', head)
+        self.assertIn('cJSON 1.7.19', (BENCH / 'PROVENANCE.md').read_text(encoding='utf-8'))
+
+    def test_harness_compiles_current_product_source(self):
+        r4a = (ROOT / 'tests' / 'test_finder_ui_phase15r4a.py').read_text(encoding='utf-8')
+        self.assertIn("RAWFIX = ROOT / 'firmware' / 'host_tests' / 'fixtures' / 'raw_frame'", r4a)
+        self.assertIn("shutil.copy(MAIN / 'usb_link.c', base / 'usb_link.c')", r4a)
+        self.assertIn('MAIN / \'usb_link.c\'', r4a)
+        tu = (RAWFIX / 'usb_rt_tu.c').read_text(encoding='utf-8')
+        self.assertIn('#include "usb_link.c"', tu)
+        self.assertNotIn('usb_link_patch.c', tu)
+
+    def test_bench_build_finds_repository_root_without_fixed_depth(self):
+        sh = (BENCH / 'compile.sh').read_text(encoding='utf-8')
+        self.assertNotIn('$HERE/../../../../', sh)
+        self.assertIn('firmware/main', sh)
+        bench = (BENCH / 'bench.py').read_text(encoding='utf-8')
+        self.assertIn("sys.platform == 'darwin'", bench)
+
+
+class NoArtifactDependencyTests(unittest.TestCase):
+
+    def test_finder_tests_have_no_artifact_home_or_run_id_dependency(self):
+        pats = (r"['\"]artifacts/", r"/Users/", r"/home/", r"/Users/[a-z]+\\",
+                r"20261230T162037Z", r"20261231T141043Z")
+        for rel in FINDER_TESTS:
+            p = ROOT / rel
+            if not p.is_file():
+                continue
+            text = p.read_text(encoding='utf-8')
+            # only executable/string content counts: strip comment lines
+            code = '\n'.join(l for l in text.splitlines()
+                             if not l.lstrip().startswith('#'))
+            for pat in pats:
+                m = re.search(pat, code)
+                self.assertIsNone(m, '%s matches %s near %r' % (
+                    rel, pat, code[m.start() - 40:m.end() + 40] if m else ''))
+
+    def test_ci_checks_out_all_host_test_fixture_files(self):
+        # 15R4B-4: tests/test_fixtures/ must not be excluded by .gitignore
+        # patterns, otherwise fresh clones and CI lose the host fixtures.
+        import shutil
+        import subprocess
+        if shutil.which('git') is None or not (ROOT / '.git').exists():
+            self.skipTest('git checkout with the git CLI required')
+        for rel in ('tests/fixtures/esp32_finder/bench/bench.py',
+                    'tests/fixtures/esp32_finder/bench/compile.sh',
+                    'tests/fixtures/esp32_finder/bench/cJSON/cJSON.c',
+                    'firmware/host_tests/fixtures/raw_frame/usb_rt_tu.c',
+                    'firmware/host_tests/fixtures/raw_frame/cJSON/cJSON.c'):
+            proc = subprocess.run(['git', 'check-ignore', '-q', rel], cwd=str(ROOT))
+            self.assertEqual(proc.returncode, 1, '%s is ignored by .gitignore' % rel)
+
+    def test_fixtures_are_not_packaged(self):
+        manifest = (ROOT / 'packaging' / 'package-files.txt').read_text(encoding='utf-8')
+        for forbidden in ('host_tests/', 'tests/fixtures/', 'esp32_finder/'):
+            self.assertNotIn(forbidden, manifest)
+
+
+if __name__ == '__main__':
+    unittest.main()

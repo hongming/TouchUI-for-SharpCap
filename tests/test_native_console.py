@@ -881,7 +881,7 @@ class NativeConsoleUiTests(unittest.TestCase):
                 app._gain_preset_buttons.values()):
             self.assertEqual(str(btn.grid_info().get('sticky')), 'ew')
         expected_wrap = max(app.px(120), app.px(340) - app.px(26) - 2 * app.px(10) - 2 * app.px(12))
-        self.assertEqual(int(app.mount_info_label.cget('wraplength')), expected_wrap)
+        self.assertEqual(int(str(app.mount_info_label.cget('wraplength'))), expected_wrap)
         self.assertEqual(int(app.camera_menu.cget('width')), 16)
         self.assertEqual(len(app.kind_buttons), 5)
         self.assertEqual(app.kind_bar.pack_info()['side'], 'top')
@@ -904,7 +904,7 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertEqual(app.annotate_btn.pack_info()['fill'], 'x')
         self.assertEqual(app.solve_sync_btn.pack_info()['side'], 'left')
         self.assertEqual(app.solve_btn.pack_info()['side'], 'left')
-        self.assertEqual(int(app.sharpcap_status_label.cget('wraplength')), expected_wrap)
+        self.assertEqual(int(str(app.sharpcap_status_label.cget('wraplength'))), expected_wrap)
         for pill in (app.conn_pill, app.camera_pill, app.mount_pill):
             self.assertEqual(pill.winfo_manager(), 'pack')
             self.assertEqual(pill.pack_info()['side'], 'left')
@@ -930,7 +930,7 @@ class NativeConsoleUiTests(unittest.TestCase):
         for btn in list(app._exposure_preset_buttons.values()) + list(
                 app._gain_preset_buttons.values()):
             self.assertEqual(str(btn.grid_info().get('sticky')), 'ew')
-        self.assertEqual(int(app.mount_info_label.cget('wraplength')), 0)
+        self.assertEqual(int(str(app.mount_info_label.cget('wraplength'))), 0)
         self.assertEqual(int(app.camera_menu.cget('width')), 0)
         self.assertEqual(app.kind_bar.pack_info()['side'], 'top')
         self.assertEqual(app.search_btn.pack_info()['side'], 'left')
@@ -946,7 +946,7 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertEqual(app.tracking_btn.pack_info()['side'], 'left')
         self.assertEqual(app.annotate_btn.pack_info()['side'], 'left')
         self.assertEqual(app.solve_sync_btn.pack_info()['side'], 'left')
-        self.assertEqual(int(app.sharpcap_status_label.cget('wraplength')), 0)
+        self.assertEqual(int(str(app.sharpcap_status_label.cget('wraplength'))), 0)
         self.assertEqual(app.notice_label.pack_info()['side'], 'left')
         self.assertEqual(app.notice_label.winfo_manager(), 'pack')
         for pill in (app.conn_pill, app.camera_pill, app.mount_pill):
@@ -1022,8 +1022,8 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertIn('Sim Mount', app.mount_name_label.cget('text'))
         self.assertEqual(str(app.save_btn.cget('font')), str(app._font('button')))
         self.assertEqual(str(app.raw_btn.cget('font')), str(app._font('button')))
-        self.assertLessEqual(int(app.save_btn.cget('pady')), app.px(7))
-        self.assertLessEqual(int(app.raw_btn.cget('pady')), app.px(7))
+        self.assertLessEqual(int(str(app.save_btn.cget('pady'))), app.px(7))
+        self.assertLessEqual(int(str(app.raw_btn.cget('pady'))), app.px(7))
 
         self.gateway.state['camera']['device_open'] = False
         self.assertTrue(self.pump(
@@ -2457,9 +2457,9 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertTrue(app._compact)
         expected_wrap = max(
             app.px(120), app.px(340) - app.px(26) - 2 * app.px(10) - 2 * app.px(12))
-        self.assertEqual(int(app.format_summary_label.cget('wraplength')), expected_wrap)
-        self.assertEqual(int(app.focuser_note_label.cget('wraplength')), expected_wrap)
-        self.assertEqual(int(app.record_info_label.cget('wraplength')), expected_wrap)
+        self.assertEqual(int(str(app.format_summary_label.cget('wraplength'))), expected_wrap)
+        self.assertEqual(int(str(app.focuser_note_label.cget('wraplength'))), expected_wrap)
+        self.assertEqual(int(str(app.record_info_label.cget('wraplength'))), expected_wrap)
         self.assertEqual(int(app.binning_menu.cget('width')), 14)
         self.assertEqual(app.format_rows[0][1].pack_info()['side'], 'top')
         self.assertEqual(app.focuser_stop_btn.pack_info()['side'], 'top')
@@ -2485,7 +2485,7 @@ class NativeConsoleUiTests(unittest.TestCase):
         self.assertEqual(app.format_rows[0][1].pack_info()['side'], 'left')
         self.assertEqual(app.focuser_stop_btn.pack_info()['side'], 'left')
         self.assertEqual(int(app.binning_menu.cget('width')), 0)
-        self.assertEqual(int(app.format_summary_label.cget('wraplength')), 0)
+        self.assertEqual(int(str(app.format_summary_label.cget('wraplength'))), 0)
 
     def test_english_and_traditional_chinese_new_labels(self):
         for language, state_text, still_text, idle_text in (

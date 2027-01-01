@@ -452,7 +452,7 @@ sys.modules['SharpCap.UI'] = sharpcap_ui
 from bridge.control_api import CONTROL_ADAPTER_COMMANDS
 from bridge.core import BridgeError
 from bridge.sharpcap_control import ADAPTER_BUILD, SharpCapControlAdapter
-assert ADAPTER_BUILD == 'touchui-adapter-20261220b'
+assert ADAPTER_BUILD == 'touchui-adapter-20261225d'
 
 class ControlValue:
     def __init__(self, value):
@@ -464,18 +464,20 @@ class DisplayStretch:
     WhiteLevelControl = ControlValue(1.0)
     StretchEnabled = ControlValue(1)
     NegativeDisplay = False
-    ContinuousAutoStretch = False
     def __init__(self):
         self.calls = 0
         self.fail = False
+        self.auto_calls = 0
+        self.reset_calls = 0
+        self.ContinuousAutoStretch = False
     def SaveAsViewed(self):
         self.calls += 1
         if self.fail:
             raise RuntimeError('native save failed')
     def CalcAutoStretch(self):
-        pass
+        self.auto_calls += 1
     def Reset(self):
-        pass
+        self.reset_calls += 1
 
 class ChoiceControl:
     Available = True
@@ -617,8 +619,9 @@ class CaptureConfig:
         self.CaptureLimitValue = None
 
 class Camera:
-    def __init__(self, device_name='Test Camera'):
+    def __init__(self, device_name='Test Camera', video_device_id=None):
         self.DeviceName = device_name
+        self.VideoDeviceId = video_device_id or ('sim-video:' + device_name)
         self.IsOpen = True
         self.Capturing = False
         self.CapturingSingleFrame = False
@@ -852,6 +855,35 @@ else:
     raise AssertionError('reticule switch succeeded without SharpCap reticules')
 display = adapter.display_get({})
 assert display['available'] is True
+assert display['continuous_auto_stretch'] is False
+auto_display = adapter.display_stretch({'mode': 'auto'})
+assert auto_display['continuous_auto_stretch'] is False
+assert app.DisplayStretch.auto_calls == 1
+cont_display = adapter.display_stretch({'mode': 'continuous'})
+assert cont_display['continuous_auto_stretch'] is True
+assert app.DisplayStretch.auto_calls == 2
+off_display = adapter.display_stretch({'mode': 'continuous_off'})
+assert off_display['continuous_auto_stretch'] is False
+reset_display = adapter.display_stretch({'mode': 'reset'})
+assert reset_display['available'] is True and app.DisplayStretch.reset_calls == 1
+assert adapter._enable_continuous_auto_stretch_native() is True
+assert app.DisplayStretch.ContinuousAutoStretch is True
+app.DisplayStretch.ContinuousAutoStretch = False
+app.DisplayStretch.auto_calls = 0
+device_preview = adapter.control_preview.start(
+    {'max_frames': 1, 'max_seconds': 5, 'auto_stretch': True})
+assert device_preview['state'] == 'active'
+assert app.DisplayStretch.ContinuousAutoStretch is True
+assert app.DisplayStretch.auto_calls == 1
+adapter.control_preview.stop({})
+app.DisplayStretch.ContinuousAutoStretch = False
+for bad_stretch in ({'mode': 'bogus'}, {}, {'mode': 'continuous', 'x': 1}):
+    try:
+        adapter.display_stretch(bad_stretch)
+    except BridgeError as error:
+        assert error.code == 'invalid_params', (bad_stretch, error.code)
+    else:
+        raise AssertionError('display.stretch accepted invalid params: %r' % (bad_stretch,))
 assert display['zoom_available'] is True and display['zoom'] == 100.0
 assert adapter.display_zoom_set({'zoom': 0})['zoom'] == 0.0
 assert app.ZoomPercent == 0
@@ -878,11 +910,62 @@ for bad in ({'value': 'UNKNOWN'}, {}, {'value': 1}):
 cameras = adapter.camera_list({})
 assert cameras['available'] is True and len(cameras['cameras']) == 2
 assert cameras['selected_index'] == 0 and cameras['cameras'][0]['selected'] is True
-switched = adapter.camera_select({'index': 1, 'device_name': 'Second Camera'})
+# Phase 12B: each entry exposes an opaque stable identity derived from
+# SharpCap's VideoDeviceId, never the raw driver string.
+first_id = cameras['cameras'][0]['device_id']
+second_id = cameras['cameras'][1]['device_id']
+assert isinstance(first_id, str) and len(first_id) == 16, first_id
+assert isinstance(second_id, str) and len(second_id) == 16, second_id
+assert first_id != second_id and 'sim-video' not in first_id
+snapshot_now = adapter.snapshot()
+assert snapshot_now['device_id'] == first_id
+switched = adapter.camera_select({'index': 1, 'device_name': 'Second Camera',
+                                  'device_id': second_id})
 assert switched['camera'] == 'Second Camera'
 assert app.SelectedCamera is app.Cameras[1]
 cameras = adapter.camera_list({})
 assert cameras['selected_index'] == 1 and cameras['cameras'][1]['selected'] is True
+# Wrong/duplicate identity at the same name/index must still be rejected.
+for bad in ({'index': 1, 'device_name': 'Second Camera', 'device_id': first_id},
+            {'index': 1, 'device_name': 'Second Camera', 'device_id': 'f' * 16},
+            {'index': 1, 'device_name': 'Second Camera', 'device_id': 123},
+            {'index': 1, 'device_name': 'Second Camera', 'device_id': 'x' * 65},
+            {'index': 1, 'device_name': 'Second Camera', 'device_id': ''}):
+    try:
+        adapter.camera_select(bad)
+    except BridgeError as error:
+        assert error.code in ('camera_list_changed', 'invalid_params'), (bad, error.code)
+    else:
+        raise AssertionError('camera.select accepted bad identity: %r' % (bad,))
+# Duplicate same-name cameras are distinguished by their stable identity.
+dup_collection = CameraCollection([Camera('Test Camera'),
+                                   Camera('Second Camera'),
+                                   Camera('Second Camera', 'sim-video:second-b')])
+saved_collection = app.Cameras
+saved_selected = app.SelectedCamera
+app.Cameras = dup_collection
+app.SelectedCamera = dup_collection[1]
+try:
+    dup_list = adapter.camera_list({})
+    assert [c['device_name'] for c in dup_list['cameras']] == [
+        'Test Camera', 'Second Camera', 'Second Camera']
+    assert len({c['device_id'] for c in dup_list['cameras']}) == 3
+    chosen = dup_list['cameras'][2]
+    picked = adapter.camera_select({'index': chosen['index'],
+                                    'device_name': chosen['device_name'],
+                                    'device_id': chosen['device_id']})
+    assert picked['camera'] == 'Second Camera'
+    assert app.SelectedCamera is dup_collection[2]
+    try:
+        adapter.camera_select({'index': 1, 'device_name': 'Second Camera',
+                               'device_id': chosen['device_id']})
+    except BridgeError as error:
+        assert error.code == 'camera_list_changed', error.code
+    else:
+        raise AssertionError('duplicate-name camera accepted wrong identity')
+finally:
+    app.Cameras = saved_collection
+    app.SelectedCamera = saved_selected
 for bad in ({'index': 0, 'device_name': 'Wrong Camera'},
             {'index': 2, 'device_name': 'Second Camera'}):
     try:
@@ -2365,6 +2448,45 @@ class LauncherCapabilityTests(unittest.TestCase):
         self.assertFalse(result['ui_ok'])
         self.assertEqual(result['ui_error'], 'timeout')
         self.assertEqual(commands, ['ping', 'display.get'])
+
+    def test_public_launcher_skipped_ui_probe_is_not_unresponsive(self):
+        from scripts import windows_launcher as launcher
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+        seen = []
+
+        def serve():
+            try:
+                connection, _ = listener.accept()
+                try:
+                    request = json.loads(
+                        connection.makefile('rb').readline().decode('utf-8'))
+                    seen.append(request.get('command'))
+                    response = {'id': request.get('id'), 'ok': True, 'result': {
+                        'protocol': '0.2', 'backend': 'sharpcap-experimental',
+                        'adapter_commands': ['display.get']}}
+                    connection.sendall(
+                        (json.dumps(response) + '\n').encode('utf-8'))
+                finally:
+                    connection.close()
+            finally:
+                listener.close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        result = launcher.bridge_ping(TOKEN, '127.0.0.1', port,
+                                      ui_probe=False)
+        thread.join(2)
+        self.assertTrue(result['ping_ok'])
+        # Skipped UI probe is unknown, never False ("unresponsive").
+        self.assertIsNone(result['ui_ok'])
+        self.assertEqual(seen, ['ping'])
+        from scripts import headless_startup as hs
+        facts = hs.normalize_facts({'bridge': result})
+        self.assertTrue(facts['bridge_ping'])
+        self.assertTrue(facts['bridge_ui'])
 
     def test_conflicting_internal_gateway_is_reported_not_reused_or_killed(self):
         from scripts import windows_launcher as launcher

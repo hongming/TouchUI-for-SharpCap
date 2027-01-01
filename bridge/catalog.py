@@ -71,15 +71,15 @@ def _designation_sort_key(identifier, kind, order_id):
     if kind == 'star':
         match = re.match(r'^HR\s*(\d+)$', order_id, re.IGNORECASE)
         number = int(match.group(1)) if match else 10 ** 9
-        return (kind_rank, 0, 'hr', number, '', order_id.casefold())
+        return (kind_rank, 0, 'hr', number, '', order_id.lower())
     match = _DESIGNATION_RE.match(order_id)
     if match:
         prefix, number_text, suffix = match.groups()
         prefix_rank = (_DEEP_SKY_PREFIX_ORDER.get(prefix.upper(), 2)
                        if kind == 'deep-sky' else 0)
-        return (kind_rank, prefix_rank, prefix.casefold(), int(number_text),
-                suffix.casefold(), order_id.casefold())
-    return (kind_rank, 99, order_id.casefold(), 10 ** 9, '', order_id.casefold())
+        return (kind_rank, prefix_rank, prefix.lower(), int(number_text),
+                suffix.lower(), order_id.lower())
+    return (kind_rank, 99, order_id.lower(), 10 ** 9, '', order_id.lower())
 
 
 def _add(entries, counts, identifier, name, type_name, kind, ra_deg, dec_deg,
@@ -259,26 +259,86 @@ def query(params):
         found.sort(key=lambda item: item[0][9])
     targets = []
     for entry, separation, _rank in found[:limit]:
-        (identifier, name, type_name, kind, obj_ra, obj_dec, mag, aliases,
-         _fields, _sort_key, designation) = entry
-        target = {
-            'id': identifier,
-            'name': name,
-            'type': type_name,
-            'kind': kind,
-            'ra_deg': obj_ra,
-            'dec_deg': obj_dec,
-            'ra_hours': obj_ra / 15.0,
-            'epoch': 'J2000',
-            'source': SOURCES[kind],
-            'aliases': list(aliases),
-            'designation': designation,
-        }
-        if mag is not None:
-            target['mag'] = mag
-        if separation is not None:
-            target['separation_deg'] = separation
-        targets.append(target)
+        targets.append(_target_dict(entry, separation))
     return {'catalog': CATALOG_NAME, 'license': CATALOG_LICENSE,
             'count': len(targets), 'total_in_radius': len(found),
             'targets': targets}
+
+
+def _target_dict(entry, separation=None):
+    (identifier, name, type_name, kind, obj_ra, obj_dec, mag, aliases,
+     _fields, _sort_key, designation) = entry
+    target = {
+        'id': identifier,
+        'name': name,
+        'type': type_name,
+        'kind': kind,
+        'ra_deg': obj_ra,
+        'dec_deg': obj_dec,
+        'ra_hours': obj_ra / 15.0,
+        'epoch': 'J2000',
+        'source': SOURCES[kind],
+        'aliases': list(aliases),
+        'designation': designation,
+    }
+    if mag is not None:
+        target['mag'] = mag
+    if separation is not None:
+        target['separation_deg'] = separation
+    return target
+
+
+def _alias_key(text):
+    return re.sub(r'[^0-9a-z]+', '', str(text).casefold())
+
+
+def resolve_target(identifier):
+    """Resolve a user/catalog identifier to one canonical static-catalog target.
+
+    Exact canonical ID / designation / alias / name matching is used (ignoring
+    case and spacing), so aliases such as ``NGC3034`` and ``Cigar Galaxy``
+    resolve to the same canonical ``M82`` entry.  Returns one target dict like
+    ``catalog.query`` entries.  Raises ``target_not_found`` when nothing
+    matches and ``ambiguous_target`` when several distinct catalog objects
+    match the same identifier (never selects one silently).
+    """
+    if not isinstance(identifier, str):
+        raise BridgeError('invalid_params', 'target_id must be a string')
+    text = identifier.strip()
+    if not text or len(text) > 64 or any(ord(ch) < 32 for ch in text):
+        raise BridgeError('invalid_params', 'target_id must be 1..64 printable characters')
+    key = _alias_key(text)
+    if not key:
+        raise BridgeError('invalid_params', 'target_id is empty after normalization')
+    _ensure_loaded()
+    best_rank = None
+    matches = []
+    for entry in _ENTRIES:
+        identifier_value = entry[0]
+        name_value = entry[1]
+        aliases = entry[7]
+        designation = entry[10]
+        fields = [(0, identifier_value), (1, designation), (2, name_value)]
+        fields.extend((3, alias) for alias in aliases)
+        rank = None
+        for candidate_rank, value in fields:
+            if value is not None and _alias_key(value) == key:
+                if rank is None or candidate_rank < rank:
+                    rank = candidate_rank
+        if rank is None:
+            continue
+        if best_rank is None or rank < best_rank:
+            best_rank = rank
+            matches = [entry]
+        elif rank == best_rank:
+            matches.append(entry)
+    unique = {}
+    for entry in matches:
+        unique.setdefault(entry[0], entry)
+    if not unique:
+        raise BridgeError('target_not_found', 'Unknown catalog target: %s' % text)
+    if len(unique) > 1:
+        raise BridgeError('ambiguous_target',
+                          'Target identifier matches multiple catalog objects: %s' %
+                          ', '.join(sorted(unique)[:6]))
+    return _target_dict(next(iter(unique.values())))

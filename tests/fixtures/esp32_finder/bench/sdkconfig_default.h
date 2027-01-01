@@ -1,0 +1,7 @@
+/* 15R4A-4 host-only sdkconfig for the product-default compile of main.c:
+ * CONFIG_TOUCHUI_FINDER_SIM_STOP is NOT set. */
+#pragma once
+#define CONFIG_TOUCHUI_FINDER_VERBOSE_LOGS 0
+#define CONFIG_TOUCHUI_FINDER_PERF_DIAG 0
+#define CONFIG_TOUCHUI_FINDER_PREVIEW_MAX_EDGE 720
+#define CONFIG_TOUCHUI_FINDER_PREVIEW_JPEG_QUALITY 72
