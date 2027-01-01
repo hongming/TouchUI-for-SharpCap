@@ -76,14 +76,18 @@ CONTRAST_POINT = (600, 60)
 
 
 def _compiler():
+    # 15R4B-7: returns an argv prefix list (path or None) so that platform
+    # flags stay separate argv items (no shell quoting).
     cc = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
-    if cc and sys.platform.startswith('linux'):
-        # 15R4B-7: Linux gcc/ld links non-PIE executables by default, and
-        # Ubuntu refuses to run a non-PIE program built that way for the UI
-        # harness (exit -11).  Build and link the executed ui_r0 harness as
-        # PIE, as macOS clang does here; MSYS/MinGW is unaffected.
-        cc = cc + ' -fPIE -pie'
-    return cc
+    if not cc:
+        return None
+    if sys.platform.startswith('linux'):
+        # Linux gcc/ld links non-PIE executables by default, and Ubuntu refuses
+        # to run a non-PIE program built that way for the UI harness (exit
+        # -11).  Build and link the executed ui_r0 harness as PIE, as macOS
+        # clang does here; MSYS/MinGW is unaffected.
+        return [cc, '-fPIE', '-pie']
+    return [cc]
 
 
 def _write_evidence(name, payload):
@@ -3135,19 +3139,19 @@ void scan_state_push(void) {
         (shim / 'freertos' / 'FreeRTOS.h').write_text('#pragma once\n#include <stdint.h>\n#include <stdbool.h>\n#include <stddef.h>\ntypedef void *SemaphoreHandle_t;\ntypedef int BaseType_t;\ntypedef uint32_t TickType_t;\n#define portMAX_DELAY 0xffffffffu\n#define pdTRUE 1\nvoid vTaskDelay(TickType_t t);\n#define pdMS_TO_TICKS(ms) ((TickType_t)(ms))\n', encoding='utf-8')
         (shim / 'freertos' / 'semphr.h').write_text('#pragma once\nTickType_t xSemaphoreTake(SemaphoreHandle_t s, TickType_t wait);\nBaseType_t xSemaphoreGive(SemaphoreHandle_t s);\n', encoding='utf-8')
         (base / 'finder_stop.o')
-        cmd_fs = [cc, '-std=c11', '-fPIC', '-c', '-I', str(MAIN), str(MAIN / 'finder_stop.c'), '-o', str(base / 'finder_stop.o')]
+        cmd_fs = list(cc) + ['-std=c11', '-fPIC', '-c', '-I', str(MAIN), str(MAIN / 'finder_stop.c'), '-o', str(base / 'finder_stop.o')]
         r = subprocess.run(cmd_fs, capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             raise AssertionError(r.stderr + r.stdout)
-        r = subprocess.run([cc, '-std=gnu17', '-O0', '-I', str(base), '-c', str(base / 'lv_stub.c'), '-o', str(base / 'lv_stub.o')], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(list(cc) + ['-std=gnu17', '-O0', '-I', str(base), '-c', str(base / 'lv_stub.c'), '-o', str(base / 'lv_stub.o')], capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             raise AssertionError('host UI stub compile failed: ' + r.stderr[-3000:])
-        r = subprocess.run([cc, '-std=gnu17', '-O0', '-I', str(base), '-I', str(shim), '-I', str(MAIN),
+        r = subprocess.run(list(cc) + ['-std=gnu17', '-O0', '-I', str(base), '-I', str(shim), '-I', str(MAIN),
                             '-c', str(base / 'scan_host.c'), '-o', str(base / 'scan_host.o')], capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             raise AssertionError('scan host compile failed: ' + r.stderr[-3000:])
         def compile_c(src, obj, extra=()):
-            cmd = [cc, '-std=gnu17', '-O0', '-fno-strict-aliasing',
+            cmd = list(cc) + ['-std=gnu17', '-O0', '-fno-strict-aliasing',
                    '-I', str(base), '-I', str(shim), '-I', str(MAIN)] + list(extra) + [
                    '-c', str(src), '-o', str(obj)]
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
@@ -3161,7 +3165,7 @@ void scan_state_push(void) {
         ]:
             compile_c(src, obj, extra)
         # real finder_stop.c PIC object for BOTH the ctypes fixtures and the harness
-        r = subprocess.run([cc, '-std=c11', '-fPIC', '-c', '-I', str(MAIN), str(MAIN / 'finder_stop.c'), '-o', str(base / 'finder_stop_pic.o')], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(list(cc) + ['-std=c11', '-fPIC', '-c', '-I', str(MAIN), str(MAIN / 'finder_stop.c'), '-o', str(base / 'finder_stop_pic.o')], capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             raise AssertionError(r.stderr + r.stdout)
         compile_c(MAIN / 'finder_stop.c', base / 'finder_stop.o', ())
@@ -3176,7 +3180,7 @@ void scan_state_push(void) {
             'void finder_sync_on_stop(void *ctx, long long now_ms)\n{\n'
             '    sync_on_stop_calls++; s_sync_on_stop_total++; (void)s_sync_on_stop_total;\n'
             '    r1_real_finder_sync_on_stop(ctx, now_ms);\n}\n', encoding='utf-8')
-        cmd = [cc, '-std=gnu17', '-O0', '-fno-strict-aliasing',
+        cmd = list(cc) + ['-std=gnu17', '-O0', '-fno-strict-aliasing',
                '-I', str(base), '-I', str(shim), '-I', str(MAIN),
                str(base / 'main_ui_host.o'), str(base / 'shared.o'),
                str(base / 'lv_stub.o'), str(base / 'ui_driver.c'),
@@ -3959,7 +3963,7 @@ def _compile_usb_harness(test, cc, base):
     shutil.copy(cjson_src, shim / 'cJSON' / 'cJSON.h')
     cjson_c = cjson_src.parent / 'cJSON.c'
     test.assertTrue(cjson_c.is_file(), 'cJSON.c not found: %s' % cjson_c)
-    cmd = [cc, '-std=gnu17', '-O0', '-w',
+    cmd = list(cc) + ['-std=gnu17', '-O0', '-w',
            '-I', str(shim), '-I', str(MAIN), '-I', str(shim / 'cJSON'),
            str(base / 'usb_harness_tu.c'), str(MAIN / 'finder_stop.c'),
            str(MAIN / 'finder_obs.c'),

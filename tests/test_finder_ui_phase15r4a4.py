@@ -54,9 +54,14 @@ _build_cache = {}
 
 
 def _compiler():
+    # 15R4B-7: argv prefix list (path or None); $CC may carry space separated
+    # arguments (kept as separate items, no shell quoting).
     for cand in (os.environ.get('CC'), 'cc', 'clang', 'gcc'):
-        if cand and shutil.which(cand):
-            return cand
+        if not cand:
+            continue
+        parts = cand.split()
+        if shutil.which(parts[0]):
+            return parts
     return None
 
 
@@ -71,13 +76,6 @@ def _harness(variant):
     _hooks = ROOT / 'firmware' / 'host_tests' / 'fixtures' / 'raw_frame' / 'host_rt_hooks.inc'
     if _hooks.is_file():
         shutil.copyfile(_hooks, Path(out) / 'host_rt_hooks.inc')
-    _env = dict(os.environ)
-    if sys.platform.startswith('linux'):
-        # 15R4B-7: the linked ui_r0 binary is executed; Linux gcc/ld defaults to
-        # PIE (Ubuntu), macOS clang here links PIE too.  MSYS/MinGW has no PIE.
-        _env['CC'] = ((_env.get('CC') + ' ').lstrip() if _env.get('CC') else 'cc ') + '-fPIE -pie'
-    _env.setdefault('CC', 'cc')
-    os.environ['CC'] = _env['CC']
     try:
         path = B.build(out, variant)
     except subprocess.CalledProcessError as exc:  # pragma: no cover

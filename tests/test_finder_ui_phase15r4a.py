@@ -188,9 +188,14 @@ size_t finder_obs_summary_json(char *out, size_t out_len, int64_t now_ms) {
 
 
 def _compiler():
+    # 15R4B-7: argv prefix list (path or None); a plain $CC path is also
+    # accepted (comma/space separated arguments are kept as separate items).
     for cand in (os.environ.get('CC'), 'cc', 'clang', 'gcc'):
-        if cand and shutil.which(cand):
-            return cand
+        if not cand:
+            continue
+        parts = cand.split()
+        if shutil.which(parts[0]):
+            return parts
     return None
 
 
@@ -251,7 +256,7 @@ def _build_harness(variant):
     # the same file name in the cache).
     exe = base / ('usb_rt_' + variant)
     extra = ['-DHOST_REAL_RESP_WAIT'] if variant == 'simwait' else []
-    cmd = [cc, '-std=gnu17', '-O0', '-g', '-DHOST_RT_HOOKS'] + extra + ['-w', '-I', str(base),
+    cmd = list(cc) + ['-std=gnu17', '-O0', '-g', '-DHOST_RT_HOOKS'] + extra + ['-w', '-I', str(base),
            '-I', str(MAIN), '-I', str(base / 'cJSON'), '-I', str(RAWFIX),
            str(RAWFIX / 'usb_rt_tu.c'), str(MAIN / 'finder_stop.c'), str(obs_src),
            str(MAIN / 'finder_health.c'), str(MAIN / 'finder_link_tx.c'),
@@ -3015,7 +3020,7 @@ def _coords_lib():
     tmp = tempfile.mkdtemp(prefix='phase15r4a-coords-')
     suffix = '.dylib' if sys.platform == 'darwin' else '.so'
     path = os.path.join(tmp, 'libfc' + suffix)
-    cmd = [cc, '-std=c11', '-fPIC']
+    cmd = list(cc) + ['-std=c11', '-fPIC']
     cmd += ['-dynamiclib'] if sys.platform == 'darwin' else ['-shared']
     cmd += ['-I', str(MAIN), str(MAIN / 'finder_coords.c'),
             str(MAIN / 'finder_calibration.c'), str(MAIN / 'finder_orientation.c'),
@@ -4789,7 +4794,7 @@ int main(void)
             with open(path, 'w', encoding='utf-8') as fh:
                 fh.write(prelude + blk + chr(10) + wrapper + chr(10) + main_src)
             exe = os.path.join(tmp, 'seq_' + name)
-            r = subprocess.run([cc, '-std=c11', '-O0', '-Wall', '-Wextra', '-Werror'] + extra +
+            r = subprocess.run(list(cc) + ['-std=c11', '-O0', '-Wall', '-Wextra', '-Werror'] + extra +
                                [path, '-o', exe], capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, '%s compile failed: %s' % (name, r.stderr[-1500:]))
             run = subprocess.run([exe], capture_output=True, text=True, timeout=30)
@@ -4805,7 +4810,7 @@ int main(void)
         path = os.path.join(tmp, 'broken.c')
         with open(path, 'w', encoding='utf-8') as fh:
             fh.write(prelude + broken + chr(10) + main_src)
-        r = subprocess.run([cc, '-std=c11', '-O0', '-w', path, '-o', os.path.join(tmp, 'seq_broken')],
+        r = subprocess.run(list(cc) + ['-std=c11', '-O0', '-w', path, '-o', os.path.join(tmp, 'seq_broken')],
                            capture_output=True, text=True, timeout=60)
         self.assertNotEqual(r.returncode, 0, 'the unguarded SIM symbols must fail the default build')
         self.assertIn('s_cap_diag_seq', r.stderr)

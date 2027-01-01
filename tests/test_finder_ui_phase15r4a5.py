@@ -266,7 +266,7 @@ def _gen_build(variant):
     (base / 'gen.c').write_text(GEN_C, encoding='utf-8')
     exe = base / 'gen'
     r = subprocess.run(
-        [cc, '-std=c11', '-O0', '-Wall', '-Wextra', '-Werror', '-I', str(base),
+        list(cc) + ['-std=c11', '-O0', '-Wall', '-Wextra', '-Werror', '-I', str(base),
          '-I', str(MAIN), str(base / 'gen.c'), str(MAIN / 'finder_obs.c'), '-o', str(exe)],
         capture_output=True, text=True, timeout=240)
     if r.returncode != 0:

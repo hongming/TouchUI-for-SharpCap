@@ -26,7 +26,7 @@ def _compiler():
     for name in ('cc', 'clang', 'gcc'):
         found = shutil.which(name)
         if found:
-            return found
+            return [found]
     return None
 
 
@@ -38,8 +38,8 @@ class Phase15FAcceptanceTests(unittest.TestCase):
             self.skipTest('no host C compiler (cc/clang/gcc) available; required for Phase 15F host C tests')
         with tempfile.TemporaryDirectory(prefix='phase15f-host-c-') as td:
             stop_exe = os.path.join(td, 'test_finder_stop')
-            stop_cmd = [
-                cc, '-std=c11', '-Wall', '-Wextra', '-Werror',
+            stop_cmd = list(cc) + [
+                '-std=c11', '-Wall', '-Wextra', '-Werror',
                 '-I', str(MAIN), str(MAIN / 'finder_stop.c'),
                 str(FW / 'host_tests' / 'test_finder_stop.c'),
                 '-o', stop_exe,
@@ -54,8 +54,8 @@ class Phase15FAcceptanceTests(unittest.TestCase):
             self.assertIn('finder_stop: all checks passed', ran.stdout)
 
             sync_exe = os.path.join(td, 'test_finder_sync_ui')
-            sync_cmd = [
-                cc, '-std=c99', '-Wall', '-Wextra', '-Werror',
+            sync_cmd = list(cc) + [
+                '-std=c99', '-Wall', '-Wextra', '-Werror',
                 '-I', str(MAIN), str(MAIN / 'finder_sync_ui.c'),
                 str(FW / 'host_tests' / 'test_finder_sync_ui.c'),
                 '-o', sync_exe, '-lm',
