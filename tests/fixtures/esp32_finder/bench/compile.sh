@@ -40,6 +40,11 @@ esac
 BUILD_ID="$(date +%s)-$$-${RANDOM:-0}"
 BENCH_LIB="$OUT/bench-$BUILD_ID.$LIBEXT"
 CC="${CC:-cc}"
+# 15R4B-7: $CC may carry several words (bench.py find_compiler() returns the
+# $CC env value split into argv items); expand it unquoted, never as one word.
+# shellcheck disable=SC2086
+set -- $CC
+CC="$*"
 INC="-I $OUT -I $HERE -I $HERE/cJSON -I $ROOT/firmware/main"
 if [ "$VARIANT" = "default" ]; then
   # product default: CONFIG_TOUCHUI_FINDER_SIM_STOP unset
@@ -107,7 +112,7 @@ if [ "$LIBEXT" = "dylib" ]; then
 elif [ "$LIBEXT" = "so" ]; then
   # 15R4B-7: Linux loads bench.so directly (a private copy per boot, bench.py
   # sets P15_BENCH_LIB); every object is PIC (-fPIC above) for ld.bfd
-  # -shared.  No p15_ns.c shim (dlmopen would load a second libc).
+  # -shared.  No p15_ns.c shim.
   $CC -shared -Wl,-soname,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -ldl
   rm -f "$OUT/bench.so"
   cp "$BENCH_LIB" "$OUT/bench.so"
@@ -181,7 +186,7 @@ for n in sorted(set(re.findall(r'\b(g_p15_[A-Za-z0-9_]+)\b', extra))):
     src += 'int *%s_ptr(void) { return (int *)sym("%s"); }\n' % (n, n)
 open(sys.argv[2], 'w').write(src)
 PY
-"$CC" -O0 -g -w -I "$HERE" -c "$OUT/p15_ns_gen.c" -o "$OUT/p15_ns.o"
+$CC -O0 -g -w -I "$HERE" -c "$OUT/p15_ns_gen.c" -o "$OUT/p15_ns.o"
 if [ "$LIBEXT" = "dylib" ]; then
   $CC -dynamiclib -undefined dynamic_lookup -o "$OUT/bench.dylib" "$OUT/p15_ns.o"
 elif [ "$LIBEXT" = "so" ]; then

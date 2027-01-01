@@ -1568,8 +1568,12 @@ class LauncherUiTests(unittest.TestCase):
         """Diagnostic lists for a Settings page taller than its budget."""
         import tkinter as tk
         from scripts.launcher_widgets import TouchButton
-        out = {'root': (ui.root.winfo_width(), ui.root.winfo_height(),
-                        ui.theme.scale)}
+        try:
+            screen = (ui.root.winfo_screenwidth(), ui.root.winfo_screenheight())
+            root_wh = (ui.root.winfo_width(), ui.root.winfo_height())
+        except Exception:
+            screen, root_wh = (), ()
+        out = {'root': root_wh + (ui.theme.scale,) + screen}
         for child in body.winfo_children():
             info = [child.winfo_class(), child.winfo_reqheight(),
                     child.winfo_reqwidth()]
@@ -1588,6 +1592,7 @@ class LauncherUiTests(unittest.TestCase):
             try:
                 info.append(child.winfo_manager())
                 info.append(str(child.pack_info().get('pady')))
+                info.append(str(child.pack_info().get('fill')))
             except Exception:
                 pass
             out.setdefault('children', []).append(info)
@@ -1619,6 +1624,7 @@ class LauncherUiTests(unittest.TestCase):
             ui.scroll._on_canvas(ConfigureEvent())
             self.root.update_idletasks()
             got_h = ui.scroll.inner.winfo_reqheight()
+            body = ui.scroll.inner.winfo_children()[0]
             extra = None
             if got_h > expected_h:
                 extra = self._settings_height_detail(ui, body)

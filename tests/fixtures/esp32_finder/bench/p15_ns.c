@@ -11,15 +11,12 @@ static void *sym(const char *n) { return g_h ? dlsym(g_h, n) : NULL; }
 __attribute__((constructor)) static void p15_ns_init(void)
 {
     const char *p = LIBPATH;
-#ifdef __linux__
-    /* Linux: each boot load of this shim (a private copy per boot, see
-     * bench.py) maps the unique bench library under a fresh anonymous
-     * link-map namespace, so two boots in one process never share the
-     * firmware's static state (the dyld behaviour on macOS). */
-    g_h = dlmopen(LM_ID_NEWLM, p, RTLD_NOW | RTLD_LOCAL);
-#else
+    /* 15R4B-7: macOS only -- every boot loads a private copy of this shim
+     * (bench.py) that dlopen()s the boot's own copy of the build library
+     * through dyld (no P15_BENCH_LIB handshake).  Linux loads bench.so
+     * directly and Windows loads the PE DLL directly, so neither builds
+     * this file. */
     g_h = dlopen(p, RTLD_NOW | RTLD_LOCAL);
-#endif
     if (!g_h) { fprintf(stderr, "p15_ns: dlopen %s: %s\n", p, dlerror()); abort(); }
 }
 __attribute__((destructor)) static void p15_ns_fini(void) { if (g_h) dlclose(g_h); }

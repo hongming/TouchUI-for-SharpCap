@@ -150,9 +150,18 @@ void esp_fill_random(void *b, size_t n) { memset(b, 0, n); }
 uint32_t esp_random(void) { return 0x12345678u; }
 void *heap_caps_calloc(size_t n, size_t s, uint32_t c) { (void)c; return calloc(n, s); }
 void *heap_caps_malloc(size_t s, uint32_t c) { (void)c; return malloc(s); }
+#if defined(_WIN32)
+/* 15R4B-7: MinGW-w64 (UCRT) declares posix_memalign only with _POSIX_C_SOURCE;
+ * _aligned_malloc/_aligned_free is its aligned allocation. */
+#include <malloc.h>
+void *heap_caps_aligned_alloc(size_t a, size_t s, uint32_t c) { (void)c; size_t al = a < sizeof(void *) ? sizeof(void *) : a; if ((al & (al - 1)) != 0) al = 16; return _aligned_malloc(s ? s : 1, al); }
+#define p15_aligned_free(p) _aligned_free(p)
+#else
 void *heap_caps_aligned_alloc(size_t a, size_t s, uint32_t c) { (void)c; void *p = NULL; if (posix_memalign(&p, a < sizeof(void *) ? sizeof(void *) : a, s ? s : 1) != 0) return NULL; return p; }
+#define p15_aligned_free(p) free(p)
+#endif
 void *heap_caps_realloc(void *p, size_t s, uint32_t c) { (void)c; return realloc(p, s); }
-void heap_caps_free(void *p) { free(p); }
+void heap_caps_free(void *p) { if (p) p15_aligned_free(p); }
 size_t heap_caps_get_free_size(uint32_t c) { (void)c; return 4u << 20; }
 size_t heap_caps_get_largest_free_block(uint32_t c) { (void)c; return 2u << 20; }
 esp_err_t tinyusb_driver_install(const tinyusb_config_t *c) { (void)c; return ESP_OK; }
