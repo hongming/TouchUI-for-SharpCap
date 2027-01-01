@@ -66,6 +66,15 @@ class UsbHarness(object):
             cls._dir = tempfile.mkdtemp(prefix='phase15r2-usb-')
             atexit.register(shutil.rmtree, cls._dir, True)
         keep = cls._dir
+        # 15R4B-7: r0 builds the usb harness once per process into its own
+        # build directory (class attribute on R0BCapabilityTests) removed at
+        # interpreter exit; r2 keeps its own copy.  If the r0 build did not
+        # happen (r0 tests not collected/run first, or the file was removed)
+        # build it here instead of copying a missing path on Windows, where
+        # the first FileNotFoundError also masks the real compile error.
+        # _build_usb_harness() returns the R0BCapabilityTests._usb_exe cache
+        # when present and otherwise builds it (15R4B-7: the cache is always
+        # anchored on R0BCapabilityTests, also for r2/r3/r4 callers).
         dummy = object.__new__(r0.R0BCapabilityTests)
         dummy.addCleanup = lambda fn, *a, **k: None
         exe = dummy._build_usb_harness()

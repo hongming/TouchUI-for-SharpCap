@@ -1588,8 +1588,16 @@ class LauncherUiTests(unittest.TestCase):
             self.assertIsNotNone(ui.scroll)
             ui.scroll._on_canvas(ConfigureEvent())
             self.root.update_idletasks()
-            self.assertLessEqual(ui.scroll.inner.winfo_reqheight(), expected_h,
-                                 code)
+            got_h = ui.scroll.inner.winfo_reqheight()
+            if got_h > expected_h:
+                from scripts.launcher_widgets import TouchButton
+                body = ui.scroll.inner.winfo_children()[0]
+                row_info = [(r.kind, r.text, r.winfo_reqheight(),
+                             r._fixed_height) for r in body.winfo_children()
+                            if isinstance(r, TouchButton)]
+            self.assertLessEqual(got_h, expected_h,
+                                 (code, got_h, expected_h,
+                                  row_info if got_h > expected_h else None))
             # Row title/subtitle are positioned from measured text boxes and
             # must never overlap, even when a subtitle wraps at high DPI.
             from scripts.launcher_widgets import TouchButton
@@ -1685,8 +1693,13 @@ class LauncherUiTests(unittest.TestCase):
                                      (code, note.cget('text'), inner))
                 self.assertIn(str(note.cget('text'))[-1], u'。.…',
                               (code, note.cget('text')))
-            self.assertLessEqual(ui.scroll.inner.winfo_reqheight(),
-                                 expected_h, code)
+            got_h2 = ui.scroll.inner.winfo_reqheight()
+            self.assertLessEqual(got_h2, expected_h,
+                                 (code, got_h2, expected_h,
+                                  [(r.kind, r.text, r.winfo_reqheight(),
+                                    r._fixed_height)
+                                   for r in body.winfo_children()
+                                   if r.winfo_class() == 'Canvas']))
 
     def test_dense_guidance_pages_scroll_in_compact_window(self):
         app, _ = self.new_app(make_snapshot(sharpcap=True, bridge=False))

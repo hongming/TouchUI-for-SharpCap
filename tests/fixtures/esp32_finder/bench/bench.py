@@ -105,7 +105,7 @@ class OpticsRequest(ctypes.Structure):
 def _lib_ext():
     """Library suffix of the host build: Mach-O .dylib on macOS, ELF .so on
     Linux (compile.sh links the same path), PE .dll on Windows/MSYS (15R4B-7:
-    DLL shim forwarding the bench symbols to the test binary)."""
+    the bench harness linked as a DLL exporting bench_api.h symbols)."""
     if sys.platform == 'darwin':
         return 'dylib'
     if sys.platform == 'win32':
@@ -123,14 +123,18 @@ def build(out_dir, variant='sim'):
 
 class Bench(object):
     def __init__(self, path):
-        # 15R4B-7: Windows/MSYS builds return a PE DLL shim exporting the bench
-        # symbols (compile.sh); load it directly with ctypes.WinDLL, no dyld
-        # namespace copy / P15_BENCH_LIB handshake (Windows has no dlopen).
+        # 15R4B-7: Windows/MSYS builds a PE DLL exporting the bench symbols
+        # (compile.sh).  Windows loads a DLL per full path, so every boot gets
+        # its own private copy (own directory) and fresh firmware static state;
+        # there is no dlopen / P15_BENCH_LIB handshake.
         if sys.platform == 'win32' and _lib_ext() == 'dll':
-            import ctypes as _ct
+            import tempfile, shutil
+            d = tempfile.mkdtemp(prefix='p15boot-')
+            p = os.path.join(d, 'bench.dll')
+            shutil.copyfile(path, p)
             self._build_copy = None
-            self._copy_dir = None
-            self.lib = _ct.WinDLL(os.path.abspath(path))
+            self._copy_dir = d
+            self.lib = ctypes.WinDLL(p)
             self._init_lib(self.lib)
             return
         # 15R4A-4: dyld keys loaded images by (vol, inode, mtime): loading the

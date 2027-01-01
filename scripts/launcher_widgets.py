@@ -534,23 +534,32 @@ class TouchButton(tk.Canvas):
             if total > h - s(2):
                 gap = max(1, s(1))
                 total = title_h + gap + sub_h
-            # Some font stacks reserve more height than the measured ink of
-            # the two text lines; the subtitle must stay inside the row and
-            # never overlap the title, so tighten the gap toward zero first
-            # and then raise the requested row height to fit.
+            # Some font stacks (Windows Microsoft YaHei UI) reserve more
+            # height than the measured ink of the two text lines.  The row
+            # keeps its fixed touch-height box: tighten the gap toward zero
+            # first, and when the pair is still taller than the box set the
+            # subtitle with the smaller 'tiny' font, never squeeze the lines
+            # into each other and never grow the row (7 Settings rows + About
+            # must fit the 360x720 window on Windows too).
             if total + 2 * s(1) > h:
                 if total <= h:
                     gap = max(0, gap - (total - h + s(2)) // 2)
                     total = title_h + gap + sub_h
-                else:
-                    need = int(total + 2 * s(1) + 0.999)
-                    if need > self._fixed_height:
-                        self._fixed_height = need
-                        try:
-                            tk.Canvas.configure(self, height=need)
-                        except Exception:
-                            pass
+            if total > h and sub_font is not self.theme.fonts['tiny']:
+                sub_font = self.theme.fonts['tiny']
+                self.itemconfigure(sub_id, font=sub_font)
+                sub_box = self.bbox(sub_id)
+                sub_h = max(1, (sub_box[3] - sub_box[1]) if sub_box else 1)
+                total = title_h + gap + sub_h
+            if total > h:
+                # Last resort: a row box smaller than the font pair (a
+                # window resized below the design height) keeps the title
+                # visible at the top of the box and never overlaps.
+                gap = max(0, h - title_h - sub_h)
+                total = title_h + gap + sub_h
             top = max(float(s(1)), (h - total) / 2.0)
+            if top + total > h - s(1) and top > s(1):
+                top = max(s(1), h - total)
             self.move(title_id, 0, top)
             self.move(sub_id, 0, top + title_h + gap)
         else:

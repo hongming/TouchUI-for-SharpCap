@@ -1163,7 +1163,11 @@ int g_view_h = 540;
 static lv_obj_t *g_layer_top_children[8];
 static int g_layer_top_count = 0;
 void lv_states_reset(void) {
-    for (int i = 0; i < g_layer_top_count; i++) lv_obj_delete(g_layer_top_children[i]);
+    /* 15R4B-7: the recorded layer-top objects live in the LVGL stub pool,
+     * which host_reset_impl() frees and renews (ui_lv_reset(400)) BEFORE this
+     * runs.  Touching them after the free is a heap use-after-free: it passes
+     * by luck on macOS/arm64 and Windows but crashes with SIGSEGV under
+     * glibc on Linux.  The list is only forget-holding; drop it. */
     g_layer_top_count = 0;
 }
 void host_layer_top_keep(lv_obj_t *o) {
@@ -4263,7 +4267,12 @@ class R0BCapabilityTests(unittest.TestCase):
         return out_lines
 
     def _build_usb_harness(self):
-        cached = getattr(type(self), '_usb_exe', None)
+        # 15R4B-7: the exe cache lives on R0BCapabilityTests itself (r2/r3/r4
+        # call this method on a throw-away instance of that class; looking the
+        # cache up on type(self) missed R0BCapabilityTests._usb_exe whenever
+        # the caller was a subclass or a different class object).
+        cache_owner = R0BCapabilityTests
+        cached = getattr(cache_owner, '_usb_exe', None)
         if cached is not None and Path(cached).is_file():
             return Path(cached)
         cc = _compiler()
@@ -4279,15 +4288,15 @@ class R0BCapabilityTests(unittest.TestCase):
         # atexit weakref finalizer ("Implicitly cleaning up" ResourceWarning)
         # when another harness (r2 UsbHarness) copied the exe out of it.
         with _USB_BUILD_LOCK:
-            cached = getattr(type(self), '_usb_exe', None)
+            cached = getattr(cache_owner, '_usb_exe', None)
             if cached is not None and Path(cached).is_file():
                 return Path(cached)
             base = Path(_usb_build_dir())
             (base / 'usb_harness_tu.c').write_text(USB_HARNESS_TU_C, encoding='utf-8')
             _compile_usb_harness(self, cc, base)
-            type(self)._usb_exe = base / 'usb_r0'
-            type(self)._usb_tmp = base
-        return type(self)._usb_exe
+            cache_owner._usb_exe = base / 'usb_r0'
+            cache_owner._usb_tmp = base
+        return cache_owner._usb_exe
 
 
     def _run_firmware_harness(self, hello):

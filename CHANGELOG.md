@@ -529,6 +529,18 @@
 - **工具**：`tools/phase15r_capture.py` 新增 `replay` 子命令（开发专用、不入包）：只读本地普通文件或 stdin，拒绝 FIFO/设备/目录，不含 serial/socket/http 代码，不触发 STOP/Sync；`--mode real` 对所有命令（含 replay）在参数解析前硬拒绝退出码 2 且无文件副作用。输出逐轮判定、最后可信检查点（阶段/事件/序号/结果/原因）、停止推进的阶段与损失计数；分类区分 `CONFIRMED_STOPPED`、`NORMAL_REJECTION`、`UNCONFIRMED`、`UNVERIFIED_EVIDENCE_MISSING`/`NOT_VERIFIED`、`SUPPRESSED_MERGED`；环形缺口按序号夹逼归属，缺口后的记录不参与判定；板/主机记录只在显式唯一相关性证据下合并；虚构敏感标记不出现在任何输出中。
 - **验证（L1）**：18 个真实 C 导出样本 + 5 个真实中继链 L1_SIM 样本 + 15 个合成负例共 38 项回放全部通过（同输入两次结果全等、敏感标记泄漏 0）；旧命令 preflight/start/ready/counts/export/stop/cleanup 在模拟会话上回归 rc=0；`tests/test_finder_ui_phase15r4a5.py` 20 项通过。
 
+## 2027-01-01 — Preview 1 发布前 CI 根因修复（launcher 设置页 + 主机 C 测试夹具）
+
+仅 `esp32-finder` 分支；未变更 `main`、未烧录/打开串口、未操作真实设备或 SharpCap。
+
+- **Launcher 设置页回退（本轮先修）**：Settings 的 About 说明改用 Tk 自身 `winfo_reqwidth` 逐字收紧（`scripts/launcher_ui.py` `_fit_settings_note`），在 Linux X11 Tk / Windows 字体度量下保持单行且不超过 About 卡片内宽（缩短时以 `…` 结尾），设置页总高度回到 360×720 预算内；`tests/test_windows_launcher.py` 新增断言。
+- **Launcher 设置行**：Windows 中文字体栈行高过大时，`scripts/launcher_widgets.py` 的双行按钮不再撑高行（先收窄间距，仍超出时副标题改用 `tiny` 字号），设置页 7 行 + About 重新落在 360×720 预算内；`tests/test_windows_launcher.py` 失败信息列出各子项请求高度便于定位。
+- **Linux 主机 C 夹具**：LVGL 离线 bench 共享库（`tests/fixtures/esp32_finder/bench/compile.sh`）改为 `-fPIC` 编译全部对象（gcc-13 `-shared` 拒绝 `R_X86_64_PC32` 重定位），Linux 同时生成 `bench.so`（此前只在 macOS 分支生成，r4a4 找不到库）；r0 主机 UI 夹具 `lv_states_reset()` 不再访问已被 `ui_lv_reset()` 释放的池对象（glibc 下 SIGSEGV，r0/r1 两个夹具在 Ubuntu 全部失败；ASan 在本机复现并确认修复）。
+- **Windows 主机 C 夹具**：`time.monotonic()`/`monotonic_ns()` 在 Windows 为 15.625 ms 节拍时钟，1 ms STOP 链路多次落在同一 tick；`tests/test_finder_ui_phase15a/c/f/r4a3` 与 `tools/phase15_acceptance.py` 的 Windows 时钟分支改用高分辨率 `time.perf_counter_ns()`（POSIX 保持 `time.monotonic_ns`；r4a3 注入包装器在所有平台都是唯一入口，单次真实读数、无重入），`bridge/usb_link.py` relay 计时在 Windows 同源。夹具输出统一按 UTF-8 解码（`Stopping…` 不再被 ANSI 代码页破坏），r0 夹具 stdin 空行/空白行视为输入结束，编译器查找在 Windows 回退到 MSYS2 UCRT64 MinGW-w64 目录（`tests/fixtures/esp32_finder/bench/bench.py` 共享助手），被调用的编译/夹具子进程获得同一 PATH；无任何 C 编译器的主机以显式理由跳过 host-C 测试。bench 夹具在 MSYS/MinGW 下直接链接为导出 `bench_api.h` 符号的 PE DLL（`gen_win32_shim.py` 生成 `.def`，每次 boot 复制独立副本由 `ctypes.WinDLL` 加载），不再依赖不存在的 dlopen；r0 的 `usb_r0` 缓存固定挂在 `R0BCapabilityTests` 上（r2/r3/r4 以临时实例调用时此前 `type(self)` 找不到缓存，Windows 上 `shutil.copy` 报 FileNotFoundError）。
+- **Windows 主机 C 夹具**：`time.monotonic()`/`monotonic_ns()` 在 Windows 为 15.625 ms 节拍时钟，1 ms STOP 链路多次落在同一 tick；`tests/test_finder_ui_phase15a/c/f/r4a3` 与 `tools/phase15_acceptance.py` 的 Windows 时钟分支改用高分辨率 `time.perf_counter_ns()`（POSIX 保持 `time.monotonic_ns`；r4a3 注入包装器在所有平台都是唯一入口，单次真实读数、无重入），`bridge/usb_link.py` relay 计时在 Windows 同源。夹具输出统一按 UTF-8 解码（`Stopping…` 不再被 ANSI 代码页破坏），r0 夹具 stdin 空行/空白行视为输入结束，编译器查找在 Windows 回退到 MSYS2 UCRT64 MinGW-w64 目录（`tests/fixtures/esp32_finder/bench/bench.py` 共享助手），被调用的编译/夹具子进程获得同一 PATH；无任何 C 编译器的主机以显式理由跳过 host-C 测试。
+- **静态约定**：`tests/test_finder_ui_phase15r4b2.py` 固定 `-fPIC`/平台标志全程一致、UTF-8 解码、高分辨率时钟与 Windows 编译器回退。
+- **文档**：`docs/DEVELOPMENT.md` 更新 ESP32 Finder 主机模拟在 Windows 上的说明（MinGW-w64 gcc、PE DLL 替身、高分辨率时钟）。
+
 ## 2027-01-01 — ESP32 Finder Experimental Preview 1（v0.2.0-finder.alpha.1，实验分支 `esp32-finder`）
 
 本条目只覆盖本轮发布整理：仅在 `esp32-finder` 分支进行，未变更 `main`；未烧录实板、未打开串口、未启动 SharpCap/Gateway 或操作真实设备。

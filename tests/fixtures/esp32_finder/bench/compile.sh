@@ -20,13 +20,17 @@ OUT="${1:-/tmp/p15r4a4_build}"
 VARIANT="${2:-sim}"
 mkdir -p "$OUT/$VARIANT"
 OUT="$OUT/$VARIANT"
-# Library suffix by host OS: macOS uses Mach-O .dylib (dyld namespaces),
-# Linux uses an ELF shared object (.so) loaded with a private namespace
-# through the same p15_ns.c shim; Windows/MSYS/MinGW is not supported here.
+# Library suffix by host OS: macOS uses Mach-O .dylib (dyld namespaces) and
+# Linux an ELF shared object (.so); both are loaded through the p15_ns.c
+# shim, one private copy per boot (bench.py).  Windows/MSYS/MinGW has no
+# dlopen/LM_ID_NEWLM: the bench library is a PE DLL exporting the bench
+# symbols (bench.dll) and bench.py loads one private per-boot copy of it
+# with ctypes.WinDLL, so every boot still starts from fresh firmware state.
 case "$(uname -s)" in
   Darwin) LIBEXT="dylib" ;;
   Linux) LIBEXT="so" ;;
-  *) echo "compile.sh: unsupported host $(uname -s) (Darwin or Linux only)" >&2; exit 2 ;;
+  MINGW*|MSYS*|CYGWIN*|Windows_NT) LIBEXT="dll" ;;
+  *) echo "compile.sh: unsupported host $(uname -s) (Darwin, Linux or MSYS/MinGW only)" >&2; exit 2 ;;
 esac
 # 15R4A-4: dlopen caches by path, so several boots inside one Python process
 # (several tests) would otherwise share the first boot's static firmware state.
@@ -56,6 +60,8 @@ CFLAGS="-std=gnu17 -O0 -g -w $INC"
 # shared object (R_X86_64_PC32 against lv_font_montserrat_20 etc.).
 case "$LIBEXT" in
   so|dylib) CFLAGS="$CFLAGS -fPIC" ;;
+  # MinGW-w64 gcc may default to PIE executables; a PE DLL wants PIC objects.
+  dll) CFLAGS="$CFLAGS -fPIC" ;;
 esac
 OBJS=""
 compile() { # name src extra...
@@ -89,27 +95,31 @@ for m in finder_tap finder_coords finder_overlay finder_freshness finder_calibra
   compile "$m" "$ROOT/firmware/main/$m.c"
 done
 if [ "$LIBEXT" = "dylib" ]; then
+  # 15R4A-4: macOS keeps the unique per-build library and loads it through
+  # the p15_ns.c shim (one shim + build-library copy per boot, bench.py).
   $CC -dynamiclib -Wl,-install_name,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -undefined dynamic_lookup
 elif [ "$LIBEXT" = "so" ]; then
-  # 15R4B-7: on Ubuntu gcc -shared compiles every harness object as PIC and
-  # ld.bfd links them into the shared object; do not pass -no-pie here (it
-  # links a program start-up object that expects main(), which a dlopen()ed
-  # library does not define).
+  # 15R4B-7: Linux loads bench.so directly (a private copy per boot, bench.py
+  # sets P15_BENCH_LIB); every object is PIC (-fPIC above) for ld.bfd
+  # -shared.  No p15_ns.c shim (dlmopen would load a second libc).
   $CC -shared -Wl,-soname,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -ldl
+  rm -f "$OUT/bench.so"
+  cp "$BENCH_LIB" "$OUT/bench.so"
 else
-  # 15R4B-7: Windows/MSYS has no dlopen/.dylib; the test binary (same objects,
-  # linked as a console exe whose import library is also the export table) is
-  # loaded through a PE DLL shim with one forwarding export per bench symbol
-  # (gen_win32_shim.py), compiled with the same $CC.  The product source is
-  # unchanged; only the shared-library plumbing differs from Linux/macOS.
-  $CC -o "$OUT/bench.exe" $OBJS -lm -lpthread -lws2_32
-  nm -g --defined-only "$OUT/bench.exe" > "$OUT/bench.nm" 2>/dev/null || objdump -p "$OUT/bench.exe" > "$OUT/bench.nm"
-  echo "WINAPI" > "$OUT/bench.headers"
-  python3 "$HERE/gen_win32_shim.py" "$OUT/bench.nm" "$OUT/p15_shim.c"
-  $CC -shared -o "$BENCH_LIB" "$OUT/p15_shim.c"
+  # 15R4B-7: Windows/MSYS/MinGW.  No dlopen/LM_ID_NEWLM: the bench library
+  # is a PE DLL exporting the harness symbols (bench_api.h + globals) and
+  # bench.py loads a private copy per boot with ctypes.WinDLL.
+  cat > "$OUT/bench_exports.def" <<'DEF'
+LIBRARY bench.dll
+EXPORTS
+DEF
+  python3 "$HERE/gen_win32_shim.py" "$HERE/bench_api.h" "$OUT/bench_exports.def"
+  $CC -shared -Wl,"$OUT/bench_exports.def" -o "$BENCH_LIB" $OBJS -lm -lpthread -lws2_32
+  rm -f "$OUT/bench.dll"
+  cp "$BENCH_LIB" "$OUT/bench.dll"
 fi
 # 15R4B-7: the macOS path-namespaced dlopen shim (p15_ns.c) is Darwin-only;
-# Linux loads the unique bench-*.so directly and Windows the PE DLL shim.
+# Linux loads the unique bench-*.so directly and Windows the PE DLL.
 if [ "$LIBEXT" = "dylib" ]; then
 python3 - "$HERE/p15_ns.c" "$OUT/p15_ns_gen.c" "$BENCH_LIB" "$HERE" <<'PY'
 import sys
