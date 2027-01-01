@@ -1609,6 +1609,59 @@ class LauncherUiTests(unittest.TestCase):
                 self.assertLessEqual(sub_box[3], row.winfo_height() + 1,
                                      (code, row.text, sub_box))
 
+    def test_settings_rows_stay_inside_their_row_and_about_note_is_single_line(self):
+        # 15R4B-7: a font stack that reserves more height than the measured
+        # ink must not push a row subtitle outside its row box, and every
+        # Settings label stays single-line so the page height cannot grow
+        # through wrapped About text.
+        from scripts import launcher_theme
+        from scripts.launcher_widgets import TouchButton
+        from scripts.launcher_ui import PAGE_PAD_X
+        app, _ = self.make_ready_lan_app(lan=False)
+        expected_h = app.ui.theme.px(
+            launcher_theme.WINDOW_HEIGHT - launcher_theme.HEADER_HEIGHT - 1)
+
+        class ConfigureEvent(object):
+            width = 348
+
+        for code in ('zh-CN', 'zh-TW', 'en'):
+            app.set_language(code, persist=False, refresh=True)
+            app.open_settings()
+            self.root.update_idletasks()
+            ui = app.ui
+            ui.scroll._on_canvas(ConfigureEvent())
+            self.root.update_idletasks()
+            body = ui.scroll.inner.winfo_children()[0]
+            rows = [child for child in body.winfo_children()
+                    if isinstance(child, TouchButton) and child.kind == 'row']
+            self.assertTrue(rows)
+            for row in rows:
+                texts = [item for item in row.find_all()
+                         if row.type(item) == 'text']
+                self.assertGreaterEqual(len(texts), 2)
+                sub_box = row.bbox(texts[1])
+                self.assertIsNotNone(sub_box, (code, row.text))
+                self.assertLessEqual(sub_box[3], row.winfo_height() + 1,
+                                     (code, row.text, sub_box))
+                self.assertGreaterEqual(sub_box[1], 0, (code, row.text, sub_box))
+            labels = []
+            stack = [body]
+            while stack:
+                node = stack.pop()
+                for child in node.winfo_children():
+                    if child.winfo_class() == 'Label':
+                        labels.append(child)
+                    stack.append(child)
+            self.assertTrue(labels)
+            # The page is inside a canvas window of 348 px: no label may ask
+            # for more than that (a wrapped label asks for its full text).
+            limit = 348 - 2 * ui.theme.px(PAGE_PAD_X)
+            for label in labels:
+                self.assertLessEqual(label.winfo_reqwidth(), limit,
+                                     (code, label.cget('text')))
+            self.assertLessEqual(ui.scroll.inner.winfo_reqheight(),
+                                 expected_h, code)
+
     def test_dense_guidance_pages_scroll_in_compact_window(self):
         app, _ = self.new_app(make_snapshot(sharpcap=True, bridge=False))
         self.assertEqual(app.page, 'missing_bridge')

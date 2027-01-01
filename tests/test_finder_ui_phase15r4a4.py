@@ -55,8 +55,15 @@ _build_cache = {}
 
 def _compiler():
     # 15R4B-7: argv prefix list (path or None); $CC may carry space separated
-    # arguments (kept as separate items, no shell quoting).
-    for cand in (os.environ.get('CC'), 'cc', 'clang', 'gcc'):
+    # arguments (kept as separate items, no shell quoting).  On Windows the
+    # bench library is built with the MSYS2 UCRT64 gcc (x86_64-w64-mingw32-*)
+    # found on PATH (for example C:\msys64\ucrt64\bin).
+    cands = [os.environ.get('CC')]
+    if sys.platform == 'win32':
+        cands += ['x86_64-w64-mingw32-gcc', 'gcc', 'cc']
+    else:
+        cands += ['cc', 'clang', 'gcc']
+    for cand in cands:
         if not cand:
             continue
         parts = cand.split()

@@ -851,9 +851,16 @@ class R4A5CliSafetyTests(unittest.TestCase):
     def test_replay_refuses_non_regular_inputs(self):
         tmp = tempfile.mkdtemp(prefix='phase15r4a5-fifo-')
         self.addCleanup(shutil.rmtree, tmp, True)
-        fifo = Path(tmp) / 'fifo'
-        os.mkfifo(str(fifo))
-        for path in (str(fifo), '/dev/null', tmp, str(Path(tmp) / 'none.jsonl')):
+        paths = [tmp, str(Path(tmp) / 'none.jsonl')]
+        # 15R4B-7: named pipes and /dev/null are POSIX-only paths; on Windows
+        # the directory and the missing file still exercise the refusal.
+        if hasattr(os, 'mkfifo'):
+            fifo = Path(tmp) / 'fifo'
+            os.mkfifo(str(fifo))
+            paths.insert(0, str(fifo))
+        if os.path.exists('/dev/null'):
+            paths.insert(0, '/dev/null')
+        for path in paths:
             r = subprocess.run(TOOL + ['replay', '--input', path, '--json'],
                                capture_output=True, text=True, timeout=60, cwd=str(ROOT))
             self.assertEqual(r.returncode, 1, (path, r.stdout, r.stderr))

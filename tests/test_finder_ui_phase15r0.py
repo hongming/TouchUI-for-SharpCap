@@ -3978,7 +3978,10 @@ def _compile_usb_harness(test, cc, base):
     shutil.copy(cjson_src, shim / 'cJSON' / 'cJSON.h')
     cjson_c = cjson_src.parent / 'cJSON.c'
     test.assertTrue(cjson_c.is_file(), 'cJSON.c not found: %s' % cjson_c)
-    cmd = list(cc) + ['-std=gnu17', '-O0', '-w',
+    # 15R4B-7: the harness runs real pthreads; MinGW links pthread in
+    # libwinpthread, which gcc without -pthread does not pull in.
+    win_pthread = ['-pthread'] if sys.platform == 'win32' else []
+    cmd = list(cc) + ['-std=gnu17', '-O0', '-w'] + win_pthread + [
            '-I', str(shim), '-I', str(MAIN), '-I', str(shim / 'cJSON'),
            str(base / 'usb_harness_tu.c'), str(MAIN / 'finder_stop.c'),
            str(MAIN / 'finder_obs.c'),
@@ -4168,9 +4171,13 @@ class R0BCapabilityTests(unittest.TestCase):
     def _run_usb_session(self, steps):
         """Run the host USB harness binary interactively (real usb_link.c)."""
         exe = self._build_usb_harness()
+        # 15R4B-7: the harness prints UTF-8 (labels such as "Stopping\u2026");
+        # decode the pipes as UTF-8 on every host (Windows pipes default to
+        # the ANSI code page and turned the ellipsis into a replacement char).
         proc = subprocess.Popen([str(exe)], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, bufsize=1)
+                                text=True, encoding='utf-8', errors='replace',
+                                bufsize=1)
         out_lines = []
         stderr_tail = ''
         try:

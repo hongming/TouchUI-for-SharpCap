@@ -596,12 +596,28 @@ esp_err_t nvs_erase_key(nvs_handle_t h, const char *k) { (void)h; (void)k; retur
 esp_err_t nvs_commit(nvs_handle_t h) { (void)h; return ESP_OK; }
 void nvs_close(nvs_handle_t h) { (void)h; }
 
+/* 15R4B-7: backtrace() is a glibc extension; musl and MinGW-w64 (the MSYS2
+ * UCRT64 gcc used on Windows CI) ship no <execinfo.h>.  Without it the debug
+ * dump prints a marker line instead; nothing in the tests depends on it. */
+#if defined(__has_include)
+# if __has_include(<execinfo.h>)
+#  define HOST_HAVE_EXECINFO 1
+# endif
+#elif defined(__GLIBC__) || defined(__APPLE__)
+# define HOST_HAVE_EXECINFO 1
+#endif
+#ifdef HOST_HAVE_EXECINFO
 #include <execinfo.h>
+#endif
 static void host_bt_dump(void)
 {
+#ifdef HOST_HAVE_EXECINFO
     void *bt[24];
     int n = backtrace(bt, 24);
     backtrace_symbols_fd(bt, n, 2);
+#else
+    fprintf(stderr, "host_bt_dump: no execinfo.h on this host\n");
+#endif
 }
 /* ---------------- TinyUSB CDC endpoint (byte queues) ---------------- */
 #define RXQ_CAP (256 * 1024)

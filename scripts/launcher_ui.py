@@ -1372,6 +1372,11 @@ class LauncherUI(object):
                      gap=3)
 
         self._group_heading(body, self.app._t('关于'), top=2)
+        # 15R4B-7: the About card's labels are single-line: the product name
+        # and the build marker are kept short and never wrap, and the note
+        # is cut with an ellipsis (full text as tooltip) instead of growing
+        # the card away from the compact Settings page on Windows, where the
+        # short build marker leaves a wider label than Linux/macOS fonts.
         about = self.add_card(body, bg='card', padx=14, pady=6)
         about.pack(fill='x', pady=(0, self.s(3)))
         name = self.make_label(about, 'TouchUI for SharpCap', style='body_bold',
@@ -1380,15 +1385,52 @@ class LauncherUI(object):
         build = (getattr(self.app.backend, 'expected_build', None) or '—')
         ver = self.make_label(
             about, self.app._t('构建：{build}', build=build),
-            style='small', fg=self.color('muted'), anchor='w')
+            style='small', fg=self.color('muted'), anchor='w', wrap=False)
         ver.pack(fill='x', pady=(self.s(2), 0))
-        note = self.make_label(
-            about, self.app._t('独立、非官方的本地优先 SharpCap 触控伴随应用。'),
-            style='small', fg=self.color('muted'), anchor='w', margin=80)
+        note_text = self.app._t('独立、非官方的本地优先 SharpCap 触控伴随应用。')
+        note = tk.Label(about, text=note_text, bg=about.cget('bg'),
+                        fg=self.color('muted'),
+                        font=self.theme.fonts.get('small', self.theme.fonts['body']),
+                        anchor='w', justify='left')
+        try:
+            self._ellipsize_settings_note(note, note_text)
+        except Exception:
+            pass
         note.pack(fill='x', pady=(self.s(2), 0))
         back = self.add_button(body, self.app._t('返回启动器'),
                                self.app.go_back, kind='link', height=44)
         back.pack(pady=(self.s(2), self.s(0)))
+
+    def _ellipsize_settings_note(self, label, full_text):
+        try:
+            label.bind('<Configure>', lambda _e, lbl=label, text=full_text:
+                       self._fit_settings_note(lbl, text), add='+')
+        except Exception:
+            pass
+        self._fit_settings_note(label, full_text)
+
+    def _fit_settings_note(self, label, full_text):
+        try:
+            if not label.winfo_exists():
+                return
+            avail = label.winfo_width()
+            if avail <= 1:
+                return
+            font = self.theme.fonts.get('small', self.theme.fonts['body'])
+            text = full_text
+            if font.measure(text) > avail:
+                lo, hi = 0, len(full_text)
+                while lo < hi:
+                    mid = (lo + hi + 1) // 2
+                    if font.measure(full_text[:mid].rstrip() + '…') <= avail:
+                        lo = mid
+                    else:
+                        hi = mid - 1
+                text = full_text[:lo].rstrip() + '…' if lo > 0 else '…'
+            if label.cget('text') != text:
+                label.configure(text=text)
+        except Exception:
+            pass
 
     def _standalone_startup_subtitle(self, settings, shortcut):
         state = (shortcut or {}).get('state') or 'unknown'
