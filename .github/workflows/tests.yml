@@ -15,8 +15,8 @@ jobs:
   tests-linux:
     # The full suite, browser scenarios and the ESP32 Finder host simulation
     # run here (Ubuntu); `sudo apt-get install` also provides gcc for the
-    # host-compiled firmware C tests. The Windows jobs below keep the product
-    # and cross-platform compatibility tests.
+    # host-compiled firmware C tests. Every job on every branch is blocking:
+    # no test step is allowed to fail without failing the workflow.
     name: Tests on Ubuntu (system Python + Tk)
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -52,10 +52,8 @@ jobs:
         run: python -m pip install --upgrade pip pytest
       - name: Run test suite
         run: python -m pytest -q
-        continue-on-error: ${{ github.ref_name == 'esp32-finder' }}
       - name: Run browser behavior tests
         run: python tools/control_behavior_test.py
-        continue-on-error: ${{ github.ref_name == 'esp32-finder' }}
 
   clean-package:
     name: Clean package tests

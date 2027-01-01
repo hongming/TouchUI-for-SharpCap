@@ -64,12 +64,7 @@ compile glue "$HERE/bench_glue.c" -DP15_MAIN_UNDER_TEST -Dapp_main=p15_fw_app_ma
 # finder_stop_view_eval at the call sites inside the real main.c (the wrapper
 # itself reaches the product judge in finder_stop.c by its plain name)
 compile standin_fw "$HERE/standin.c" -Dfinder_stop_view_eval=p15_bench_stop_view_eval_wrapper
-# 15R4B-7: the object that includes the product's HOST_RT_HOOKS section takes
-# its shared-library build flags from the copied host_rt_hooks.inc (x86-64
-# Linux: -fno-PIE, because ld.bfd cannot link non-PIC glue.o into a shared
-# object; PIE Linux: -fPIE; macOS/Windows/MSYS: none).
-SHARED_OBJ_FLAGS="$(sed -n 's/^#define HOST_SHARED_OBJ_CFLAGS "\(.*\)"$/\1/p' "$HERE/host_rt_hooks.inc" 2>/dev/null | head -n 1)"
-compile standin_rt "$HERE/standin_rt.c" $SHARED_OBJ_FLAGS
+compile standin_rt "$HERE/standin_rt.c"
 compile fw_bridge "$HERE/fw_bridge.c"
 compile fw_bridge_lock "$HERE/fw_bridge_lock.c"
 compile appret "$HERE/app_main_return.c"
@@ -89,10 +84,11 @@ done
 if [ "$LIBEXT" = "dylib" ]; then
   $CC -dynamiclib -Wl,-install_name,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -undefined dynamic_lookup
 elif [ "$LIBEXT" = "so" ]; then
-  # 15R4B-7: Ubuntu gcc -shared implies -fPIE, and ld.bfd refuses non-PIC
-  # relocations (R_X86_64_PC32) AND mixing PIC and non-PIC objects.  The
-  # library is dlopen()ed through p15_ns.c, never executed, so link it -no-pie.
-  $CC -shared -no-pie -Wl,-soname,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -ldl
+  # 15R4B-7: on Ubuntu gcc -shared compiles every harness object as PIC and
+  # ld.bfd links them into the shared object; do not pass -no-pie here (it
+  # links a program start-up object that expects main(), which a dlopen()ed
+  # library does not define).
+  $CC -shared -Wl,-soname,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -ldl
 else
   # 15R4B-7: Windows/MSYS has no dlopen/.dylib; the test binary (same objects,
   # linked as a console exe whose import library is also the export table) is

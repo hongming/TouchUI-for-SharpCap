@@ -122,13 +122,23 @@ def test_simulated_mode_never_opens_sockets_or_reads_real_token(
         raise AssertionError('simulated run must not open a real socket')
 
     monkeypatch.setattr(socket, 'socket', forbidden_socket)
-    before_threads = threading.active_count()
+    # The runner must not leave threads of its own behind.  Compare against
+    # the non-main threads that already exist (tracked by object identity, so
+    # a finished thread whose ident gets reused does not hide a leak): an
+    # earlier test in the same pytest session may have left an unrelated
+    # helper thread alive (for example a daemon started by a GUI harness),
+    # which would make the absolute active_count() depend on test order.
+    before_extra = {id(t) for t in threading.enumerate()
+                    if t is not threading.main_thread()}
     out = str(tmp_path / 'sim')
     code = runner.run_cli(['--profile', 'smoke', '--duration', '0.4',
                            '--seed', '5', '--output', out])
     capsys.readouterr()
     assert code == 0
-    assert threading.active_count() == before_threads
+    leaked = sorted(t.name for t in threading.enumerate()
+                    if id(t) not in before_extra
+                    and t is not threading.main_thread())
+    assert leaked == []
     blob = _files_text(out)
     assert secret not in blob
     assert SYNTHETIC_TOKEN not in blob
@@ -517,7 +527,8 @@ def test_repeatable_runs_with_same_seed(tmp_path, capsys):
 
 
 def test_safe_exit_cleanup_no_leftover_threads_or_state():
-    before_threads = threading.active_count()
+    before_extra = {id(t) for t in threading.enumerate()
+                    if t is not threading.main_thread()}
     for scenario_id, cfg in (
             ('fault_usb_layer', {}),
             ('fault_gateway_layer', {}),
@@ -533,7 +544,10 @@ def test_safe_exit_cleanup_no_leftover_threads_or_state():
         world.shutdown()
         assert world.preview.state == 'idle'
         assert world.usb.state == 'disconnected'
-    assert threading.active_count() == before_threads
+    leaked = sorted(t.name for t in threading.enumerate()
+                    if id(t) not in before_extra
+                    and t is not threading.main_thread())
+    assert leaked == []
 
 
 def test_report_memory_possible_leak_language(tmp_path):

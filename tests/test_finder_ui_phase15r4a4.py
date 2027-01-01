@@ -71,11 +71,6 @@ def _harness(variant):
     if _compiler() is None:
         raise unittest.SkipTest('host C compiler not found')
     out = tempfile.mkdtemp(prefix='p15r4a4-harness-')
-    # 15R4B-7: compile.sh reads the shared-library build flags of the
-    # HOST_RT_HOOKS object from the copied host_rt_hooks.inc header.
-    _hooks = ROOT / 'firmware' / 'host_tests' / 'fixtures' / 'raw_frame' / 'host_rt_hooks.inc'
-    if _hooks.is_file():
-        shutil.copyfile(_hooks, Path(out) / 'host_rt_hooks.inc')
     try:
         path = B.build(out, variant)
     except subprocess.CalledProcessError as exc:  # pragma: no cover

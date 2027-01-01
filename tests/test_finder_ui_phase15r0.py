@@ -75,18 +75,33 @@ PROBE_POINT = (600, 26)
 CONTRAST_POINT = (600, 60)
 
 
+def _ui_host_compile_flags():
+    # 15R4B-7: build the extracted firmware objects (compile_c below) as
+    # position independent code on Linux and macOS.  Ubuntu's gcc defaults to
+    # -fPIE, and ld.bfd refuses to mix those objects with non-PIC ones, so
+    # every object in the link has to be PIC.  MSYS/MinGW has no position
+    # independence to preserve.
+    return ['-fPIC'] if (sys.platform.startswith('linux') or sys.platform == 'darwin') else []
+
+
+def _ui_host_link_flags():
+    # 15R4B-7: the harness links on the host compiler defaults.  On macOS the
+    # stand-in LVGL symbols (lv_font_montserrat_20 etc.) resolve through the
+    # dynamic lookup default; on Linux the executable is a normal PIE binary
+    # with the dynamic symbol table exported (-rdynamic), so the stand-in
+    # symbols stay resolvable at run time the same way.  MSYS/MinGW keeps its
+    # own defaults.
+    if sys.platform.startswith('linux'):
+        return ['-rdynamic']
+    return []
+
+
 def _compiler():
     # 15R4B-7: returns an argv prefix list (path or None) so that platform
     # flags stay separate argv items (no shell quoting).
     cc = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
     if not cc:
         return None
-    if sys.platform.startswith('linux'):
-        # Linux gcc/ld links non-PIE executables by default, and Ubuntu refuses
-        # to run a non-PIE program built that way for the UI harness (exit
-        # -11).  Build and link the executed ui_r0 harness as PIE, as macOS
-        # clang does here; MSYS/MinGW is unaffected.
-        return [cc, '-fPIE', '-pie']
     return [cc]
 
 
@@ -3151,7 +3166,7 @@ void scan_state_push(void) {
         if r.returncode != 0:
             raise AssertionError('scan host compile failed: ' + r.stderr[-3000:])
         def compile_c(src, obj, extra=()):
-            cmd = list(cc) + ['-std=gnu17', '-O0', '-fno-strict-aliasing',
+            cmd = list(cc) + _ui_host_compile_flags() + ['-std=gnu17', '-O0', '-fno-strict-aliasing',
                    '-I', str(base), '-I', str(shim), '-I', str(MAIN)] + list(extra) + [
                    '-c', str(src), '-o', str(obj)]
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
@@ -3180,7 +3195,7 @@ void scan_state_push(void) {
             'void finder_sync_on_stop(void *ctx, long long now_ms)\n{\n'
             '    sync_on_stop_calls++; s_sync_on_stop_total++; (void)s_sync_on_stop_total;\n'
             '    r1_real_finder_sync_on_stop(ctx, now_ms);\n}\n', encoding='utf-8')
-        cmd = list(cc) + ['-std=gnu17', '-O0', '-fno-strict-aliasing',
+        cmd = list(cc) + _ui_host_link_flags() + ['-std=gnu17', '-O0', '-fno-strict-aliasing',
                '-I', str(base), '-I', str(shim), '-I', str(MAIN),
                str(base / 'main_ui_host.o'), str(base / 'shared.o'),
                str(base / 'lv_stub.o'), str(base / 'ui_driver.c'),

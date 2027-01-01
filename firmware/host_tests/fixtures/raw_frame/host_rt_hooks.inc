@@ -12,22 +12,6 @@
  * compiles without a K&R implicit declaration (gcc 13: -w hides the warning
  * on Apple clang only).  Defined in usb_rt_tu.c / the r0 stub harness. */
 extern void host_chain_add_ev(int kind, int a, int b);
-/* 15R4B-7: shared-library build flags of the HOST-RTOS-aware harness object
- * that is linked into the r4a4 LVGL stand-in library.  x86-64 Linux ld.bfd
- * refuses non-PIC relocations (R_X86_64_PC32) in a shared object, so that
- * object is compiled -fno-PIE there; the library is loaded through p15_ns.c
- * (dlopen of a copied .so), never executed, so the other Linux hosts use
- * -fPIE, which keeps the -fPIE -shared combination accepted by gcc/ld. */
-#if defined(__linux__) && (defined(__x86_64__) || defined(__amd64__))
-#define HOST_SHARED_OBJ_CFLAGS "-fno-PIE"
-#elif defined(__linux__) && defined(__PIE__)
-#define HOST_SHARED_OBJ_CFLAGS "-fPIE"
-#else
-#define HOST_SHARED_OBJ_CFLAGS ""
-#endif
-#ifndef HOST_SHARED_OBJ_CFLAGS
-#define HOST_SHARED_OBJ_CFLAGS ""
-#endif
 extern void host_tx_frame_hook(void);
 extern void host_rx_frame_hook(const uint8_t *payload, size_t len);
 extern void host_echo_shadow_add(const void *payload, size_t len);

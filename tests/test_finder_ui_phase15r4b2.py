@@ -111,10 +111,14 @@ class FixtureLayoutTests(unittest.TestCase):
         # 15R4B-7: GitHub ubuntu-latest gcc-13 defaults
         hooks = (RAWFIX / 'host_rt_hooks.inc').read_text(encoding='utf-8')
         self.assertIn('extern void host_chain_add_ev(int kind, int a, int b);', hooks)
-        self.assertIn('HOST_SHARED_OBJ_CFLAGS', hooks)
+        self.assertNotIn('HOST_SHARED_OBJ_CFLAGS', hooks)
         sh = (BENCH / 'compile.sh').read_text(encoding='utf-8')
-        self.assertIn('HOST_SHARED_OBJ_CFLAGS', sh)
+        self.assertIn('-shared -Wl,-soname,"$BENCH_LIB"', sh)
+        self.assertNotIn('-shared -no-pie', sh)
         self.assertIn('gen_win32_shim.py', sh)
+        r0 = (ROOT / 'tests' / 'test_finder_ui_phase15r0.py').read_text(encoding='utf-8')
+        self.assertIn("return ['-rdynamic']", r0)
+        self.assertIn("return ['-fPIC']", r0)
         r4a4 = (ROOT / 'tests' / 'test_finder_ui_phase15r4a4.py').read_text(encoding='utf-8')
         self.assertIn('sys.dont_write_bytecode = True', r4a4)
 
