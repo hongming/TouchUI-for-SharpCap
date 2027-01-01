@@ -76,7 +76,14 @@ CONTRAST_POINT = (600, 60)
 
 
 def _compiler():
-    return shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
+    cc = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
+    if cc and sys.platform.startswith('linux'):
+        # 15R4B-7: Linux gcc/ld links non-PIE executables by default, and
+        # Ubuntu refuses to run a non-PIE program built that way for the UI
+        # harness (exit -11).  Build and link the executed ui_r0 harness as
+        # PIE, as macOS clang does here; MSYS/MinGW is unaffected.
+        cc = cc + ' -fPIE -pie'
+    return cc
 
 
 def _write_evidence(name, payload):

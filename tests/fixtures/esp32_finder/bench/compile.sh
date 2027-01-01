@@ -89,7 +89,10 @@ done
 if [ "$LIBEXT" = "dylib" ]; then
   $CC -dynamiclib -Wl,-install_name,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -undefined dynamic_lookup
 elif [ "$LIBEXT" = "so" ]; then
-  $CC -shared -Wl,-soname,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -ldl
+  # 15R4B-7: Ubuntu gcc -shared implies -fPIE, and ld.bfd refuses non-PIC
+  # relocations (R_X86_64_PC32) AND mixing PIC and non-PIC objects.  The
+  # library is dlopen()ed through p15_ns.c, never executed, so link it -no-pie.
+  $CC -shared -no-pie -Wl,-soname,"$BENCH_LIB" -o "$BENCH_LIB" $OBJS -lm -lpthread -ldl
 else
   # 15R4B-7: Windows/MSYS has no dlopen/.dylib; the test binary (same objects,
   # linked as a console exe whose import library is also the export table) is
