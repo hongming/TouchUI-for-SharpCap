@@ -124,16 +124,20 @@ else
 LIBRARY bench.dll
 EXPORTS
 DEF
-  # 15R4B-7: pass the link objects so the export list keeps only symbols the
-  # objects define (header-only declarations forwarded by the macOS shim
-  # p15_ns.c are not defined in the PE DLL and made ld refuse the export).
-  # NM is optional; the generator falls back to nm on PATH.
+  # 15R4B-7: the export list keeps only symbols the objects define
+  # (header-only declarations forwarded by the macOS shim p15_ns.c are not
+  # defined in the PE DLL and made ld refuse the export), plus the harness
+  # entry points that are exported by name (app_main, the renamed app_main of
+  # the real main.c, is called as lib.app_main() by the tests; --exclude-libs
+  # ALL keeps a symbol of the same name from a static library out of the
+  # export).  NM is optional; the generator falls back to nm on PATH.
   if [ -n "${NM:-}" ]; then
     CC_NM="$NM" python3 "$HERE/gen_win32_shim.py" "$HERE/bench_api.h" "$OUT/bench_exports.def" $OBJS
   else
     python3 "$HERE/gen_win32_shim.py" "$HERE/bench_api.h" "$OUT/bench_exports.def" $OBJS
   fi
-  $CC -shared -Wl,"$OUT/bench_exports.def" -o "$BENCH_LIB" $OBJS -lm -lpthread -lws2_32
+  printf '  %s\n' app_main >> "$OUT/bench_exports.def"
+  $CC -shared -Wl,"$OUT/bench_exports.def" -Wl,--exclude-libs,ALL -o "$BENCH_LIB" $OBJS -lm -lpthread -lws2_32
   rm -f "$OUT/bench.dll"
   cp "$BENCH_LIB" "$OUT/bench.dll"
 fi

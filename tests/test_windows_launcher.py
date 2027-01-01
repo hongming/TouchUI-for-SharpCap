@@ -1716,9 +1716,14 @@ class LauncherUiTests(unittest.TestCase):
                     if child.winfo_class() == 'Label':
                         card_labels.append(child)
                     stack.append(child)
+            # 15R4B-7: the note may be the full text (ends with the
+            # sentence full stop) or the ellipsized form; the ellipsized form
+            # can be cut before the word SharpCap on a host whose Tk measures
+            # the text wider (CI X11 Tk), so it is identified by the ellipsis.
             notes = [l for l in card_labels
-                     if 'SharpCap' in str(l.cget('text'))
-                     and len(str(l.cget('text'))) > len('TouchUI for SharpCap')]
+                     if str(l.cget('text')).endswith(u'…')
+                     or ('SharpCap' in str(l.cget('text'))
+                         and len(str(l.cget('text'))) > len('TouchUI for SharpCap'))]
             self.assertTrue(notes, code)
             for note in notes:
                 self.assertLessEqual(note.winfo_reqwidth(), inner + 1,
@@ -1745,7 +1750,13 @@ class LauncherUiTests(unittest.TestCase):
         class ConfigureEvent(object):
             width = 348
 
-        # nominal stack: rows keep their touch heights (58/50 logical).
+        from scripts import launcher_theme as _lt
+        budget = ui.theme.px(_lt.WINDOW_HEIGHT - _lt.HEADER_HEIGHT - 1)
+        # nominal stack: rows keep their touch heights (58/50 logical) when
+        # the host's own fonts leave the page within the budget (macOS/Linux
+        # Tk).  A host whose fonts already overflow the budget (Windows
+        # Microsoft YaHei UI: 55 px rows after the fit) reduces them the
+        # same way.
         app.set_language('zh-CN', persist=False, refresh=True)
         app.open_settings()
         self.root.update_idletasks()
@@ -1753,7 +1764,18 @@ class LauncherUiTests(unittest.TestCase):
         self.root.update_idletasks()
         nominal = [ui.theme.px(58), ui.theme.px(58), ui.theme.px(50), ui.theme.px(58),
                    ui.theme.px(58), ui.theme.px(58), ui.theme.px(58)]
-        self.assertEqual([r._fixed_height for r, _n in ui._settings_rows], nominal)
+        heights = [r._fixed_height for r, _n in ui._settings_rows]
+        self.assertLessEqual(ui.scroll.inner.winfo_reqheight(), budget)
+        self.assertGreaterEqual(min(heights), ui.theme.px(40))
+        # every row stays at or below its touch height
+        for got, want in zip(heights, nominal):
+            self.assertLessEqual(got, want)
+        for row, _n in ui._settings_rows:
+            self.assertLessEqual(row.winfo_reqheight(), row._fixed_height + 1,
+                                 (row.text, row.winfo_reqheight(), row._fixed_height))
+        if heights[:2] + heights[3:] != nominal[:2] + nominal[3:]:
+            # reduced: the 58 px rows all share one common height
+            self.assertEqual(len(set(heights[:2] + heights[3:])), 1, heights)
 
         # a stack whose text lines are taller (Windows-like): build the
         # Settings page in a throw-away frame of the test window.

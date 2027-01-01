@@ -159,6 +159,11 @@ class FixtureLayoutTests(unittest.TestCase):
         self.assertNotIn('_sp_lib', r4a3)
         self.assertIn('def _usb_harness_check(self, exe):', r0)
         self.assertIn("'usb_r0 probe exit 0x%08X (expected 0): %s'", r0)
+        # a cached exe is only reused when the probe passes; the result is
+        # stored after the probe session ends (throw-away instances run their
+        # Python cleanups at return)
+        self.assertIn("Path(cached).is_file() and self._usb_harness_check(cached)", r0)
+        self.assertIn('_USB_PROBE_ERROR[\'msg\'] = msg', r0)
         # 15R4B-7 (fifth round): the PE DLL export list keeps only symbols the
         # bench objects define (GNU ld refuses to export header-only names
         # that only the macOS dlopen shim forwards).
@@ -166,6 +171,10 @@ class FixtureLayoutTests(unittest.TestCase):
         self.assertIn("['-g', '--defined-only'], ['-gU']", gen)
         self.assertIn('header-only names not defined by the objects', gen)
         self.assertIn('"$OUT/bench_exports.def" $OBJS', sh)
+        # the real main.c entry (renamed app_main at compile) is exported by
+        # name for lib.app_main(); static-library symbols are not exported
+        self.assertIn("printf '  %s\\n' app_main >> \"$OUT/bench_exports.def\"", sh)
+        self.assertIn('-Wl,--exclude-libs,ALL', sh)
         c = (ROOT / 'tests' / 'test_finder_ui_phase15c.py').read_text(encoding='utf-8')
         self.assertIn('def _now_s()', c)
         self.assertIn("return time.perf_counter_ns() / 1e9", c)
