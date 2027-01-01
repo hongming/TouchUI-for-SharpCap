@@ -78,7 +78,7 @@ class UsbHarness(object):
         dummy = object.__new__(r0.R0BCapabilityTests)
         dummy.addCleanup = lambda fn, *a, **k: None
         exe = dummy._build_usb_harness()
-        target = Path(keep) / 'usb_r0'
+        target = Path(keep) / Path(exe).name
         shutil.copy(exe, target)
         cls._exe = str(target)
         return target
@@ -197,6 +197,28 @@ class UsbHarness(object):
                     stream.close()
                 except Exception:
                     pass
+
+
+class UsbHarnessPathTests(unittest.TestCase):
+    def test_copy_preserves_windows_executable_name(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / 'usb_r0.exe'
+            src.write_bytes(b'fixture')
+            dest = Path(tmp) / 'copy'
+            dest.mkdir()
+
+            class FreshHarness(UsbHarness):
+                _exe = None
+                _dir = str(dest)
+
+            with patch.object(r0.R0BCapabilityTests, '_build_usb_harness',
+                              return_value=src) as build:
+                copied = FreshHarness.build()
+                self.assertEqual(copied, dest / src.name)
+                self.assertEqual(copied.read_bytes(), src.read_bytes())
+                self.assertEqual(FreshHarness.build(), copied)
+                build.assert_called_once()
 
 
 class R2RelayAndFirmwareTests(unittest.TestCase):
