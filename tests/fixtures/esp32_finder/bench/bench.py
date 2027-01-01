@@ -170,3 +170,8 @@ class Bench(object):
         keys = ('view_x', 'view_y', 'view_w', 'view_h', 'zoom', 'pan_x', 'pan_y', 'img_w', 'img_h',
                 'frame_w', 'frame_h', 'scale', 'img_left', 'img_top', 'valid', 'axis_set')
         return ok, dict(zip(keys, list(arr)))
+
+
+if __name__ == '__main__':  # pragma: no cover - manual harness build helper
+    if len(sys.argv) >= 3:
+        print(build(sys.argv[1], sys.argv[2]))

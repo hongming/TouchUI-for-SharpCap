@@ -105,6 +105,9 @@ else
   python3 "$HERE/gen_win32_shim.py" "$OUT/bench.nm" "$OUT/p15_shim.c"
   $CC -shared -o "$BENCH_LIB" "$OUT/p15_shim.c"
 fi
+# 15R4B-7: the macOS path-namespaced dlopen shim (p15_ns.c) is Darwin-only;
+# Linux loads the unique bench-*.so directly and Windows the PE DLL shim.
+if [ "$LIBEXT" = "dylib" ]; then
 python3 - "$HERE/p15_ns.c" "$OUT/p15_ns_gen.c" "$BENCH_LIB" "$HERE" <<'PY'
 import sys
 import re, subprocess
@@ -164,5 +167,6 @@ if [ "$LIBEXT" = "dylib" ]; then
   $CC -dynamiclib -undefined dynamic_lookup -o "$OUT/bench.dylib" "$OUT/p15_ns.o"
 elif [ "$LIBEXT" = "so" ]; then
   $CC -shared -o "$OUT/bench.so" "$OUT/p15_ns.o" -ldl
+fi
 fi
 echo "built $OUT/bench.$LIBEXT ($BENCH_LIB)"
