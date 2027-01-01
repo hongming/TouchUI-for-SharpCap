@@ -190,13 +190,20 @@ size_t finder_obs_summary_json(char *out, size_t out_len, int64_t now_ms) {
 def _compiler():
     # 15R4B-7: argv prefix list (path or None); a plain $CC path is also
     # accepted (comma/space separated arguments are kept as separate items).
-    for cand in (os.environ.get('CC'), 'cc', 'clang', 'gcc'):
-        if not cand:
-            continue
-        parts = cand.split()
-        if shutil.which(parts[0]):
-            return parts
-    return None
+    # Windows: cc from the shell PATH (Git Bash -> MSYS2 UCRT64 MinGW-w64)
+    # first, then the known MinGW/cc directories (shared bench loader helper).
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        '_p15_bench_loader',
+        str(ROOT / 'tests' / 'fixtures' / 'esp32_finder' / 'bench' / 'bench.py'))
+    module = importlib.util.module_from_spec(spec)
+    _saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = _saved
+    return module.find_compiler()
 
 
 def _cjson_dir():
@@ -262,7 +269,8 @@ def _build_harness(variant):
            str(MAIN / 'finder_health.c'), str(MAIN / 'finder_link_tx.c'),
            str(MAIN / 'finder_rx_policy.c'), str(base / 'cJSON' / 'cJSON.c'),
            '-lm', '-lpthread', '-o', str(exe)]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=240)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8',
+                       errors='replace', timeout=240)
     if r.returncode != 0:
         raise AssertionError('harness compile failed: ' + r.stderr[-3000:])
     _build_harness.cache[variant] = str(exe)

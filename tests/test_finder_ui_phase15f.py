@@ -23,11 +23,10 @@ if str(TESTS) not in sys.path:
 
 
 def _compiler():
-    for name in ('cc', 'clang', 'gcc'):
-        found = shutil.which(name)
-        if found:
-            return [found]
-    return None
+    # 15R4B-7: shared host compiler lookup (Windows: MSYS2 UCRT64 MinGW-w64
+    # on PATH, else the known MinGW/cc directories).
+    import test_finder_ui_phase15r0 as _r0
+    return _r0._compiler()
 
 
 @unittest.skipUnless((MAIN / 'main.c').is_file(), 'firmware tree not present')

@@ -98,11 +98,45 @@ def _ui_host_link_flags():
 
 def _compiler():
     # 15R4B-7: returns an argv prefix list (path or None) so that platform
-    # flags stay separate argv items (no shell quoting).
-    cc = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
-    if not cc:
+    # flags stay separate argv items (no shell quoting).  Windows: cc from
+    # the shell PATH (Git Bash -> MSYS2 UCRT64 MinGW-w64) first, then the
+    # known MinGW/cc directories (shared with the bench fixture loader).
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        '_p15_bench_loader',
+        str(ROOT / 'tests' / 'fixtures' / 'esp32_finder' / 'bench' / 'bench.py'))
+    module = importlib.util.module_from_spec(spec)
+    _saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = _saved
+    return module.find_compiler()
+
+
+def _child_env():
+    """Environment for host harness subprocesses (Windows: compiler PATH)."""
+    if sys.platform != 'win32':
         return None
-    return [cc]
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        '_p15_bench_loader',
+        str(ROOT / 'tests' / 'fixtures' / 'esp32_finder' / 'bench' / 'bench.py'))
+    module = importlib.util.module_from_spec(spec)
+    _saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = _saved
+    return module.env_with_windows_cc(os.environ)
+
+
+def _text_run_kwargs():
+    """text= / UTF-8 decoding for harness pipes (15R4B-7: Windows pipes default
+    to the ANSI code page)."""
+    return {'text': True, 'encoding': 'utf-8', 'errors': 'replace'}
 
 
 def _write_evidence(name, payload):
@@ -3158,10 +3192,10 @@ void scan_state_push(void) {
         r = subprocess.run(cmd_fs, capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             raise AssertionError(r.stderr + r.stdout)
-        r = subprocess.run(list(cc) + ['-std=gnu17', '-O0', '-I', str(base), '-c', str(base / 'lv_stub.c'), '-o', str(base / 'lv_stub.o')], capture_output=True, text=True, timeout=60)
+        r = subprocess.run(list(cc) + _ui_host_compile_flags() + ['-std=gnu17', '-O0', '-I', str(base), '-c', str(base / 'lv_stub.c'), '-o', str(base / 'lv_stub.o')], capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             raise AssertionError('host UI stub compile failed: ' + r.stderr[-3000:])
-        r = subprocess.run(list(cc) + ['-std=gnu17', '-O0', '-I', str(base), '-I', str(shim), '-I', str(MAIN),
+        r = subprocess.run(list(cc) + _ui_host_compile_flags() + ['-std=gnu17', '-O0', '-I', str(base), '-I', str(shim), '-I', str(MAIN),
                             '-c', str(base / 'scan_host.c'), '-o', str(base / 'scan_host.o')], capture_output=True, text=True, timeout=60)
         if r.returncode != 0:
             raise AssertionError('scan host compile failed: ' + r.stderr[-3000:])
@@ -3218,7 +3252,19 @@ void scan_state_push(void) {
         cls._tmp.cleanup()
 
     def _run(self):
-        proc = subprocess.run([str(self.exe)], capture_output=True, text=True, timeout=30)
+        # 15R4B-7: 'Stopping\u2026' is printed as UTF-8; decode the pipe as
+        # UTF-8 on every host (bufsize=0: the harness writes the line as one
+        # block, so a text-mode command prompt or pipe never sees '\n' alone).
+        # On Windows a text-mode command prompt may deliver '\r\n'; the
+        # harness main also exits on a line holding only whitespace, which
+        # is exactly what an LF-only EOF line carries when the C runtime
+        # reads it as a lone '\n'.
+        stdin_path = self.base / 'stdin_lf.bin'
+        stdin_path.write_bytes(b'\r\n' if sys.platform == 'win32' else b'\n')
+        with open(stdin_path, 'rb') as stdin_file:
+            proc = subprocess.run([str(self.exe)], stdin=stdin_file,
+                                  capture_output=True, bufsize=0, timeout=30,
+                                  env=_child_env(), **_text_run_kwargs())
         self.assertEqual(proc.returncode, 0, proc.stderr)
         rows = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
         return {row['page'] + ('@%d' % row['point'][0]) if row['page'] == 'normal' else row['page']: row for row in rows}, rows
@@ -3717,6 +3763,9 @@ int main(void)
     s_stop_task_handle = &g_sem_dummy; /* host: never run the worker task */
     while (fgets(line, sizeof(line), stdin)) {
         line[strcspn(line, "\r\n")] = 0;
+        /* 15R4B-7: an empty line is EOF from an LF-only stdin (Windows CRLF
+         * translation): the harness main exits, never an implicit press. */
+        if (line[0] == 0 || strspn(line, " \t") == strlen(line)) break;
         if (strncmp(line, "HELLO ", 6) == 0) {
             uint16_t seq = 0;
             char *sp = strchr(line + 6, ' ');
@@ -3988,7 +4037,9 @@ def _compile_usb_harness(test, cc, base):
            str(MAIN / 'finder_health.c'), str(MAIN / 'finder_link_tx.c'),
            str(MAIN / 'finder_rx_policy.c'), str(cjson_c), '-lm',
            '-o', str(base / 'usb_r0')]
-    r = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    # 15R4B-7: compiler PATH (Windows MinGW-w64) and UTF-8 diagnostics.
+    r = subprocess.run(cmd, capture_output=True, timeout=180,
+                       env=_child_env(), **_text_run_kwargs())
     if r.returncode != 0:
         raise AssertionError('firmware usb harness compile failed: ' + r.stderr[-3000:])
     return base / 'usb_r0'
@@ -4176,8 +4227,8 @@ class R0BCapabilityTests(unittest.TestCase):
         # the ANSI code page and turned the ellipsis into a replacement char).
         proc = subprocess.Popen([str(exe)], stdin=subprocess.PIPE,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, encoding='utf-8', errors='replace',
-                                bufsize=1)
+                                env=_child_env(), **dict(
+                                    _text_run_kwargs(), bufsize=1))
         out_lines = []
         stderr_tail = ''
         try:
@@ -4216,7 +4267,11 @@ class R0BCapabilityTests(unittest.TestCase):
         if cached is not None and Path(cached).is_file():
             return Path(cached)
         cc = _compiler()
-        self.assertIsNotNone(cc, 'host C compiler required')
+        if cc is None:
+            # 15R4B-7: a runner without any host C compiler (cc/clang/gcc or
+            # the Windows MinGW directories) skips the host-C harness tests
+            # with a reason instead of failing on a missing toolchain.
+            raise unittest.SkipTest('host C compiler not available')
         # 15R4B-3: the harness exe is built once per process into one
         # module-level directory removed explicitly at interpreter exit
         # (atexit, after the last subprocess has been closed).  A per-test

@@ -9,6 +9,73 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
+# 15R4B-7: Windows/MSYS builds.  Tests started from the Git Bash shell on the
+# GitHub Windows runners find cc/gcc on PATH (MSYS2 UCRT64 MinGW-w64); a test
+# started from a cmd/PowerShell that has not added it keeps its own PATH, so
+# the candidate directories are appended when no compiler is found.
+WINDOWS_CC_DIRS = ('/ucrt64/bin', '/mingw64/bin', '/clang64/bin', '/usr/bin',
+                   '/c/msys64/ucrt64/bin', '/c/msys64/mingw64/bin',
+                   '/c/msys64/clang64/bin', '/c/msys64/usr/bin')
+WINDOWS_CC_NAMES = ('x86_64-w64-mingw32-gcc', 'gcc', 'cc')
+
+
+def win_cc_dirs():
+    out = []
+    for d in WINDOWS_CC_DIRS:
+        if os.path.isdir(d) and d not in out:
+            out.append(d)
+    for root in (os.environ.get('MSYSTEM_PREFIX'),):
+        if root and os.path.isdir(os.path.join(root, 'bin')):
+            b = root.replace('\\', '/') + '/bin'
+            if b not in out:
+                out.insert(0, b)
+    return out
+
+
+def env_with_windows_cc(env):
+    """Add the MinGW/cc directories to PATH for the child compiler."""
+    env = dict(env)
+    if sys.platform == 'win32':
+        path = env.get('PATH') or env.get('Path') or ''
+        parts = path.split(os.pathsep)
+        if path and 'Path' in env and 'PATH' not in env:
+            env.pop('Path', None)
+        elif path:
+            parts = env['PATH'].split(os.pathsep)
+        for d in reversed(win_cc_dirs()):
+            if d not in parts:
+                parts.insert(0, d)
+        env['PATH'] = os.pathsep.join(parts)
+    return env
+
+
+def find_compiler():
+    """argv prefix list for the host C compiler, or None.
+
+    15R4B-7: $CC may carry space separated arguments (kept as separate argv
+    items, no shell quoting).  Windows: MSYS2 UCRT64 MinGW-w64 gcc first.
+    """
+    import shutil
+    cands = [os.environ.get('CC')]
+    if sys.platform == 'win32':
+        cands += list(WINDOWS_CC_NAMES)
+    else:
+        cands += ['cc', 'clang', 'gcc']
+    for cand in cands:
+        if not cand:
+            continue
+        parts = cand.split()
+        if shutil.which(parts[0]):
+            return parts
+    if sys.platform == 'win32':
+        for d in win_cc_dirs():
+            for name in ('gcc', 'cc'):
+                for ext in ('.exe', ''):
+                    full = d + '/' + name + ext
+                    if os.path.isfile(full):
+                        return [full]
+    return None
+
 
 class ObjInfo(ctypes.Structure):
     _fields_ = [
@@ -48,7 +115,9 @@ def _lib_ext():
 
 def build(out_dir, variant='sim'):
     subprocess.run(['sh', os.path.join(HERE, 'compile.sh'), out_dir, variant], check=True,
-                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                   encoding='utf-8', errors='replace',
+                   env=env_with_windows_cc(os.environ))
     return os.path.join(out_dir, variant, 'bench.' + _lib_ext())
 
 

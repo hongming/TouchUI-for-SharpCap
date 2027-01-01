@@ -50,6 +50,13 @@ INC="-I $OUT $INC"
 # the SIM sdkconfig.h in the harness dir shadows the variant default; put the
 # variant sdkconfig first
 CFLAGS="-std=gnu17 -O0 -g -w $INC"
+# 15R4B-7: the Linux bench library is a shared object loaded with dlmopen();
+# every object linked into it must be position independent.  Ubuntu's gcc
+# defaults to -fPIE for executables, which ld.bfd refuses to link into a
+# shared object (R_X86_64_PC32 against lv_font_montserrat_20 etc.).
+case "$LIBEXT" in
+  so|dylib) CFLAGS="$CFLAGS -fPIC" ;;
+esac
 OBJS=""
 compile() { # name src extra...
   name="$1"; src="$2"; shift 2

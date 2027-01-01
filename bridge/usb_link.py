@@ -19,6 +19,7 @@ import os
 import queue
 import secrets
 import struct
+import sys
 import threading
 import time
 import zlib
@@ -1108,6 +1109,12 @@ class UsbLinkRelay(object):
     # -- Phase 14R3 (R08) secret-free per-request timing ---------------------
 
     def _now_us(self):
+        # 15R4B-7: Windows time.monotonic_ns() is the 15.625 ms ticket clock;
+        # the relay per-request timing is a microsecond duration record, so
+        # use the high-resolution monotonic counter there (POSIX unchanged).
+        # The caller-supplied received_us stamps come from the same source.
+        if sys.platform == 'win32':
+            return time.perf_counter_ns() // 1000
         return time.monotonic_ns() // 1000
 
     def _timing_begin(self, seq, received_us=None):

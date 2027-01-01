@@ -124,9 +124,22 @@ def require(condition, message, detail=None):
 
 
 def compiler():
-    cc = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
-    require(cc is not None, 'host C compiler unavailable')
-    return cc
+    # 15R4B-7: shared host compiler lookup (Windows: MSYS2 UCRT64 MinGW-w64
+    # on PATH, else the known MinGW/cc directories); returns the cc path.
+    cc = list(p15c.compiler_prefix() or [])
+    if not cc:
+        found = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
+        cc = [found] if found else []
+    require(cc, 'host C compiler unavailable')
+    return cc[0]
+
+
+def _now_s():
+    """15R4B-7: one high-resolution host clock in seconds for the acceptance
+    stop-chain stamps (Windows time.monotonic() ticks at 15.625 ms)."""
+    if sys.platform == 'win32':
+        return time.perf_counter_ns() / 1e9
+    return time.monotonic()
 
 
 def run_host_c_tests():
@@ -194,12 +207,12 @@ def stop_chain_samples(count):
                     ordinary_seq, 'camera.get'))
                 require(gateway.wait_entered('camera.get', 1),
                         'ordinary request did not enter Gateway barrier')
-                ordinary_entered_at = time.monotonic()
+                ordinary_entered_at = _now_s()
                 require(gateway.reply_count('camera.get') == 0,
                         'ordinary reply escaped barrier')
                 started = chain.start_stop(stop_seq, link_generation=1)
-                deadline = time.monotonic() + 3.0
-                while mount.stop_calls == 0 and time.monotonic() < deadline:
+                deadline = _now_s() + 3.0
+                while mount.stop_calls == 0 and _now_s() < deadline:
                     time.sleep(0.001)
                 require(mount.stop_calls == 1, 'STOP did not reach native Stop',
                         {'sample_index': index, 'stop_calls': mount.stop_calls})
@@ -223,7 +236,7 @@ def stop_chain_samples(count):
                         'STOP id mismatch')
                 tracking_kept = mount._tracking is True and not mount.tracking_writes
                 require(tracking_kept, 'STOP did not preserve Tracking')
-                release_at = time.monotonic()
+                release_at = _now_s()
                 require(native_enter_at < release_at,
                         'native Stop not before ordinary barrier release')
                 require(stop_reply_at < release_at,
@@ -286,7 +299,7 @@ def stop_chain_samples(count):
         'latency_ms': {
             'label': 'legacy_simulated_chain_ms',
             'note': 'not UI feedback; not native-entry acceptance',
-            'clock': 'time.monotonic single process',
+            'clock': 'time.monotonic (POSIX) / time.perf_counter (Windows) single process',
             'touch_to_native_enter': {
                 'p50': nearest_rank(touch_native, 50),
                 'p95': nearest_rank(touch_native, 95),

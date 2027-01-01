@@ -42,10 +42,49 @@ SESSION_ID = p15b.SESSION_ID
 # Phase 15R1 SIM trial geometry: 180x80 at (510,2) -> x=[510,690), y=[2,82).
 STOP_X, STOP_Y, STOP_W, STOP_H = 510, 2, 180, 80
 EVIDENCE_DIR = os.environ.get('PHASE15C_EVIDENCE_DIR')
+
+
+def _wait_clock():
+    """15R4B-7: host clock for wait-loop deadlines and elapsed loops; same
+    high-resolution source as the stage stamps (Windows monotonic() ticks at
+    15.625 ms)."""
+    if sys.platform == 'win32':
+        return time.perf_counter()
+    return time.monotonic()
+
+
+def _now_s():
+    """15R4B-7: one high-resolution host clock in seconds for every phase15c
+    trace stamp and comparison.  Windows ``time.monotonic()`` ticks at
+    15.625 ms (GetTickCount64), so a 1 ms STOP chain produced equal stamps
+    and strict order assertions failed; ``time.perf_counter_ns()`` is a
+    high-resolution monotonic counter there.  POSIX keeps monotonic()."""
+    if sys.platform == 'win32':
+        return time.perf_counter_ns() / 1e9
+    return time.monotonic()
+
+
 FW = ROOT / 'firmware'
 MAIN = FW / 'main'
 if str(MAIN) not in sys.path:
     sys.path.insert(0, str(MAIN))
+
+
+def compiler_prefix():
+    """15R4B-7: argv prefix list of the host C compiler (shared lookup:
+    Windows MSYS2 UCRT64 MinGW-w64 on PATH, else the known directories)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        '_p15_bench_loader',
+        str(ROOT / 'tests' / 'fixtures' / 'esp32_finder' / 'bench' / 'bench.py'))
+    module = importlib.util.module_from_spec(spec)
+    saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = saved
+    return module.find_compiler()
 
 
 def write_evidence(name, payload):
@@ -125,9 +164,10 @@ class CTxGate(ctypes.Structure):
 
 class FirmwareStopLibrary(object):
     def __init__(self):
-        cc = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
-        if cc is None:
+        cc_argv = compiler_prefix()
+        if not cc_argv:
             raise unittest.SkipTest('no host C compiler available')
+        cc = cc_argv[0]
         self._tmp = tempfile.TemporaryDirectory(prefix='phase15c-c-stop-')
         atexit.register(self._cleanup)
         suffix = '.dylib' if sys.platform == 'darwin' else '.so'
@@ -247,7 +287,7 @@ class FirmwareStop(object):
 
     def touch_down(self, points=None):
         points = points or [(STOP_X + 20, STOP_Y + 20)]
-        self.last_touch_at = time.monotonic()
+        self.last_touch_at = _now_s()
         return self.touch_update(points)
 
     def touch_release(self):
@@ -267,7 +307,7 @@ class FirmwareStop(object):
             out = ctypes.create_string_buffer(33)
             self.lib.finder_stop_format_id(out, rnd)
             stop_id = out.value.decode('ascii')
-        now_ms = int((time.monotonic() if timeout_clock_ms is None
+        now_ms = int((_now_s() if timeout_clock_ms is None
                       else timeout_clock_ms) * 1000)
         started = self.lib.finder_stop_begin(
             ctypes.byref(self.ctx), stop_id.encode('ascii'),
@@ -276,7 +316,7 @@ class FirmwareStop(object):
         if not started:
             raise AssertionError('firmware STOP begin rejected')
         requested_label = self.label()
-        self.last_ui_requested_at = time.monotonic()
+        self.last_ui_requested_at = _now_s()
         return stop_id, requested_label
 
     def format_request(self, stop_id, link_generation=2, request_key=None):
@@ -333,7 +373,7 @@ class FirmwareStop(object):
                         setattr(rx, field, data)
                     else:
                         rx.state_text = data
-        now_ms = int(time.monotonic() * 1000)
+        now_ms = int(_now_s() * 1000)
         applied = self.lib.finder_stop_apply_response(
             ctypes.byref(self.ctx), ctypes.byref(rx), now_ms)
         stopping_label = self.label()
@@ -352,7 +392,7 @@ class FirmwareStop(object):
         }
 
     def timeout(self):
-        now_ms = int(time.monotonic() * 1000)
+        now_ms = int(_now_s() * 1000)
         changed = self.lib.finder_stop_timeout(
             ctypes.byref(self.ctx), now_ms)
         return bool(changed), self.label(), self.ctx.reason.decode(
@@ -396,7 +436,7 @@ class TimingGateway(object):
                 self.wfile.write(body)
 
             def _barrier_enter(self, key, method, path, authorized=True):
-                entered_at = time.monotonic()
+                entered_at = _now_s()
                 with gateway._condition:
                     gateway.calls.append({
                         'key': key, 'method': method, 'path': path,
@@ -419,7 +459,7 @@ class TimingGateway(object):
                 return entered_at
 
             def _barrier_leave(self, key, entered_at, blocked):
-                finished_at = time.monotonic()
+                finished_at = _now_s()
                 with gateway._condition:
                     gateway._replies[key] += 1
                     gateway.events.append({
@@ -461,7 +501,7 @@ class TimingGateway(object):
                 key = command if isinstance(command, str) else str(command)
                 if not authorized or self.path.split('?', 1)[0] != '/api/command':
                     self._barrier_enter(key, 'POST', self.path, authorized=False)
-                    self._barrier_leave(key, time.monotonic(), False)
+                    self._barrier_leave(key, _now_s(), False)
                     self._reply(401, b'{"error":"unauthorized"}')
                     return
                 with gateway._condition:
@@ -492,20 +532,20 @@ class TimingGateway(object):
             self._condition.notify_all()
 
     def wait_entered(self, key, count, timeout=3.0):
-        deadline = time.monotonic() + timeout
+        deadline = _now_s() + timeout
         with self._condition:
             while self._entered[key] < count:
-                remaining = deadline - time.monotonic()
+                remaining = deadline - _now_s()
                 if remaining <= 0:
                     return False
                 self._condition.wait(remaining)
             return True
 
     def wait_reply(self, key, count, timeout=3.0):
-        deadline = time.monotonic() + timeout
+        deadline = _now_s() + timeout
         with self._condition:
             while self._replies[key] < count:
-                remaining = deadline - time.monotonic()
+                remaining = deadline - _now_s()
                 if remaining <= 0:
                     return False
                 self._condition.wait(remaining)
@@ -561,7 +601,7 @@ class TracingSerial(p15a.ScriptedSerialTransport):
         self._decoded_offset = len(data)
         new_frames = []
         for payload in self._decoder.feed(chunk):
-            observed_at = time.monotonic()
+            observed_at = _now_s()
             try:
                 ftype, seq, flags, body = usb_link.parse_frame(
                     payload, secret=SECRET)
@@ -594,14 +634,14 @@ class TracingSerial(p15a.ScriptedSerialTransport):
             return self._pull_locked()
 
     def wait_frame(self, predicate, timeout=3.0):
-        deadline = time.monotonic() + timeout
+        deadline = _now_s() + timeout
         with self._condition:
             while True:
                 self._pull_locked()
                 for frame in self.frames:
                     if predicate(frame):
                         return frame
-                remaining = deadline - time.monotonic()
+                remaining = deadline - _now_s()
                 if remaining <= 0:
                     return None
                 self._condition.wait(min(0.01, remaining))
@@ -611,10 +651,10 @@ class TracingSerial(p15a.ScriptedSerialTransport):
 
     def write(self, data):
         data = bytes(data)
-        before = time.monotonic()
+        before = _now_s()
         super(TracingSerial, self).write(data)
         with self._condition:
-            self.write_times.append({'at': time.monotonic(), 'started': before,
+            self.write_times.append({'at': _now_s(), 'started': before,
                                      'bytes': len(data)})
             self._condition.notify_all()
 
@@ -630,7 +670,7 @@ class TracingRelay(usb_link.UsbLinkRelay):
         if (isinstance(body, dict) and
                 body.get('command') == finder_stop.FINDER_STOP_COMMAND and
                 self._trace_callback is not None):
-            self._trace_callback(seq, time.monotonic(), request)
+            self._trace_callback(seq, _now_s(), request)
         return super(TracingRelay, self)._dispatch_priority_request(
             seq, request, record, device_id, generation)
 
@@ -644,10 +684,10 @@ class TimingFakeMount(p15a.Phase15FakeMount):
         self.stop_return_at = []
 
     def Stop(self):
-        entered = time.monotonic()
+        entered = _now_s()
         self.stop_enter_at.append(entered)
         super(TimingFakeMount, self).Stop()
-        returned = time.monotonic()
+        returned = _now_s()
         self.stop_return_at.append(returned)
         self._record('method_return', 'Stop')
 
@@ -713,17 +753,17 @@ class StopChain(object):
 
         def timed(params):
             stop_id = params.get('stop_id') if isinstance(params, dict) else None
-            entered = time.monotonic()
+            entered = _now_s()
             with self._trace_lock:
                 self.traces.setdefault(stop_id, {})['adapter_accept_at'] = entered
             try:
                 result = original(params)
             except Exception as error:
                 with self._trace_lock:
-                    self.traces.setdefault(stop_id, {})['adapter_error_at'] = time.monotonic()
+                    self.traces.setdefault(stop_id, {})['adapter_error_at'] = _now_s()
                 raise
             with self._trace_lock:
-                self.traces.setdefault(stop_id, {})['adapter_return_at'] = time.monotonic()
+                self.traces.setdefault(stop_id, {})['adapter_return_at'] = _now_s()
                 self.traces[stop_id]['adapter_result'] = result
             return result
 
@@ -792,7 +832,7 @@ class StopChain(object):
         touch_at = self.firmware.last_touch_at
         ui_requested_at = self.firmware.last_ui_requested_at
         wire = self.stop_request_bytes(seq, stop_id, link_generation)
-        usb_send_at = time.monotonic()
+        usb_send_at = _now_s()
         self.transport.feed(wire)
         return {
             'stop_id': stop_id,
@@ -808,7 +848,7 @@ class StopChain(object):
         if frame is None:
             raise AssertionError('STOP response seq %s missing' % started['seq'])
         applied = self.firmware.apply_reply(frame)
-        self.last_stop_confirm_at = time.monotonic()
+        self.last_stop_confirm_at = _now_s()
         with self._trace_lock:
             trace = dict(self.traces.get(started['stop_id'], {}))
         if release_touch:
@@ -830,11 +870,11 @@ class Phase15CKeyExperimentTests(unittest.TestCase):
             stop_seq = 51
             preview_seq = 52
             events = []
-            ordinary_fed_at = time.monotonic()
+            ordinary_fed_at = _now_s()
             chain.transport.feed(chain.ordinary_request(
                 ordinary_seq, 'camera.get'))
             self.assertTrue(gateway.wait_entered('camera.get', 1))
-            ordinary_entered_at = time.monotonic()
+            ordinary_entered_at = _now_s()
             events.append({'event': 'ordinary_http_entered',
                            'at': ordinary_entered_at})
             self.assertEqual(gateway.reply_count('camera.get'), 0)
@@ -844,8 +884,8 @@ class Phase15CKeyExperimentTests(unittest.TestCase):
             started = chain.start_stop(stop_seq, link_generation=1)
             events.append({'event': 'stop_request_fed',
                            'at': started['usb_send_at']})
-            deadline = time.monotonic() + 3.0
-            while mount.stop_calls == 0 and time.monotonic() < deadline:
+            deadline = _now_s() + 3.0
+            while mount.stop_calls == 0 and _now_s() < deadline:
                 time.sleep(0.001)
             self.assertEqual(mount.stop_calls, 1)
             self.assertEqual(len(mount.stop_enter_at), 1)
@@ -888,7 +928,7 @@ class Phase15CKeyExperimentTests(unittest.TestCase):
                            'at': state_read_at})
             self.assertLess(state_read_at, stop_reply_observed_at)
 
-            release_at = time.monotonic()
+            release_at = _now_s()
             gateway.release('camera.get')
             events.append({'event': 'ordinary_barrier_release',
                            'at': release_at})
@@ -989,8 +1029,8 @@ class Phase15CKeyExperimentTests(unittest.TestCase):
 # --- shared helpers for S01-S10 and latency statistics ----------------------
 
 def wait_until(predicate, timeout=3.0, interval=0.001):
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
+    deadline = _now_s() + timeout
+    while _now_s() < deadline:
         if predicate():
             return True
         time.sleep(interval)
@@ -1066,7 +1106,7 @@ class PausingLargeWriteSerial(TracingSerial):
                 self.write_calls += 1
                 self.sent_chunks.append(data[:split])
                 self.write_times.append({
-                    'at': time.monotonic(), 'bytes': len(data),
+                    'at': _now_s(), 'bytes': len(data),
                     'partial_bytes': split, 'paused': True})
                 self._condition.notify_all()
             self.write_entered.set()
@@ -1075,7 +1115,7 @@ class PausingLargeWriteSerial(TracingSerial):
             with self._condition:
                 self.sent_chunks.append(data[split:])
                 self.write_times.append({
-                    'at': time.monotonic(), 'bytes': len(data),
+                    'at': _now_s(), 'bytes': len(data),
                     'resumed_remainder': len(data) - split})
                 self._condition.notify_all()
             return
@@ -1160,7 +1200,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
             self.assertTrue(wait_until(
                 lambda: relay._ordinary_queue.qsize() ==
                 usb_link.PRIORITY_ORDINARY_QUEUE_MAX, timeout=2.0))
-            queue_full_at = time.monotonic()
+            queue_full_at = _now_s()
             self.assertEqual(relay._ordinary_queue.qsize(), 4)
             transport.feed(chain.ordinary_request(overflow_seq, 'camera.get'))
             overflow_frame = transport.wait_seq(overflow_seq, timeout=3.0)
@@ -1183,8 +1223,8 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
             self.assertEqual(result['link_generation'], 1)
             self.assertGreaterEqual(gateway.inside('live_preview.frame'), 1)
             self.assertEqual(gateway.reply_count('live_preview.frame'), 0)
-            self.assertLess(native_enter_at, time.monotonic())
-            release_at = time.monotonic()
+            self.assertLess(native_enter_at, _now_s())
+            release_at = _now_s()
             gateway.release('live_preview.frame')
             preview_frame = transport.wait_seq(preview_seq, timeout=3.0)
             self.assertIsNotNone(preview_frame)
@@ -1282,7 +1322,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
             # timeout: the barrier is still closed here.
             self.assertEqual(gateway.inside(key), 1)
             self.assertEqual(gateway.reply_count(key), before_replies)
-            release_at = time.monotonic()
+            release_at = _now_s()
             gateway.release(key)
             ordinary_frame = transport.wait_seq(ordinary_seq, timeout=3.0)
             self.assertIsNotNone(ordinary_frame, key)
@@ -1365,7 +1405,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
             self.assertFalse(transport.release.is_set())
             self.assertIsNone(transport.wait_seq(stop_seq, timeout=0.05))
             self.assertEqual(mount.stop_calls, 1)
-            release_at = time.monotonic()
+            release_at = _now_s()
             transport.release.set()
             release_write = True
             bin_frame = transport.wait_seq(preview_seq, timeout=3.0)
@@ -1425,7 +1465,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
             lambda: transport_a.pending_reads() >= 1, timeout=1.0))
         self.assertFalse(transport_a.wait_pending_empty(timeout=0.1))
         self.assertEqual(mount_a.stop_calls, 0)
-        resume_at = time.monotonic()
+        resume_at = _now_s()
         transport_a.resume_reads()
         self.assertTrue(wait_until(lambda: mount_a.stop_calls == 1, 3.0))
         native_enter_a = mount_a.stop_enter_at[0]
@@ -1457,7 +1497,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
             'seq': 1502, 'stop_id': stop_id_b,
             'touch_down_at': chain_b.firmware.last_touch_at,
             'ui_requested_at': chain_b.firmware.last_ui_requested_at,
-            'usb_send_at': time.monotonic(),
+            'usb_send_at': _now_s(),
             'requested_label': label_b,
         })
         self.assertEqual(applied_b['final_label'], 'Slew stopped')
@@ -1551,7 +1591,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
 
         def delayed_after_host_stop(params, timeout=None):
             status, headers, data = original(params, timeout=timeout)
-            host_stop_returned_at['at'] = time.monotonic()
+            host_stop_returned_at['at'] = _now_s()
             host_done.set()
             if not release_response.wait(3.0):
                 raise RuntimeError('late response release timed out')
@@ -1597,10 +1637,10 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
         # Wait on the firmware's real monotonic deadline, then apply timeout.
         deadline_ms = chain.firmware.ctx.deadline_ms
         self.assertTrue(wait_until(
-            lambda: time.monotonic() * 1000.0 >= deadline_ms + 2.0,
+            lambda: _now_s() * 1000.0 >= deadline_ms + 2.0,
             timeout=1.5))
         changed, timeout_label, timeout_reason = chain.firmware.timeout()
-        timeout_at = time.monotonic()
+        timeout_at = _now_s()
         events.append({'event': 'ui_timeout_unconfirmed', 'at': timeout_at})
         self.assertTrue(changed)
         self.assertEqual(timeout_label, 'Stop unconfirmed')
@@ -1613,7 +1653,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
         self.assertIsNotNone(late_frame)
         late_observed_at = late_frame['observed_at']
         applied = chain.firmware.apply_reply(late_frame)
-        chain.last_stop_confirm_at = time.monotonic()
+        chain.last_stop_confirm_at = _now_s()
         events.append({'event': 'late_ack_received_ignored',
                        'at': late_observed_at})
         self.assertEqual(applied['applied'], 0)
@@ -1757,7 +1797,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
         # Old firmware state is marked link-lost; fresh request on new link.
         chain2.firmware.lib.finder_stop_link_lost(
             ctypes.byref(chain2.firmware.ctx),
-            int(time.monotonic() * 1000), b'link_lost')
+            int(_now_s() * 1000), b'link_lost')
         chain2.firmware.touch_release()
         chain2.firmware = FirmwareStop()
         chain2.transport = second
@@ -1997,7 +2037,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
                 lambda events: any(item['kind'] == 'queued' and
                                    item['label'] == 'later_ordinary_callback'
                                    for item in events), timeout=2.0))
-            release_at = time.monotonic()
+            release_at = _now_s()
             blocker['release'].set()
             self.assertTrue(blocker['done'].wait(2.0))
             blocker['thread'].join(timeout=2.0)
@@ -2078,10 +2118,10 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
             self.assertEqual(mount.stop_calls, 0)
             deadline_ms = chain.firmware.ctx.deadline_ms
             self.assertTrue(wait_until(
-                lambda: time.monotonic() * 1000.0 >= deadline_ms + 2.0,
+                lambda: _now_s() * 1000.0 >= deadline_ms + 2.0,
                 timeout=1.5))
             changed, label, reason = chain.firmware.timeout()
-            timeout_at = time.monotonic()
+            timeout_at = _now_s()
             self.assertTrue(changed)
             self.assertEqual(label, 'Stop unconfirmed')
             self.assertEqual(reason, 'timeout')
@@ -2090,7 +2130,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
             self.assertEqual(mount.stop_calls, 0)
             # Release the uninterruptible callback: Stop eventually runs once,
             # but the late response must not overwrite the timeout result.
-            release_at = time.monotonic()
+            release_at = _now_s()
             blocker['release'].set()
             self.assertTrue(blocker['done'].wait(2.0))
             blocker['thread'].join(timeout=2.0)
@@ -2225,7 +2265,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
         self.assertEqual(label_a, 'STOP requested')
         deadline_ms = fs.ctx.deadline_ms
         self.assertTrue(wait_until(
-            lambda: time.monotonic() * 1000.0 >= deadline_ms + 1.0,
+            lambda: _now_s() * 1000.0 >= deadline_ms + 1.0,
             timeout=1.0))
         changed, label_timeout, reason = fs.timeout()
         self.assertTrue(changed)
@@ -2313,7 +2353,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
         out = ctypes.create_string_buffer(33)
         fs.lib.finder_stop_format_id(out, rnd)
         stop_id = out.value.decode('ascii')
-        now_ms = int(time.monotonic() * 1000)
+        now_ms = int(_now_s() * 1000)
         self.assertTrue(fs.lib.finder_stop_begin(
             ctypes.byref(fs.ctx), stop_id.encode('ascii'),
             DEVICE_ID.encode('ascii'), SESSION_ID.encode('ascii'),
@@ -2342,7 +2382,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
         second_begin_ok = fs.lib.finder_stop_begin(
             ctypes.byref(fs.ctx), duplicate_id.encode('ascii'),
             DEVICE_ID.encode('ascii'), SESSION_ID.encode('ascii'),
-            2, 2301, int(time.monotonic() * 1000), 5000)
+            2, 2301, int(_now_s() * 1000), 5000)
         self.assertFalse(second_begin_ok)
         self.assertEqual(fs.ctx.stop_id.decode('ascii'), stop_id)
         response = make_stop_reply_frame(
@@ -2585,7 +2625,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
         second_begin = chain.firmware.lib.finder_stop_begin(
             ctypes.byref(chain.firmware.ctx), duplicate_id.encode('ascii'),
             DEVICE_ID.encode('ascii'), SESSION_ID.encode('ascii'),
-            2, 2351, int(time.monotonic() * 1000), 5000)
+            2, 2351, int(_now_s() * 1000), 5000)
         self.assertFalse(second_begin)
         self.assertTrue(fs_active(chain.firmware))
         self.assertIsNone(transport.wait_seq(2350, timeout=0.05))
@@ -2783,7 +2823,7 @@ class Phase15CBlockingScenarioTests(unittest.TestCase):
             stop_frame, applied, _ = chain.finish_stop(started)
             self.assertEqual(applied['final_label'], 'Slew stopped')
             self.assertEqual(gateway.reply_count('mount.status'), 0)
-            release_at = time.monotonic()
+            release_at = _now_s()
             gateway.release('mount.status')
             ordinary_frame = transport.wait_seq(ordinary_seq, timeout=3.0)
             self.assertIsNotNone(ordinary_frame)
@@ -2945,7 +2985,7 @@ def nearest_rank_percentile(values, percent):
 class Phase15CLatencyStatisticsTests(unittest.TestCase):
     """At least 100 normal + 100 slow preemptible real-software-time samples.
 
-    All latency values are single-process time.monotonic() deltas (real
+    All latency values are single-process _now_s() deltas (real
     software time in this L1 host process).  LCD/panel touch time is not
     measured and is never synthesized.  S06 uninterruptible cases are reported
     separately in s06_*.json and excluded from these preemptible populations.
@@ -3027,8 +3067,8 @@ class Phase15CLatencyStatisticsTests(unittest.TestCase):
             self.assertEqual(gateway.reply_count('camera.get'),
                              ordinary_replies_before)
             self.assertGreater(native_enter_at, ordinary_entered_at)
-            self.assertLess(native_enter_at, time.monotonic())
-            ordinary_release_at = time.monotonic()
+            self.assertLess(native_enter_at, _now_s())
+            ordinary_release_at = _now_s()
             native_before_release = native_enter_at < ordinary_release_at
             stop_reply_before_release = frame['observed_at'] < ordinary_release_at
             self.assertTrue(native_before_release)
@@ -3212,7 +3252,7 @@ class Phase15CLatencyStatisticsTests(unittest.TestCase):
 
         stats = {
             'method': {
-                'clock': 'single-process time.monotonic() (real software time)',
+                'clock': 'single-process _now_s() (real software time)',
                 'real_software_time': True,
                 'virtual_time': False,
                 'lcd_or_panel_touch_time': 'NOT_MEASURED',

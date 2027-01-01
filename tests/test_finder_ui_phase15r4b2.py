@@ -115,10 +115,43 @@ class FixtureLayoutTests(unittest.TestCase):
         sh = (BENCH / 'compile.sh').read_text(encoding='utf-8')
         self.assertIn('-shared -Wl,-soname,"$BENCH_LIB"', sh)
         self.assertNotIn('-shared -no-pie', sh)
-        self.assertIn('gen_win32_shim.py', sh)
+        # 15R4B-7: the Linux shared object is linked from -fPIC objects only
+        self.assertIn('so|dylib) CFLAGS="$CFLAGS -fPIC"', sh)
         r0 = (ROOT / 'tests' / 'test_finder_ui_phase15r0.py').read_text(encoding='utf-8')
+        # 15R4B-7: every host UI object (stub, scan host, extracted firmware
+        # objects) is compiled with the platform flag list: -fPIC on
+        # Linux/macOS, -rdynamic at the Linux link.  The stub and scan host
+        # compiles must carry the same flags as compile_c (no bare compile).
+        self.assertNotIn("list(cc) + ['-std=gnu17', '-O0', '-I', str(base), '-c', str(base / 'lv_stub.c')", r0)
+        self.assertIn("_ui_host_compile_flags() + ['-std=gnu17', '-O0', '-I', str(base), '-c', str(base / 'lv_stub.c')", r0)
+        self.assertIn("_ui_host_compile_flags() + ['-std=gnu17', '-O0', '-I', str(base), '-I', str(shim), '-I', str(MAIN),", r0)
+        # 15R4B-7: Windows host builds: MinGW compiler fallback, compiler
+        # PATH for children, UTF-8 pipe decoding everywhere.
+        bench = (BENCH / 'bench.py').read_text(encoding='utf-8')
+        self.assertIn('def find_compiler(', bench)
+        self.assertIn('def env_with_windows_cc(', bench)
+        self.assertIn('def _child_env(', r0)
+        self.assertIn("'encoding': 'utf-8', 'errors': 'replace'", r0)
+        r1 = (ROOT / 'tests' / 'test_finder_ui_phase15r1.py').read_text(encoding='utf-8')
+        self.assertIn("encoding='utf-8', errors='replace'", r1)
+        r2 = (ROOT / 'tests' / 'test_finder_ui_phase15r2.py').read_text(encoding='utf-8')
+        self.assertIn("encoding='utf-8'", r2)
+        self.assertIn('gen_win32_shim.py', sh)
         self.assertIn("return ['-rdynamic']", r0)
         self.assertIn("return ['-fPIC']", r0)
+        # 15R4B-7: Windows timing: phase15c/r4a3/acceptance use a
+        # high-resolution clock (time.monotonic ticks at 15.625 ms there);
+        # the clock rule checks themselves are untouched.
+        r4a3 = (ROOT / 'tests' / 'test_finder_ui_phase15r4a3.py').read_text(encoding='utf-8')
+        self.assertIn('return _REAL_PERF_COUNTER_NS()', r4a3)
+        self.assertIn('_REAL_PERF_COUNTER_NS = time.perf_counter_ns', r4a3)
+        self.assertIn('def _host_clock_ns()', r4a3)
+        self.assertIn('def _wait_clock()', r4a3)
+        c = (ROOT / 'tests' / 'test_finder_ui_phase15c.py').read_text(encoding='utf-8')
+        self.assertIn('def _now_s()', c)
+        self.assertIn("return time.perf_counter_ns() / 1e9", c)
+        acc = (ROOT / 'tools' / 'phase15_acceptance.py').read_text(encoding='utf-8')
+        self.assertIn('def _now_s()', acc)
         r4a4 = (ROOT / 'tests' / 'test_finder_ui_phase15r4a4.py').read_text(encoding='utf-8')
         self.assertIn('sys.dont_write_bytecode = True', r4a4)
 

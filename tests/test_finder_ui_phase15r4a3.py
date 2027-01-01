@@ -96,13 +96,13 @@ def _sp():
     helper from the same pthread.  Monotonic within the process (the stack
     only grows down), relative values only."""
     if sys.platform != 'darwin':
-        return time.monotonic_ns()
+        return _host_clock_ns()
     try:
         lib = _sp_lib()
     except Exception:
         # No host C compiler for the stack-witness helper: fall back to the
         # host monotonic clock (all host timestamps in this module use it).
-        return time.monotonic_ns()
+        return _host_clock_ns()
     # the C helper reads pthread_get_stackaddr_np(pthread_self()) itself, so
     # the top is always the top of the thread that calls it (the main
     # thread, as in the probe call)
@@ -231,23 +231,79 @@ def _evidence_write(name, payload):
 
 # ---- one host clock: every threaded stage is stamped by ONE injector ------
 
+# 15R4B-7: the phase-15r4a3 host clock is one read taken exactly once per
+# call (never two reads that could disagree).
+#
+# On Windows the Python ``time.monotonic_ns()`` / ``time.monotonic()`` ticket
+# clock has a 15.625 ms granularity (GetTickCount64); a 1 ms press-to-STOP
+# chain repeatedly landed on the same tick, so a trace stamped by the harness
+# reply reader could share the press tick and the causal-order checks
+# (relay_rx_req before press, non-negative press-to-rx latency) failed.  The
+# host clock on Windows is therefore built from PERF_COUNTER 0 via
+# ``time.perf_counter_ns()`` (a monotonic, high-resolution source, 100 ns
+# units); POSIX keeps ``time.monotonic_ns()``.  The trace arithmetic is
+# unchanged: one source, one scale (ns), one stamp per event.
+#
+# The real clock functions are captured before any wrapper is installed (the
+# POSIX wrapper patches time.monotonic_ns itself, so reading the attribute at
+# call time would re-enter the wrapper).
+_REAL_MONOTONIC_NS = time.monotonic_ns
+_REAL_PERF_COUNTER_NS = time.perf_counter_ns
+
+
+def _wait_clock():
+    """15R4B-7: host clock for wait-loop deadlines and elapsed loops; same
+    high-resolution source as the stage stamps (Windows monotonic() ticks at
+    15.625 ms)."""
+    if sys.platform == 'win32':
+        return time.perf_counter()
+    return time.monotonic()
+
+
+def _real_clock_ns():
+    """The unwrapped high-resolution monotonic host clock (one read)."""
+    if sys.platform == 'win32':
+        return _REAL_PERF_COUNTER_NS()
+    return _REAL_MONOTONIC_NS()
+
+
+_HOST_CLOCK_WRAPPER = [None]
+
+
+def _host_clock_ns():
+    """The one high-resolution monotonic host clock used for every stage.
+    The injector wrapper is the entry point on every host while a chain is
+    active (non-Windows: time.monotonic_ns is patched, as before; Windows:
+    the wrapper is backed by perf_counter_ns and installed on the module's
+    time.monotonic_ns name).  Without an active wrapper a plain real read
+    is returned.  The wrapper's own real read never re-enters it."""
+    wrapper = _HOST_CLOCK_WRAPPER[0]
+    if wrapper is not None:
+        return wrapper()
+    # no active chain: the real high-resolution clock on every host (a plain
+    # read, identical to the real time.monotonic_ns on POSIX)
+    return _REAL_PERF_COUNTER_NS()
+
+
 class _HostClock(object):
-    """Wraps ``time.monotonic_ns`` (the one host clock).  Every trace record
-    is stamped with a value read through this wrapper.  For a call made by a
-    hooked code path, the hook arms a one-shot injector entry right before
-    the call; the wrapper then runs the round injector while holding its
-    re-entrancy guard, so the record's time and sequence are taken at that
-    call in clock order.  Calls made inside the wrapper's own handler do not
-    re-enter it."""
+    """Wraps the host clock.  Every trace record is stamped with a value read
+    through this wrapper.  For a call made by a hooked code path, the hook
+    arms a one-shot injector entry right before the call; the wrapper then
+    runs the round injector while holding its re-entrancy guard, so the
+    record's time and sequence are taken at that call in clock order.  Calls
+    made inside the wrapper's own handler do not re-enter it."""
 
     def __init__(self):
-        self.orig_ns = time.monotonic_ns
+        # 15R4B-7: high-resolution host clock (see _host_clock_ns)
+        self.orig_ns = _host_clock_ns
         self._local = threading.local()
         self.target = None          # round driver (has _inject)
         outer = self
 
         def _wrapped():
-            t = outer.orig_ns()
+            # one real clock read, never re-entered (the injector itself
+            # reads the plain clock through read_plain)
+            t = _real_clock_ns()
             if getattr(outer._local, 'busy', False):
                 return t
             outer._local.busy = True
@@ -262,14 +318,27 @@ class _HostClock(object):
 
     def read_plain(self):
         """Host monotonic_ns of the calling thread, no injector."""
-        return self.orig_ns()
+        return _real_clock_ns()
 
     def __enter__(self):
-        time.monotonic_ns = self._wrapped
+        # 15R4B-7: the wrapper is the injector entry point on every host.
+        # Non-Windows: time.monotonic_ns is patched, as it always was.
+        # Windows: monotonic_ns is the coarse ticket clock, so the wrapper
+        # (backed by perf_counter_ns) is installed and this module's readers
+        # (the injector-free _host_clock_ns) go through it while active.
+        _HOST_CLOCK_WRAPPER[0] = self._wrapped
+        if sys.platform == 'win32':
+            globals()['time'].monotonic_ns = self._wrapped
+        else:
+            time.monotonic_ns = self._wrapped
         return self
 
     def __exit__(self, *exc):
-        time.monotonic_ns = self.orig_ns
+        _HOST_CLOCK_WRAPPER[0] = None
+        if sys.platform == 'win32':
+            globals()['time'].monotonic_ns = self.orig_ns
+        else:
+            time.monotonic_ns = self.orig_ns
         return False
 
 
@@ -320,7 +389,7 @@ class GatewayRecordingEnv(FinderStopSimulationEnvironment):
     instant it is entered are recorded after the response completed.  The
     socket path, command dispatch, auth and Router are untouched."""
 
-    clock_ns = staticmethod(lambda: time.monotonic_ns())
+    clock_ns = staticmethod(lambda: _host_clock_ns())
 
     def __init__(self, token, adapter, binding, allowed_commands=None):
         FinderStopSimulationEnvironment.__init__(
@@ -401,10 +470,10 @@ class ChainHarness(object):
             self.stderr.append(line.rstrip('\n'))
 
     def next_line(self, timeout=10.0):
-        end = time.monotonic() + timeout
+        end = _wait_clock() + timeout
         with self._cond:
             while not self._q:
-                remain = end - time.monotonic()
+                remain = end - _wait_clock()
                 if remain <= 0:
                     return None
                 self._cond.wait(remain)
@@ -425,10 +494,10 @@ class ChainHarness(object):
                     self.proc.poll(), text[:40], self.stderr[-5:])) from error
             if prefix is None:
                 return None
-            end = time.monotonic() + timeout
+            end = _wait_clock() + timeout
             seen = []
-            while time.monotonic() < end:
-                line = self.next_line(min(0.5, max(0.01, end - time.monotonic())))
+            while _wait_clock() < end:
+                line = self.next_line(min(0.5, max(0.01, end - _wait_clock())))
                 if line is None:
                     continue
                 seen.append(line)
@@ -449,9 +518,9 @@ class ChainHarness(object):
     def collect(self, end_prefix, timeout=10.0):
         """Read lines until a line starting with end_prefix (consumed)."""
         out = []
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            line = self.next_line(min(0.5, max(0.01, end - time.monotonic())))
+        end = _wait_clock() + timeout
+        while _wait_clock() < end:
+            line = self.next_line(min(0.5, max(0.01, end - _wait_clock())))
             if line is None:
                 continue
             if line.startswith(end_prefix):
@@ -645,7 +714,7 @@ class LinkedChain(object):
             # the clock injector only when the relay writes the STOP REQ frame
             # (seq == relay_wire_ready['seq']).  The wall-clock enter/return
             # lists are kept for diagnostics only and never enter a latency.
-            t = time.monotonic_ns()
+            t = _host_clock_ns()
             self.worker_stop_enter.append(t)
             try:
                 gate = self.worker_gate
@@ -653,7 +722,7 @@ class LinkedChain(object):
                     gate(params, timeout)
                 return _orig_forward(params, timeout)
             finally:
-                self.worker_stop_return.append(time.monotonic_ns())
+                self.worker_stop_return.append(_host_clock_ns())
         self.relay._finder_stop_channel.forward_stop = _worker_forward
         self.worker_stop_enter = []
         self.worker_stop_return = []
@@ -663,7 +732,7 @@ class LinkedChain(object):
         orig_t_write = p15c.TracingSerial.write
 
         def _writer(serial_self, data):
-            t = time.monotonic_ns()
+            t = _host_clock_ns()
             data = bytes(data)
             if getattr(serial_self, '_suppress_wire_records', False):
                 return p15a.ScriptedSerialTransport.write(serial_self, data)
@@ -717,7 +786,7 @@ class LinkedChain(object):
             except Exception:
                 continue
             if ft == usb_link.FRAME_BIN and self.cur_round is None:
-                self._binary_frames.append({'seq': sq, 't_ns': time.monotonic_ns(),
+                self._binary_frames.append({'seq': sq, 't_ns': _host_clock_ns(),
                                             'data': bytes(body) if body is not None else b''})
                 self.rec('relay_bin_frame', seq=sq, bytes=len(body or b''))
 
@@ -853,8 +922,8 @@ class LinkedChain(object):
         n0 = len(self.transport.sent_bytes())
         for payload in usb_link.FrameDecoder().feed(wire):
             self.relay.handle_payload(payload)
-        end = time.monotonic() + 3.0
-        while time.monotonic() < end:
+        end = _wait_clock() + 3.0
+        while _wait_clock() < end:
             out = bytes(self.transport.sent_bytes())[n0:]
             if usb_link.FrameDecoder().feed(out):
                 return out
@@ -884,7 +953,7 @@ class LinkedChain(object):
                         stopctx_seq=kv.get('stopctx_seq'),
                         stopctx_gen=kv.get('stopctx_gen'),
                         stopctx_active=kv.get('stopctx_active'),
-                        at=time.monotonic_ns())
+                        at=_host_clock_ns())
         return kv
 
     def fetch_frames(self):
@@ -902,14 +971,14 @@ class LinkedChain(object):
     # -- shared trace --------------------------------------------------------
     def rec(self, stage, **extra):
         """Record a trace item with a host-clock read of the calling thread.
-        The read is a plain monotonic_ns of the host clock and is NOT fed to
+        The read is a plain host-clock read and is NOT fed to
         the injector: an injector stamp fires on the hooked code path's own
         read, never on the observer's record."""
         t = self.clock.read_plain()
         with self.trace_lock:
             self._seq[0] += 1
             item = {'stage': stage, 't_ns': t,
-                    'seq': self._seq[0], 'clock': 'time.monotonic_ns'}
+                    'seq': self._seq[0], 'clock': 'host_clock_ns'}
             if self.cur_round is not None:
                 item['round'] = self.cur_round
             item.update(extra)
@@ -922,7 +991,7 @@ class LinkedChain(object):
             self._seq[0] += 1
             item = {'stage': stage, 't_ns': int(t_ns), 'seq': self._seq[0],
                     'observed_by': 'clock_injector',
-                    'clock': 'time.monotonic_ns'}
+                    'clock': 'host_clock_ns'}
             if self.cur_round is not None:
                 item['round'] = self.cur_round
             item.update(extra)
@@ -1007,7 +1076,7 @@ class LinkedChain(object):
                         'stop_id': params.get('stop_id')}
             except Exception:
                 info = None
-            t_rx = time.monotonic_ns()
+            t_rx = _host_clock_ns()
             if info is not None and info['type'] == usb_link.FRAME_REQ:
                 self.rec_at(t_rx, 'relay_rx_req', seq=info['seq'],
                             command=info['command'],
@@ -1054,7 +1123,7 @@ class LinkedChain(object):
                          result_stopped=res.get('stopped'),
                          result_accepted=res.get('accepted'))
             if frame_type == usb_link.FRAME_BIN:
-                self._binary_frames.append({'seq': seq, 't_ns': time.monotonic_ns(),
+                self._binary_frames.append({'seq': seq, 't_ns': _host_clock_ns(),
                                             'data': bytes(body) if body is not None else b''})
                 self.rec('relay_bin_frame', seq=seq, bytes=len(body or b''))
             if frame_type == usb_link.FRAME_RESP:
@@ -1099,7 +1168,9 @@ class LinkedChain(object):
             # item_id); the record itself is the stamp (caller thread).
             # 15A labels every Action closure 'action': remember the inner
             # name by item id so enter/return report do_stop/observed/...
-            at = time.monotonic()
+            # 15R4B-7: high-resolution host clock in seconds (Windows
+            # monotonic() ticks at 15.625 ms and ties same-tick events)
+            at = _host_clock_ns() / 1e9
             if label == 'action' and kind == 'queued':
                 inner = getattr(self.clock._local, 'invoke_label', None)
                 if inner:
@@ -1177,7 +1248,7 @@ class LinkedChain(object):
                 raise
 
         def mount_stop_wrapped(mount_self):
-            t = time.monotonic_ns()
+            t = _host_clock_ns()
             same = (self.mount is mount_self)
             calls_before_this_enter = mount_self.stop_calls
             snap = self._native_snapshot(alive=same)
@@ -1261,7 +1332,7 @@ class LinkedChain(object):
         p15a.Phase15FakeMount.Stop(mount_self)
         if scenario is not None and 'after_stop_slewing' in scenario:
             mount_self._slewing_state = scenario['after_stop_slewing']
-        mount_self.stop_return_at.append(time.monotonic())
+        mount_self.stop_return_at.append(_host_clock_ns() / 1e9)
         mount_self._record('method_return', 'Stop')
         self.latched['native_stop_count_this_enter'] = mount_self.stop_calls
 
@@ -1348,8 +1419,8 @@ class LinkedChain(object):
 
     def _drain_tail(self, quiet_ms=40):
         quiet = quiet_ms / 1000.0
-        last = time.monotonic()
-        while time.monotonic() - last < quiet:
+        last = _wait_clock()
+        while _wait_clock() - last < quiet:
             self.h.cmd('CAPRUN 20', 'OK ')
             self.fetch_frames()
             time.sleep(0.004)
@@ -2216,7 +2287,7 @@ class LinkedRounds(object):
     def _force_inject_now(self, name, info):
         """Injector entry consumed on the test thread with a fresh host
         clock read (the hooked call returned without reading the clock)."""
-        t = time.monotonic_ns()
+        t = _host_clock_ns()
         with self.chain.trace_lock:
             entries = self._injector_entries.setdefault(self.chain.cur_round, {})
             entries[name] = dict(info or {})
@@ -2314,7 +2385,7 @@ class LinkedRounds(object):
         want_cmd = getattr(self, '_hold_command', None) or (barrier.command if barrier is not None else None)
         if barrier is not None and cmd == want_cmd and seq == barrier.seq:
             with barrier._lock:
-                barrier.entered_at = time.monotonic_ns()
+                barrier.entered_at = _host_clock_ns()
                 barrier.inside = 1
                 held = chain.held_ordinary
                 if held is None or held.get('seq') not in (None, seq):
@@ -2346,7 +2417,7 @@ class LinkedRounds(object):
             relay._serve_request(seq, request, record, device_id=device_id,
                                  generation=generation)
         finally:
-            t_done = time.monotonic_ns()
+            t_done = _host_clock_ns()
             if barrier is not None and seq == barrier.seq:
                 barrier.finished_at = t_done
                 barrier.ordinary_done = True
@@ -2386,7 +2457,7 @@ class LinkedRounds(object):
             chain.ordinary_seq = seq
             wire = self._ordinary_wire(seq, command or 'camera.status', params)
             for payload in usb_link.FrameDecoder().feed(wire):
-                chain.relay.handle_payload(payload, received_us=time.monotonic_ns())
+                chain.relay.handle_payload(payload, received_us=_host_clock_ns())
             return seq
         if b.seq is not None:
             return b.seq
@@ -2403,7 +2474,7 @@ class LinkedRounds(object):
             self._hold_command = None
         wire = self._ordinary_wire(b.seq, b.command, params)
         for payload in usb_link.FrameDecoder().feed(wire):
-            chain.relay.handle_payload(payload, received_us=time.monotonic_ns())
+            chain.relay.handle_payload(payload, received_us=_host_clock_ns())
         return b.seq
 
     def _feed_extra(self, command, params=None):
@@ -2411,7 +2482,7 @@ class LinkedRounds(object):
         seq = self._next_seq()
         wire = self._ordinary_wire(seq, command, params)
         for payload in usb_link.FrameDecoder().feed(wire):
-            self.chain.relay.handle_payload(payload, received_us=time.monotonic_ns())
+            self.chain.relay.handle_payload(payload, received_us=_host_clock_ns())
         return seq
 
     def _feed_stop_frame(self, frame):
@@ -2419,7 +2490,7 @@ class LinkedRounds(object):
         for payload in usb_link.FrameDecoder().feed(frame):
             chain.latched['stop_frame_fed'] = len(frame)
             chain.rec('stop_frame_fetched', frame_bytes=len(frame))
-            chain.relay.handle_payload(payload, received_us=time.monotonic_ns())
+            chain.relay.handle_payload(payload, received_us=_host_clock_ns())
             break
 
     @staticmethod
@@ -2449,7 +2520,7 @@ class LinkedRounds(object):
         formal pump and by the regression pumps that fetch the frame
         themselves."""
         chain = self.chain
-        t_tx = time.monotonic_ns()
+        t_tx = _host_clock_ns()
         sq, cmd = self._stop_req_identity(frame)
         chain.latched['wire_req_stop'] = {
             't_ns': t_tx, 'seq': sq, 'command': cmd,
@@ -2663,10 +2734,10 @@ class LinkedRounds(object):
                 # to the relay as soon as it appears.  The window is a host
                 # software wait; if it expires without a frame the press is
                 # released and the round is recorded as non-productive.
-                _h_end = time.monotonic() + float(self.hold_press)
-                _h_t0 = time.monotonic()
+                _h_end = _wait_clock() + float(self.hold_press)
+                _h_t0 = _wait_clock()
                 _h_v0 = int(_kv(h.cmd('CAPSNAP', 'capsnap')).get('stopctx_deadline', '0') or 0)
-                while time.monotonic() < _h_end:
+                while _wait_clock() < _h_end:
                     for f in chain.fetch_frames():
                         if chain._relay_stop_frame(f) and self._pending_stop_frame is None:
                             self._pending_stop_frame = f
@@ -2680,7 +2751,7 @@ class LinkedRounds(object):
                         if chain._relay_stop_frame(f):
                             self._pending_stop_frame = f
                             break
-                chain.latched['hold_press_window_ms'] = round((time.monotonic() - _h_t0) * 1e3, 3)
+                chain.latched['hold_press_window_ms'] = round((_wait_clock() - _h_t0) * 1e3, 3)
                 _h_v1 = int(_kv(h.cmd('CAPSNAP', 'capsnap')).get('stopctx_deadline', '0') or 0)
                 chain.latched['hold_press_window_virtual_ms'] = (_h_v0 and _h_v1 and (_h_v1 - _h_v0)) or None
                 chain.latched['hold_press_window_expired_without_frame'] = (
@@ -2889,8 +2960,8 @@ class LinkedRounds(object):
         relay wrote the STOP reply to the transport (or the timeout)."""
         chain = self.chain
         h = chain.h
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        end = _wait_clock() + timeout
+        while _wait_clock() < end:
             h.cmd('CAPRUN 20', 'OK ')
             for f in chain.fetch_frames():
                 if (not stop_fed and chain.cur_round is not None and
@@ -2926,8 +2997,8 @@ class LinkedRounds(object):
         and sample the raw C status.  No UI commit is fabricated here."""
         chain = self.chain
         h = chain.h
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
+        end = _wait_clock() + timeout
+        while _wait_clock() < end:
             self._wire_scan()
             ready = chain.latched.get('relay_wire_ready')
             if ready is None and pump_more:
@@ -3184,14 +3255,14 @@ class LinkedRounds(object):
         RX (when the relay wrote it) and run a few tail slices."""
         chain = self.chain
         h = chain.h
-        deadline = time.monotonic() + 4.0
+        deadline = _wait_clock() + 4.0
         seq = barrier.seq
         delivered = False
         # the ordinary reply frame written by the relay is delivered to the
         # firmware RX (kept off the STOP round's trace: it is not part of
         # the STOP chain and would postdate ordinary_done)
         n0 = len(chain.trace_snapshot())
-        while time.monotonic() < deadline:
+        while _wait_clock() < deadline:
             self._wire_scan()
             if seq is None:
                 break
@@ -3227,10 +3298,10 @@ class LinkedRounds(object):
         chain = self.chain
         h = chain.h
         seq = chain.ordinary_seq
-        deadline = time.monotonic() + timeout
+        deadline = _wait_clock() + timeout
         frame = None
         if seq is not None:
-            while time.monotonic() < deadline:
+            while _wait_clock() < deadline:
                 if chain._raw_frame_for(seq, 'ordinary') is not None:
                     frame = chain._raw_frame_for(seq, 'ordinary')
                     break
@@ -4515,7 +4586,7 @@ class _RestJsonServer(object):
                 except Exception:
                     doc = {}
                 cmd = doc.get('command')
-                server_self.log.append({'at': time.monotonic_ns(), 'command': cmd})
+                server_self.log.append({'at': _host_clock_ns(), 'command': cmd})
                 data = (server_self.preview_jpeg if cmd == 'live_preview.frame'
                         else json.dumps({'ok': True, 'result': {'command': cmd}}).encode())
                 ctype = 'image/jpeg' if cmd == 'live_preview.frame' else 'application/json'
@@ -4590,10 +4661,10 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
             'body': None, 'headers': {'X-Preview-Force-Full': '1',
                                       'X-Preview-Host': 'preview-json'}}, SECRET)
         for payload in usb_link.FrameDecoder().feed(wire):
-            chain.relay.handle_payload(payload, received_us=time.monotonic_ns())
-        end = time.monotonic() + 4.0
+            chain.relay.handle_payload(payload, received_us=_host_clock_ns())
+        end = _wait_clock() + 4.0
         got = None
-        while time.monotonic() < end:
+        while _wait_clock() < end:
             for f in chain._binary_frames[base:]:
                 if f['seq'] == pseq:
                     got = f
@@ -4787,8 +4858,8 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
             st.start()
             # the STOP chain runs in stop_thread; this thread only waits for
             # the relay STOP reply on the wire
-            end = time.monotonic() + 10.0
-            while time.monotonic() < end and st.is_alive():
+            end = _wait_clock() + 10.0
+            while _wait_clock() < end and st.is_alive():
                 st.join(0.05)
             st.join(5.0)
             qfull_after = q.qsize() == q.maxsize
@@ -4890,9 +4961,9 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
         STOP deadline; deadline_mode: run the virtual clock past the 5000 ms
         deadline while the adapter stays busy)."""
         def pump(timeout):
-            end = time.monotonic() + timeout
+            end = _wait_clock() + timeout
             stop_fed = False
-            while time.monotonic() < end and not occ['entered']:
+            while _wait_clock() < end and not occ['entered']:
                 chain.h.cmd('CAPRUN 3', 'OK ')
                 for f in chain.fetch_frames():
                     if (not stop_fed and 'stop_frame_fed' not in chain.latched and
@@ -4906,8 +4977,8 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
                 return False
             # the adapter handler is occupied; the harness virtual clock does
             # not advance here while the ordinary checks run
-            t_end = time.monotonic() + 3.0
-            while time.monotonic() < t_end:
+            t_end = _wait_clock() + 3.0
+            while _wait_clock() < t_end:
                 if any(s['stage'] == 'http_request' for s in chain.trace_snapshot()):
                     break
                 time.sleep(0.002)
@@ -4925,8 +4996,8 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
             occ_probe['checked'] = True
             if deadline_mode:
                 # keep the adapter occupied while virtual time passes the deadline
-                t0 = time.monotonic()
-                while time.monotonic() - t0 < 8.0:
+                t0 = _wait_clock()
+                while _wait_clock() - t0 < 8.0:
                     chain.h.cmd('CAPRUN 500', 'OK ')
                     chain.fetch_frames()
                     snap = chain._capsnap()
@@ -4940,8 +5011,8 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
             occ['release'].set()
             # after release the adapter returns; deliver the late result to
             # the C as any reply (the terminal unconfirmed state must ignore it)
-            t_end = time.monotonic() + 5.0
-            while time.monotonic() < t_end:
+            t_end = _wait_clock() + 5.0
+            while _wait_clock() < t_end:
                 if chain.latched.get('adapter_result') is not None:
                     break
                 time.sleep(0.005)
@@ -4956,8 +5027,8 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
                 # the adapter result is ready (adapter_result latched by the
                 # handler wrapper); the relay writes the late RESP frame only
                 # after its stop worker thread runs
-                t_wait = time.monotonic() + 5.0
-                while frame is None and time.monotonic() < t_wait:
+                t_wait = _wait_clock() + 5.0
+                while frame is None and _wait_clock() < t_wait:
                     for t_ns, ft, sq, doc, body, raw in chain._decode_wire(
                             list(chain.wire_all)):
                         if ft != usb_link.FRAME_RESP or not isinstance(doc, dict):
@@ -5137,8 +5208,8 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
             # the relay answers the rejected request asynchronously (writer
             # thread): wait for its RESP on the wire
             status = None
-            t_end = time.monotonic() + 3.0
-            while status is None and time.monotonic() < t_end:
+            t_end = _wait_clock() + 3.0
+            while status is None and _wait_clock() < t_end:
                 status = chain._reply_status_for(rejected)
                 time.sleep(0.005)
             self.assertEqual(status, 503)
@@ -5261,9 +5332,9 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
         # the context timed out)
         r['ctx_while_occupied'] = _kv(chain.h.cmd('CTXSTOP', 'OK ctxstop'))
         # the relay wrote exactly one STOP reply frame for the STOP request
-        t_start = time.monotonic()
+        t_start = _wait_clock()
         snap = chain._capsnap()
-        while snap.get('stopctx_state') == '1' and time.monotonic() - t_start < 8.0:
+        while snap.get('stopctx_state') == '1' and _wait_clock() - t_start < 8.0:
             chain.h.cmd('CAPRUN 500', 'OK ')
             chain.fetch_frames()
             snap = chain._capsnap()
@@ -5284,8 +5355,8 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
         self.assertEqual(len(reply_frames), 1, reply_frames)
         # late success reply cannot change the terminal unconfirmed state
         frame = None
-        t_wait = time.monotonic() + 4.0
-        while frame is None and time.monotonic() < t_wait:
+        t_wait = _wait_clock() + 4.0
+        while frame is None and _wait_clock() < t_wait:
             with chain.wire_lock:
                 recs = list(chain.wire_all)
             for t_ns, ft, sq, doc, body, raw in chain._decode_wire(recs):
@@ -5443,9 +5514,9 @@ class Phase15R4A3RegressionTests(unittest.TestCase):
             'headers': {}}, SECRET)
         n0 = len(chain.wire_all)
         for payload in usb_link.FrameDecoder().feed(wire):
-            chain.relay.handle_payload(payload, received_us=time.monotonic_ns())
-        end = time.monotonic() + 3.0
-        while time.monotonic() < end:
+            chain.relay.handle_payload(payload, received_us=_host_clock_ns())
+        end = _wait_clock() + 3.0
+        while _wait_clock() < end:
             with chain.wire_lock:
                 w = list(chain.wire_all[n0:])
             for t_ns, ft, sq, doc, body, raw in chain._decode_wire(w):

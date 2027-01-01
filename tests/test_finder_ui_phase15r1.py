@@ -80,7 +80,12 @@ class R1Harness15R1Tests(unittest.TestCase):
 
     @classmethod
     def _run(cls, sel='all'):
-        proc = subprocess.run([str(cls.exe), 'r1', sel], capture_output=True, text=True, timeout=60)
+        # 15R4B-7: the harness prints UTF-8 JSON (labels carry U+2026).
+        # Windows decodes an undecorated text pipe with the ANSI code
+        # page, which turns the ellipsis into U+FFFD.
+        proc = subprocess.run([str(cls.exe), 'r1', sel], capture_output=True, text=True,
+                              encoding='utf-8', errors='replace', timeout=60,
+                              env=r0._child_env())
         if proc.returncode != 0:
             raise AssertionError('ui_r0 r1 %s failed: %s' % (sel, proc.stderr[-2000:]))
         return [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]

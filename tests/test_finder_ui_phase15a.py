@@ -13,6 +13,7 @@ import http.server
 import json
 import os
 import queue
+import sys
 import tempfile
 import threading
 import time
@@ -25,6 +26,17 @@ import bridge.usb_link as usb_link
 from bridge.core import BridgeError
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def _now_s():
+    """15R4B-7: high-resolution host clock in seconds for fake-gateway/mount
+    event stamps (Windows time.monotonic() ticks at 15.625 ms, so a 1 ms
+    STOP chain produced equal stamps and strict order checks failed)."""
+    if sys.platform == 'win32':
+        return time.perf_counter_ns() / 1e9
+    return time.monotonic()
+
+
 TOKEN = 'phase15a-sim-token-0123456789abcdef'
 DEVICE_ID = 'phase15a-sim-device-0001'
 SECRET = b'\x5a' * 32
@@ -98,7 +110,7 @@ class ScriptedSerialTransport(object):
             return self._condition.wait_for(lambda: not self._reads, timeout)
 
     def read(self, timeout=0.1):
-        deadline = time.monotonic() + max(0.0, timeout)
+        deadline = _now_s() + max(0.0, timeout)
         with self._condition:
             self.read_calls += 1
             while True:
@@ -108,7 +120,7 @@ class ScriptedSerialTransport(object):
                     break
                 if self.closed:
                     raise OSError('scripted serial closed')
-                remaining = deadline - time.monotonic()
+                remaining = deadline - _now_s()
                 if remaining <= 0:
                     return b''
                 self._condition.wait(remaining)
@@ -195,7 +207,7 @@ class BlockingGateway(object):
                 command = document.get('command') if isinstance(document, dict) else None
                 authorized = (isinstance(document, dict) and
                               document.get('token') == TOKEN)
-                entered_at = time.monotonic()
+                entered_at = _now_s()
                 with gateway._condition:
                     gateway.calls.append({
                         'command': command, 'path': self.path,
@@ -211,7 +223,7 @@ class BlockingGateway(object):
                 if blocked_here:
                     gateway._entered[command].set()
                     gateway._gates[command].wait(10.0)
-                finished_at = time.monotonic()
+                finished_at = _now_s()
                 with gateway._condition:
                     gateway.events.append({
                         'event': 'http_reply', 'command': command,
@@ -238,7 +250,7 @@ class BlockingGateway(object):
 
     def release(self, command):
         with self._condition:
-            self._released_at[command] = time.monotonic()
+            self._released_at[command] = _now_s()
             self.events.append({'event': 'barrier_release', 'command': command,
                                 'at': self._released_at[command]})
             self._condition.notify_all()
@@ -247,14 +259,14 @@ class BlockingGateway(object):
             gate.set()
 
     def wait_event(self, event_name, command=None, timeout=3.0):
-        deadline = time.monotonic() + timeout
+        deadline = _now_s() + timeout
         with self._condition:
             while True:
                 for item in self.events:
                     if item.get('event') == event_name and (
                             command is None or item.get('command') == command):
                         return True
-                remaining = deadline - time.monotonic()
+                remaining = deadline - _now_s()
                 if remaining <= 0:
                     return False
                 self._condition.wait(remaining)
@@ -299,7 +311,7 @@ class SimulatedDispatcher(object):
     def _record(self, kind, label, item_id):
         with self._condition:
             self.events.append({'kind': kind, 'label': label,
-                                'id': item_id, 'at': time.monotonic()})
+                                'id': item_id, 'at': _now_s()})
             self._condition.notify_all()
 
     def _run(self):
@@ -333,12 +345,12 @@ class SimulatedDispatcher(object):
         return outcome.get('value')
 
     def wait_for(self, predicate, timeout=3.0):
-        deadline = time.monotonic() + timeout
+        deadline = _now_s() + timeout
         with self._condition:
             while True:
                 if predicate(list(self.events)):
                     return True
-                remaining = deadline - time.monotonic()
+                remaining = deadline - _now_s()
                 if remaining <= 0:
                     return False
                 self._condition.wait(remaining)
@@ -444,7 +456,7 @@ class Phase15FakeMount(object):
             self.events.append({'seq': self._sequence, 'kind': kind,
                                 'name': name, 'args': list(args),
                                 'generation': self.generation,
-                                'at': time.monotonic(), **details})
+                                'at': _now_s(), **details})
 
     def native_events(self):
         with self._lock:
@@ -665,8 +677,8 @@ class Phase15ASimulationTests(unittest.TestCase):
 
         # Reconnect: simulated read error triggers reopen to the second port.
         first.feed(('error', OSError('simulated unplug')))
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline and not any(
+        deadline = _now_s() + 3.0
+        while _now_s() < deadline and not any(
                 name == 'usb_link_reopened' for name, _kw in logs):
             time.sleep(0.01)
         self.assertTrue(any(name == 'usb_link_reopened' for name, _kw in logs))
@@ -689,8 +701,8 @@ class Phase15ASimulationTests(unittest.TestCase):
         self.assertTrue(first.wait_writes(1))
         before = relay.timing_snapshot(limit=32)
         first.feed(('error', OSError('simulated unplug')))
-        deadline = time.monotonic() + 3.0
-        while time.monotonic() < deadline and not any(
+        deadline = _now_s() + 3.0
+        while _now_s() < deadline and not any(
                 name == 'usb_link_reopened' for name, _kw in logs):
             time.sleep(0.01)
         second.feed(request_frame(7, 'scope.status'))
@@ -726,7 +738,7 @@ class Phase15ASimulationTests(unittest.TestCase):
                                             timeout=0.05))
         # The relay read loop is synchronously inside the ordinary forward.
         # Feed a second complete request while the barrier is still closed.
-        second_fed_at = time.monotonic()
+        second_fed_at = _now_s()
         transport.feed(second_wire[:len(second_wire) // 2])
         transport.feed(second_wire[len(second_wire) // 2:])
         self.assertEqual(transport.pending_reads(), 2)
@@ -746,7 +758,7 @@ class Phase15ASimulationTests(unittest.TestCase):
             'second_entered_during_probe_window': second_entered_while_blocked,
         }
         self.assertFalse(second_entered_while_blocked)
-        release_at = time.monotonic()
+        release_at = _now_s()
         gateway.release('sky.annotation.targets')
         self.assertTrue(gateway.wait_event('http_enter', 'camera.get'))
         self.assertTrue(transport.wait_writes(2))

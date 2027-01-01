@@ -76,12 +76,15 @@ class UsbHarness(object):
 
     def __init__(self, device_id=DEVICE_ID):
         exe = self.build()
-        env = dict(os.environ)
+        env = dict(r0._child_env() or os.environ)
         env['PHASE15R2_DEVICE_ID'] = device_id
         env['PHASE15R2_SECRET'] = SECRET.hex()
+        # 15R4B-7: the harness prints UTF-8 labels ('Stopping\u2026'); decode
+        # the pipes as UTF-8 on every host (Windows defaults to ANSI).
         self.proc = subprocess.Popen(
             [str(exe)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, bufsize=1, env=env)
+            stderr=subprocess.PIPE, text=True, encoding='utf-8',
+            errors='replace', bufsize=1, env=env)
 
     def send(self, command):
         self.proc.stdin.write(command + '\n')

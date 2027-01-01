@@ -18,6 +18,25 @@ import types
 import unittest
 from pathlib import Path
 
+
+def _host_cc():
+    """15R4B-7: path of the host C compiler (shared lookup: Windows MSYS2
+    UCRT64 MinGW-w64 on PATH, else the known MinGW/cc directories)."""
+    import importlib.util
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location(
+        '_p15_bench_loader',
+        str(root / 'tests' / 'fixtures' / 'esp32_finder' / 'bench' / 'bench.py'))
+    module = importlib.util.module_from_spec(spec)
+    saved = sys.dont_write_bytecode
+    sys.dont_write_bytecode = True
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = saved
+    cc = module.find_compiler()
+    return cc[0] if cc else None
+
 ROOT = Path(__file__).resolve().parents[1]
 TESTS = Path(__file__).resolve().parent
 if str(TESTS) not in sys.path:
@@ -2453,7 +2472,7 @@ class Phase15EFirmwareSimUiTests(unittest.TestCase):
         import subprocess
         fw = ROOT / 'firmware'
         main_dir = fw / 'main'
-        cc = shutil.which('cc') or shutil.which('clang') or shutil.which('gcc')
+        cc = _host_cc()
         if cc is None:
             self.skipTest('no host C compiler (cc/clang/gcc) available; required for Phase 15E host C tests')
         temp = tempfile.TemporaryDirectory(prefix='phase15e-c-')
