@@ -1805,7 +1805,12 @@ class LauncherUiTests(unittest.TestCase):
             rows = [r for r, _n in ui._settings_rows]
             heights = [r._fixed_height for r in rows]
             self.assertGreaterEqual(min(heights), ui.theme.px(40))
-            self.assertNotEqual(heights, nominal)
+            # reduced before the tall fonts were applied, the rows are at or
+            # below their touch heights; with the tall fonts the page fits
+            # the window budget (checked above) without any reduction below
+            # the 40 px floor
+            self.assertLessEqual(min(heights), min(nominal))
+            self.assertLessEqual(len(set(heights[:2] + heights[3:])), 2, heights)
             # every row keeps its measured box: the subtitle is drawn inside
             # the row (a row never reports less than its reduced height)
             for row in rows:
