@@ -155,7 +155,7 @@ class FixtureLayoutTests(unittest.TestCase):
         self.assertIn('p15_host_clock_now_ns', (BENCH / 'p15_host_clock.h').read_text(encoding='utf-8'))
         self.assertIn('int64_t p15_bench_host_clock_ns(void)', (BENCH / 'bench_api.h').read_text(encoding='utf-8'))
         self.assertIn('#include "p15_host_clock.h"', (BENCH / 'bench_glue.c').read_text(encoding='utf-8'))
-        self.assertIn('lib.p15_bench_host_clock_ns', r4a3)
+        self.assertIn("getattr(r4a4.B.Bench(r4a4._harness('sim')).lib, 'p15_bench_host_clock_ns')", r4a3)
         self.assertNotIn('_sp_lib', r4a3)
         self.assertIn('def _usb_harness_check(self, exe):', r0)
         self.assertIn("'usb_r0 probe exit 0x%08X (expected 0): %s'", r0)
@@ -170,6 +170,11 @@ class FixtureLayoutTests(unittest.TestCase):
         gen = (BENCH / 'gen_win32_shim.py').read_text(encoding='utf-8')
         self.assertIn("['-g', '--defined-only'], ['-gU']", gen)
         self.assertIn('header-only names not defined by the objects', gen)
+        # every p15_* function bench_glue.c defines is a bench entry point of
+        # the DLL (also those bench_api.h never declared); an unusable nm
+        # listing falls back to exporting every header name (never empty)
+        self.assertIn("'bench_glue.c'", gen)
+        self.assertIn('nm listing unusable', gen)
         self.assertIn('"$OUT/bench_exports.def" $OBJS', sh)
         # the real main.c entry (renamed app_main at compile) is exported by
         # name for lib.app_main(); static-library symbols are not exported

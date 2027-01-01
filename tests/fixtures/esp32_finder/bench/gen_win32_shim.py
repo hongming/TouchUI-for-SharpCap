@@ -24,6 +24,17 @@ for m in re.finditer(r'(?m)^\s*(?:[A-Za-z_][A-Za-z0-9_ ]*?\**\s*)?\b(p15_[A-Za-z
     names.append(m.group(1))
 for m in re.finditer(r'\bextern\s+[^;]*?\b(g_p15_[A-Za-z0-9_]+)\b', src):
     names.append(m.group(1))
+# 15R4B-7: bench_glue.c also defines harness entry points that bench_api.h
+# never declared (and the macOS shim therefore never forwarded), but the
+# tests call them on the library: p15_refresh_optics_profiles,
+# p15_set_sync_ctx_for_test.  Every `p15_*` function defined in bench_glue.c
+# is part of the bench API of the PE DLL.
+_glue = os.path.join(os.path.dirname(os.path.abspath(sys.argv[1])), 'bench_glue.c')
+if os.path.isfile(_glue):
+    _gsrc = open(_glue, encoding='utf-8', errors='replace').read()
+    _gsrc = re.sub(r'/\*.*?\*/', ' ', _gsrc, flags=re.S)
+    for m in re.finditer(r'(?m)^[A-Za-z_][A-Za-z0-9_ \t\*]*?\b(p15_[A-Za-z0-9_]+)\s*\([^;{]*\)\s*\{', _gsrc):
+        names.append(m.group(1))
 seen, out = set(), []
 for n in names:
     if n not in seen:
@@ -44,6 +55,7 @@ if objects:
     err = ''
     # GNU nm (MinGW-w64, ELF): -g --defined-only; Darwin ld64 nm / LLVM nm:
     # -gU (global, defined only).  nm prints leading '_' for Mach-O only.
+    targets = set(out) | set(['app_main'])
     for flags in (['-g', '--defined-only'], ['-gU']):
         try:
             proc = subprocess.run([cc] + flags + objects, capture_output=True,
@@ -65,14 +77,25 @@ if objects:
             if len(parts) < 3:
                 continue
             t, name = parts[1], parts[-1]
-            if t in ('U', 'w', 'v'):
+            # only the defined-symbol type letters; anything else (U, w, v,
+            # a header line such as "file.o:", an unrecognised format) is
+            # skipped.  Mach-O names carry one leading '_' (not '__').
+            if t not in ('T', 't', 'D', 'd', 'B', 'b', 'R', 'r', 'S', 's',
+                         'C', 'G', 'g', 'I', 'i', 'V', 'A', 'N', 'E'):
                 continue
-            if name.startswith('__') and name[1:] in seen:
+            if name.startswith('_') and name[1:] in targets:
                 name = name[1:]
             defined.add(name)
         break
-    if defined is None:
-        sys.stderr.write('win32 shim: nm failed, exporting every header name: %s\n' % err)
+    if defined is None or not any(n in defined for n in out):
+        # 15R4B-7: a working nm always lists harness symbols (bench_glue.c
+        # and standin_rt.c define them on every host).  No overlap means the
+        # symbol listing failed or uses a format this filter does not read:
+        # a filtered export list would be empty and the DLL would load
+        # without any bench entry point, so every header name is exported
+        # instead (no regression, never an empty DLL).
+        sys.stderr.write('win32 shim: nm listing unusable (%s), exporting every header name\n'
+                         % (err or 'no listed harness symbol'))
     else:
         dropped = [n for n in out if n not in defined]
         out = [n for n in out if n in defined]

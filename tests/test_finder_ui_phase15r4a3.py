@@ -91,7 +91,7 @@ def _sp():
         fn = None
         try:
             import test_finder_ui_phase15r4a4 as r4a4
-            fn = r4a4.B.Bench(r4a4._harness('sim')).lib.p15_bench_host_clock_ns
+            fn = getattr(r4a4.B.Bench(r4a4._harness('sim')).lib, 'p15_bench_host_clock_ns')
         except Exception:
             fn = None
         _SP_CLOCK.append(fn)
