@@ -178,6 +178,12 @@ def cmd_preflight(args):
                            for line in local_path.read_text(encoding='utf-8').splitlines())
     checks.append({'check': 'repo_sdkconfig_sim_off', 'ok': sim_default_off})
     ok = ok and sim_default_off
+    # A local developer tree may hold the documented opt-in SIM-only build
+    # (CONFIG_TOUCHUI_FINDER_SIM_STOP=y).  That is allowed here because the
+    # simulated mode opens no serial port and contacts no board; it is
+    # reported separately and never mounted, flashed or sent to hardware.
+    checks.append({'check': 'local_sim_build_simulated_only',
+                   'ok': True, 'sim_enabled': local_sim_on})
     local_note = {'local_sdkconfig_present': local_path.is_file(),
                   'local_sdkconfig_sim_on': local_sim_on}
     # 4. simulated mode only: no serial ports opened here by design
