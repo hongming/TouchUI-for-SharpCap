@@ -68,7 +68,7 @@ python tools/control_behavior_test.py
 
 ### ESP32 Finder host simulation (experimental branch)
 
-- `tests/test_finder_ui_phase15*.py` compile the real firmware C modules (and, for the STOP/Sync simulation, the offline LVGL bench in `tests/fixtures/esp32_finder/bench/`) on the host. They need a C compiler (`cc`, `clang` or `gcc`) and run on Linux and macOS; Windows runs the remaining tests and skips the host-C parts. Nothing touches a serial port, board, SharpCap or Gateway.
+- `tests/test_finder_ui_phase15*.py` compile the real firmware C modules (and, for the STOP/Sync simulation, the offline LVGL bench in `tests/fixtures/esp32_finder/bench/`) on the host. They need a C compiler (`cc`, `clang` or `gcc`; on Windows the MSYS2 UCRT64 MinGW-w64 `gcc`, found on `PATH` or in the known `msys64` directories) and run on Linux, macOS and Windows. On Windows the bench library is a PE DLL shim over the harness executable, harness output is decoded as UTF-8, and the STOP/Sync timing uses the high-resolution Windows monotonic clock (`time.perf_counter_ns`; Windows `time.monotonic` ticks at 15.625 ms). A host without any C compiler skips the host-C tests with an explicit reason. Nothing touches a serial port, board, SharpCap or Gateway.
 - `python3 tools/phase15_acceptance.py --samples 5` runs the L1 simulation acceptance (host-compiled firmware STOP/Sync C logic, real `UsbLinkRelay` against in-process fakes, read-only main-axis resolver) with synthetic data only.
 - On a busy CI host the formal STOP timing test re-runs a round once when its first pass failed only on a host-scheduling latency budget (`timing_retry_rounds` in the summary); STOP loss, duplicate stop, wrong confirmation or attribution failures are never retried.
 
