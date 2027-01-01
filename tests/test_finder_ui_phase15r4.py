@@ -50,9 +50,17 @@ class R4StructuresAndGatesTests(unittest.TestCase):
         cfg = self.read('firmware/main/finder_config.h')
         self.assertIn('#ifdef CONFIG_TOUCHUI_FINDER_SIM_STOP', cfg)
         self.assertIn('#define FINDER_SIM_STOP_ENABLED 0', cfg)
-        sdkconfig = self.read('firmware/sdkconfig')
-        self.assertNotIn('CONFIG_TOUCHUI_FINDER_SIM_STOP=y', sdkconfig)
-        self.assertIn('# CONFIG_TOUCHUI_FINDER_SIM_STOP is not set', sdkconfig)
+        # 15R4B-6: the generated firmware/sdkconfig is not committed; the
+        # committed default configuration is sdkconfig.defaults (the SIM
+        # option is default-off in Kconfig and never enabled there).  If a
+        # local generated sdkconfig exists it must not enable SIM either.
+        defaults = self.read('firmware/sdkconfig.defaults')
+        self.assertNotIn('CONFIG_TOUCHUI_FINDER_SIM_STOP', defaults)
+        local = ROOT / 'firmware' / 'sdkconfig'
+        if local.is_file():
+            sdkconfig = local.read_text(encoding='utf-8')
+            self.assertNotIn('CONFIG_TOUCHUI_FINDER_SIM_STOP=y', sdkconfig)
+            self.assertIn('# CONFIG_TOUCHUI_FINDER_SIM_STOP is not set', sdkconfig)
         cmake = self.read('firmware/main/CMakeLists.txt')
         block = cmake[cmake.index('if(CONFIG_TOUCHUI_FINDER_SIM_STOP)'):
                       cmake.index('endif()', cmake.index('if(CONFIG_TOUCHUI_FINDER_SIM_STOP)'))]

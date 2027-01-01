@@ -146,9 +146,22 @@ def cmd_preflight(args):
         present = (ROOT / rel).is_file()
         checks.append({'check': 'source:' + rel, 'ok': present})
         ok = ok and present
-    # 3. default product gate: SIM flag must not be enabled in repo sdkconfig
-    sdkconfig = (ROOT / 'firmware' / 'sdkconfig').read_text(encoding='utf-8')
-    sim_on = 'CONFIG_TOUCHUI_FINDER_SIM_STOP=y' in sdkconfig
+    # 3. default product gate: SIM flag must not be enabled in the committed
+    # default configuration (sdkconfig.defaults; generated sdkconfig is not
+    # committed).  A local generated sdkconfig, if present, must keep it off.
+    defaults_path = ROOT / 'firmware' / 'sdkconfig.defaults'
+    defaults = defaults_path.read_text(encoding='utf-8') if defaults_path.is_file() else ''
+    sim_on = False
+    for line in defaults.splitlines():
+        st = line.strip()
+        if st.startswith('CONFIG_TOUCHUI_FINDER_SIM_STOP='):
+            sim_on = st != 'CONFIG_TOUCHUI_FINDER_SIM_STOP=n'
+    local_path = ROOT / 'firmware' / 'sdkconfig'
+    if local_path.is_file():
+        for line in local_path.read_text(encoding='utf-8').splitlines():
+            st = line.strip()
+            if st.startswith('CONFIG_TOUCHUI_FINDER_SIM_STOP='):
+                sim_on = sim_on or st != 'CONFIG_TOUCHUI_FINDER_SIM_STOP=n'
     checks.append({'check': 'repo_sdkconfig_sim_off', 'ok': not sim_on})
     ok = ok and not sim_on
     # 4. simulated mode only: no serial ports opened here by design

@@ -594,10 +594,20 @@ class R4A5ReplayHostCTests(unittest.TestCase):
         self.assertIn('"default_build":true', out)
         self.assertIn('"export_ok":0', out)
         self.assertIn('"export_bytes":0', out)
-        # CONFIG_TOUCHUI_FINDER_SIM_STOP ships unset in the firmware config
-        kconfig = (ROOT / 'firmware' / 'sdkconfig').read_text(encoding='utf-8',
-                                                              errors='replace')
-        self.assertIn('# CONFIG_TOUCHUI_FINDER_SIM_STOP is not set', kconfig)
+        # CONFIG_TOUCHUI_FINDER_SIM_STOP is default-off: the committed
+        # sdkconfig.defaults never enables it and Kconfig declares the
+        # option without a default y (15R4B-6: generated sdkconfig is not
+        # committed; a local generated one, if present, must keep it unset)
+        defaults = (ROOT / 'firmware' / 'sdkconfig.defaults').read_text(encoding='utf-8')
+        self.assertNotIn('CONFIG_TOUCHUI_FINDER_SIM_STOP', defaults)
+        kcfg = (ROOT / 'firmware' / 'main' / 'Kconfig.projbuild').read_text(encoding='utf-8')
+        idx = kcfg.index('config TOUCHUI_FINDER_SIM_STOP')
+        block = kcfg[idx:idx + 400]
+        self.assertIn('default n', block)
+        local = ROOT / 'firmware' / 'sdkconfig'
+        if local.is_file():
+            kconfig = local.read_text(encoding='utf-8', errors='replace')
+            self.assertIn('# CONFIG_TOUCHUI_FINDER_SIM_STOP is not set', kconfig)
         # no new external diagnostic command / output path in the firmware
         # runtime sources for obs: the export API is called only by the host
         # C test and the dev harness, never by main.c / usb_link.c / tasks
