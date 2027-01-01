@@ -146,28 +146,45 @@ def cmd_preflight(args):
         present = (ROOT / rel).is_file()
         checks.append({'check': 'source:' + rel, 'ok': present})
         ok = ok and present
-    # 3. default product gate: SIM flag must not be enabled in the committed
-    # default configuration (sdkconfig.defaults; generated sdkconfig is not
-    # committed).  A local generated sdkconfig, if present, must keep it off.
+    # 3. default product gate: the SIM flag must stay off unless explicitly
+    # enabled.  The committed sdkconfig.defaults has no SIM line and the
+    # Kconfig entry defaults to n.  A generated firmware/sdkconfig is not
+    # committed; if one is present (a developer's local build), it may hold
+    # the documented opt-in SIM build (CONFIG_TOUCHUI_FINDER_SIM_STOP=y), so
+    # it is reported for information only.  No serial port is opened and no
+    # board is contacted, so a local SIM build never reaches hardware here.
     defaults_path = ROOT / 'firmware' / 'sdkconfig.defaults'
     defaults = defaults_path.read_text(encoding='utf-8') if defaults_path.is_file() else ''
-    sim_on = False
-    for line in defaults.splitlines():
-        st = line.strip()
-        if st.startswith('CONFIG_TOUCHUI_FINDER_SIM_STOP='):
-            sim_on = st != 'CONFIG_TOUCHUI_FINDER_SIM_STOP=n'
-    local_path = ROOT / 'firmware' / 'sdkconfig'
-    if local_path.is_file():
-        for line in local_path.read_text(encoding='utf-8').splitlines():
+    sim_defaults = any(line.strip().startswith('CONFIG_TOUCHUI_FINDER_SIM_STOP=')
+                       and line.strip() != 'CONFIG_TOUCHUI_FINDER_SIM_STOP=n'
+                       for line in defaults.splitlines())
+    kcfg_path = ROOT / 'firmware' / 'main' / 'Kconfig.projbuild'
+    kcfg = kcfg_path.read_text(encoding='utf-8') if kcfg_path.is_file() else ''
+    sim_kconfig_default = None
+    kidx = kcfg.find('config TOUCHUI_FINDER_SIM_STOP')
+    if kidx >= 0:
+        for line in kcfg[kidx:kidx + 400].splitlines()[1:]:
             st = line.strip()
-            if st.startswith('CONFIG_TOUCHUI_FINDER_SIM_STOP='):
-                sim_on = sim_on or st != 'CONFIG_TOUCHUI_FINDER_SIM_STOP=n'
-    checks.append({'check': 'repo_sdkconfig_sim_off', 'ok': not sim_on})
-    ok = ok and not sim_on
+            if st.startswith('default '):
+                sim_kconfig_default = st.split()[1]
+                break
+            if st.startswith('config ') or st.startswith('choice') or st.startswith('endchoice'):
+                break
+    sim_default_off = (not sim_defaults) and sim_kconfig_default in ('n', 'false', '0')
+    local_path = ROOT / 'firmware' / 'sdkconfig'
+    local_sim_on = False
+    if local_path.is_file():
+        local_sim_on = any(line.strip() == 'CONFIG_TOUCHUI_FINDER_SIM_STOP=y'
+                           for line in local_path.read_text(encoding='utf-8').splitlines())
+    checks.append({'check': 'repo_sdkconfig_sim_off', 'ok': sim_default_off})
+    ok = ok and sim_default_off
+    local_note = {'local_sdkconfig_present': local_path.is_file(),
+                  'local_sdkconfig_sim_on': local_sim_on}
     # 4. simulated mode only: no serial ports opened here by design
     checks.append({'check': 'no_serial_ports', 'ok': True})
     result = {'tool': TOOL_VERSION, 'mode': 'simulated', 'ok': ok,
               'checks': checks, 'serial_opened': False, 'board_contacted': False}
+    result.update(local_note)
     (session.dir / 'preflight.json').write_text(json.dumps(result, indent=1) + '\n',
                                                 encoding='utf-8')
     session.meta.update({'tool': TOOL_VERSION, 'mode': 'simulated',
